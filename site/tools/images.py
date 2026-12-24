@@ -35,8 +35,16 @@ SHOTS = {
     "phone": ("mission-phone.png", (0, 0, 780, 1520), (320, 600), 80),
     "ci": ("ci.png", None, (900, 1360, 2000), 72),
     "ci-tall": ("ci.png", (0, 350, 1700, 1440), (720, 1080), 78),
-    "desktop": ("desktop.png", None, (900, 1440, 2000), 64),
-    "desktop-tall": ("desktop.png", (1060, 0, 2560, 1600), (720, 1080), 68),
+    "tiles": ("tiles.png", None, (900, 1360, 2000), 68),
+    "tiles-tall": ("tiles.png", (0, 0, 1284, 1600), (720, 1080), 78),
+    "launcher": ("launcher.png", (480, 100, 2080, 1100), (720, 1200), 62),
+    "overview": ("overview.png", None, (720, 1200), 70),
+    "theme-wind": ("theme-wind.png", None, (900, 1600), 58),
+    "theme-orbit": ("theme-orbit.png", None, (900, 1600), 66),
+    "theme-porcelain": ("theme-porcelain.png", None, (900, 1600), 66),
+    "store": ("store.png", None, (900, 1600), 78),
+    "settings": ("settings.png", None, (720, 1280), 78),
+    "login": ("login.png", None, (900, 1600), 68),
 }
 
 
@@ -199,7 +207,7 @@ def social(wind):
     badge = mark(64, INK + (255,), scale=.92)
     picture.paste(badge, (56, 40), badge)
     text((132, 48), "Kazeni OS", 34, 800)
-    text((54, 116), "Your agents run here.", 72, 800)
+    text((54, 122), "A desktop for you and your agents", 60, 800)
     picture.save(SITE / "assets/social.jpg", quality=86, optimize=True, progressive=True)
 
 

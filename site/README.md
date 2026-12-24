@@ -72,11 +72,11 @@ In a page, `{{image NAME alt="…" sizes="…"}}` adds a picture, `{{file docs/c
 
 ## Pictures
 
-The screenshots show Kazeni OS 0.49.1, captured on 24 December 2026. They are cropped and scaled, and the picture of the New session window has a wider margin. Nothing else is changed:
+The screenshots were captured on 24 December 2026. Those of Mission Control, the browser and CI show version 0.49.1. They are cropped and scaled, and the picture of the New session window has a wider margin. Nothing else is changed:
 
 - **Mission Control, the desktop of the virtual machine and the browser pages** come from one session with a real disposable guest. A script played the agent and used the MCP server. It worked on a small sample project made for this purpose.
 - **Continuous integration** is a real run of the same project on Linux and on a Windows Server 2022 evaluation image.
-- **The desktop** is the live image in a virtual machine, at 2560 × 1600 with a scale of 2.
+- **The desktop, launcher, overview, themes, Store, settings and sign-in screen** come from one full installation of version 0.50.0 in a virtual machine, at 2560 × 1600 with a scale of 2. Firefox was added with pacman, and the folders in the home folder were made for the picture.
 - **The desktop that blows away** is an illustration made from such a frame. The page counts it apart from the frames of the session.
 
 The landscape, the fox and the mark come from [design/assets](../design/artwork.md). `tools/images.py` makes the night version of the landscape from the Wind picture. Do not use the pictures in `design/stills` as screenshots. They show an early prototype.

@@ -1,156 +1,126 @@
-title: Kazeni OS: a desktop your agents run on
-description: A desktop system based on Arch Linux and Hyprland for people who work with AI agents. Agents run on it and use temporary virtual machines for risky work. You watch, step in and keep the patch.
+title: Kazeni OS: a desktop for you and your agents
+description: A desktop operating system based on Arch Linux and Hyprland, with its own look, app store, settings and encrypted installer. AI agents can work on it and use temporary virtual machines for risky work.
 kind: home
 ---
 <section class="hero">
   <div class="sky">
   <div class="wrap">
-    <h1>Your agents run here. <span>They borrow a VM when needed.</span></h1>
+    <h1>A desktop for you. <span>And for the agents you work with.</span></h1>
     <div class="lead">
-      <p>Kazeni OS is a desktop system based on Arch Linux and Hyprland, for people who work with AI agents. The agents run on it, next to you. For code, tests and apps they can use a virtual machine that is gone when the work is done.</p>
-      <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#task">Follow one task</a></p>
+      <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It has its own look, an app store, an encrypted installer and a way back after a bad update. Your AI agents can work on it too, and use virtual machines for the risky parts.</p>
+      <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#desktop">See the desktop</a></p>
       <p class="note">Version {{version}} is a development preview. There is source code, and no ISO to download yet.</p>
     </div>
   </div>
   <div class="print">{{image wind narrow="wind-tall" dark="wind-night" sizes="100vw" eager="yes" alt=""}}</div>
   </div>
   <figure class="stage">
-    {{image mission narrow="mission-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" eager="yes" alt="Mission Control. The session Fix tides after midnight is running. The live desktop of the agent shows its commands on the left. A terminal on the right shows a change of one line and three passing tests."}}
-    <figcaption>Mission Control on your desktop. The picture inside it is the virtual machine that the agent is using.</figcaption>
+    {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Firefox with the Get started page of this site."}}
+    <figcaption>An installed Kazeni OS. The browser was added from the Arch packages.</figcaption>
   </figure>
 </section>
 
-<section class="task" id="task">
+<section class="everyday" id="desktop">
   <div class="wrap">
-    <h2>One task, start to finish</h2>
-    <p class="intro">An agent uses a virtual machine to repair a small tide table that is wrong after midnight. The first four frames come from one real session, with a script in the role of the agent. The last one is an illustration.</p>
-    <ol class="scroll">
-      <li>
-        {{image step-ask sizes="(max-width: 60rem) 92vw, 20vw" alt="The New session window with the name Fix tides after midnight and a time limit of 15 minutes."}}
-        <h3>Ask</h3>
-        <p>Your agent asks for a virtual machine, or you start one. It gets a copy of one commit from your Git project and a time limit.</p>
-      </li>
-      <li>
-        {{image step-work sizes="(max-width: 60rem) 92vw, 20vw" alt="A terminal on the agent's desktop. The test after midnight fails with minus 1335 instead of 105."}}
-        <h3>Work</h3>
-        <p>The agent sends its commands and tests to the virtual machine. They run there, without a network and without your files.</p>
-      </li>
-      <li>
-        {{image step-watch sizes="(max-width: 60rem) 92vw, 20vw" alt="The live desktop in a browser, with the buttons Stop watching and Release control. A person has taken over."}}
-        <h3>Watch</h3>
-        <p>You see the machine's desktop live. Take control to click and type yourself, then hand it back.</p>
-      </li>
-      <li>
-        {{image step-review sizes="(max-width: 60rem) 92vw, 20vw" alt="The change as a diff. One line of tides.py now wraps around midnight."}}
-        <h3>Review</h3>
-        <p>The result is a patch. Your project stays as it was until you apply it.</p>
-      </li>
-      <li class="gone">
-        {{image step-gone sizes="(max-width: 60rem) 92vw, 26vw" alt="The desktop blows away to the right in thin strips, as if carried off by wind."}}
-        <h3>Gone</h3>
-        <p>The virtual machine shuts down and its files are removed. The patch, the last screenshot and the task record stay with you.</p>
-      </li>
-    </ol>
-  </div>
-</section>
-
-<section class="watch">
-  <div class="wrap">
-    <div class="text">
-      <h2>Step in from any screen</h2>
-      <p>Open the desktop of a running virtual machine in Mission Control, in a browser or on your phone. It starts as view only. If you take control from a browser or phone, the agent starts nothing new until you hand it back, or until 60 seconds pass without input.</p>
-      <p>The browser connects over your own Tailscale network with a pairing code. Remote access is off until you turn it on, and you choose per browser what it may do.</p>
-      <p><a href="{{file docs/remote-studio.md}}">Read about Remote Studio</a></p>
-    </div>
-    <figure class="screens">
-      {{image studio narrow="studio-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 72vw, 68rem" alt="Agent Studio in a browser. The session is open beside the live desktop, with the words You have control and the button Release control."}}
-      {{image phone sizes="(max-width: 40rem) 68vw, 13rem" classes="phone" alt="The same desktop in a phone browser, with a Take control button."}}
-    </figure>
-  </div>
-</section>
-
-<section class="reach">
-  <div class="wrap">
-    <h2>What stays inside the virtual machine</h2>
-    <div class="pair">
+    <h2>Everything within reach of the keyboard</h2>
+    <p class="intro">Windows arrange themselves below one slim bar. You open, find and move things with a few keys, and the mouse works as well.</p>
+    <div class="row">
+      <figure>
+        {{image launcher sizes="(max-width: 60rem) 92vw, 44rem" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Bluetooth Adapters and Volume Control."}}
+      </figure>
       <div>
-        <h3>Inside it, an agent can</h3>
-        <ul>
-          <li>Run any command as an ordinary user.</li>
-          <li>Use the desktop, if you allow keyboard and mouse.</li>
-          <li>Ask you to install a package that comes with the image.</li>
-          <li>Ask you to let a second agent take over part of the task.</li>
-          <li>Export a patch of up to 512 KiB.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>From inside, nothing can</h3>
-        <ul>
-          <li>Reach the internet or your local network.</li>
-          <li>Open your home folder or your uncommitted work.</li>
-          <li>Change your project. You apply the patch.</li>
-          <li>Run past the time limit, which is one hour at most.</li>
-        </ul>
+        <h3>One place to search</h3>
+        <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type. The launcher finds apps, settings, actions and themes.</p>
       </div>
     </div>
-    <p class="aside"><strong>These limits hold for the virtual machine and not for the agent itself.</strong> The built-in coding agent can only work through its virtual machine. An agent that you connect, such as a coding tool you already use, keeps its own access to your files and the internet. Set its limits in that tool.</p>
-    <p class="aside">The model behind the built-in agent is your choice: one on your own computer, a local server, OpenAI or Anthropic. A hosted model receives the task and the output of commands, which can include your code. Two AI reviewers have checked the isolation. An outside security specialist has not. <a href="{{file docs/isolation-review.md}}">Read the review</a></p>
+    <div class="row turned">
+      <figure>
+        {{image overview sizes="(max-width: 60rem) 92vw, 44rem" alt="The overview. Four workspaces are in a row at the top. Below them, workspace 1 shows a file manager, a terminal and Firefox as cards in their real positions."}}
+      </figure>
+      <div>
+        <h3>Every workspace at once</h3>
+        <p>Press <kbd>Super</kbd> <kbd>Tab</kbd> for the overview. Drag a window to another workspace, or walk through them with the arrow keys.</p>
+      </div>
+    </div>
   </div>
 </section>
 
-<section class="ci">
+<section class="themes">
   <div class="wrap">
-    <div class="text">
-      <h2>CI for Linux and Windows, on your own machine</h2>
-      <p>Commit a workflow and run it at home. Every job gets a fresh virtual machine without a network, and it is removed when the job ends. No account is needed.</p>
+    <fieldset>
+      <legend><h2>Choose your landscape</h2></legend>
+      <p class="intro">A theme changes the bar, the menus and the wallpaper together. Pick one here to see it.</p>
+      <div class="choices">
+        <input type="radio" name="theme" id="pick-wind" checked><label for="pick-wind">Wind</label>
+        <input type="radio" name="theme" id="pick-orbit"><label for="pick-orbit">Orbit</label>
+        <input type="radio" name="theme" id="pick-porcelain"><label for="pick-porcelain">Porcelain</label>
+      </div>
+      <div class="shown">
+        <div class="of-wind">{{image theme-wind sizes="(max-width: 90rem) 88vw, 80rem" alt="The Wind theme: a woodblock landscape at sunset with pine trees and a snow-capped mountain, a dark green bar and the Control centre with orange accents."}}</div>
+        <div class="of-orbit">{{image theme-orbit sizes="(max-width: 90rem) 88vw, 80rem" alt="The Orbit theme: a night landscape below a large ringed planet, with violet accents in the bar and the Control centre."}}</div>
+        <div class="of-porcelain">{{image theme-porcelain sizes="(max-width: 90rem) 88vw, 80rem" alt="The Porcelain theme: pale ceramic dunes with one cobalt line, and blue accents in the bar and the Control centre."}}</div>
+      </div>
+    </fieldset>
+  </div>
+</section>
+
+<section class="apps">
+  <div class="wrap">
+    <h2>Add what you need</h2>
+    <p class="intro">The Kazeni Store opens with 45 applications that we picked, such as Firefox, LibreOffice and GIMP. Search reaches every package in the core and extra repositories of Arch Linux.</p>
+    <div class="shots">
+      <figure>
+        {{image store sizes="(max-width: 60rem) 92vw, 52rem" alt="The Kazeni Store. The Discover page shows Firefox as installed, with Chromium, Thunderbird and Transmission beside it. A panel gives the version, size, licence and website of Firefox."}}
+        <figcaption>The Store installs signed packages from Arch Linux and asks before it changes anything.</figcaption>
+      </figure>
+      <figure>
+        {{image settings sizes="(max-width: 60rem) 92vw, 34rem" alt="System settings on the Appearance page, with a choice of theme and wallpaper and switches for Kitsu and motion."}}
+        <figcaption>System settings for Wi-Fi, Bluetooth, sound, displays, appearance and recovery.</figcaption>
+      </figure>
     </div>
+  </div>
+</section>
+
+<section class="safe">
+  <div class="wrap">
+    <h2>Encrypted, and easy to undo</h2>
     <figure>
-      {{image ci narrow="ci-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 72rem" alt="The Continuous integration window. A run with the jobs test-linux, test-windows and package has succeeded. The log shows three passing tests on Windows."}}
-      <figcaption>The tide table again, tested on Linux and on Windows Server 2022 in one run.</figcaption>
+      {{image login sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" alt="The sign-in screen over the Orbit landscape, with the time, an account with a fox as its picture, and a password field."}}
     </figure>
     <dl class="facts">
-      <div><dt>Windows</dt><dd>You build the Windows image from your own Windows media, with one guided command. Kazeni OS includes nothing from Microsoft. <a href="{{file docs/windows.md}}">Windows jobs</a></dd></div>
-      <div><dt>GitHub Actions</dt><dd>Import translates a workflow and lists every part that differs or has no equivalent. Third-party actions do not run. <a href="{{file docs/actions-compatibility.md}}">Compatibility</a></dd></div>
-      <div><dt>Containers</dt><dd>Run a Linux job in a container image that you approve first, and a database beside it. <a href="{{file docs/workflows.md#run-the-steps-in-a-container}}">Container jobs</a></dd></div>
-      <div><dt>Failures</dt><dd>Retry only the jobs that failed. The verified results of the others are reused. <a href="{{file docs/ci.md#retry-only-what-failed}}">Retry</a></dd></div>
+      <div><dt>Encrypted</dt><dd>The installer encrypts your system and files by default and gives you a recovery key. It needs no network. <a href="{{file docs/install.md}}">Installation</a></dd></div>
+      <div><dt>Reversible</dt><dd>Every guided update first saves a checkpoint. If the update goes wrong, start the computer from the checkpoint. Your home folder stays as it is. <a href="{{file docs/recovery.md}}">Recovery</a></dd></div>
+      <div><dt>Locked</dt><dd>The screen locks when you ask for it, after five minutes without input, and before sleep. <a href="{{file docs/session.md}}">Sign-in and lock</a></dd></div>
+      <div><dt>Open</dt><dd>Below the desktop is Arch Linux with pacman and its normal packages. All of Kazeni's own code is there to read and change. <a href="{{repository}}">Source</a></dd></div>
     </dl>
   </div>
 </section>
 
-<section class="ways">
-  <div class="wrap">
-    <h2>Bring the agent you already use</h2>
-    <p class="intro">Mission Control has a built-in coding agent. You can also connect another one, or write your own script. MCP, HTTP and the command line lead to the same sessions and the same CI runs.</p>
-    <dl class="commands">
-      <div><dt>MCP</dt><dd><p>Lend an agent a virtual machine for fifteen minutes.</p><pre tabindex="0"><code>python3 -m kazeni --repo ~/tides \
-  mcp --allow-code --lease 900</code></pre></dd></div>
-      <div><dt>Command line</dt><dd><p>Run a workflow and follow it to the end.</p><pre tabindex="0"><code>python3 -m kazeni --repo ~/tides \
-  ci run verify.yml</code></pre></dd></div>
-      <div><dt>HTTP</dt><dd><p>Read the CI runs over a private Unix socket.</p><pre tabindex="0"><code>curl --unix-socket "$socket" \
-  http://localhost/v1/ci/runs</code></pre></dd></div>
-    </dl>
-    <p><a href="{{file docs/coding.md}}">Connect a coding agent</a> <a class="next" href="{{file docs/ci-api.md}}">CI over HTTP and MCP</a></p>
-  </div>
-</section>
-
-<section class="desk">
-  <figure class="full">
-    {{image desktop narrow="desktop-tall" sizes="(max-width: 40rem) 92vw, (max-width: 120rem) 94vw, 112rem" alt="The Kazeni desktop with the Wind landscape below a slim dark bar. The Control centre is open and offers the themes Wind, Orbit and Porcelain. Kitsu sits in the corner."}}
-  </figure>
+<section class="agents" id="agents">
   <div class="wrap">
     <div class="text">
-      <h2>A quiet desktop</h2>
-      <p>Hyprland tiles your windows below one slim bar. Search for anything with Super and Space. The interface is Kazeni's own, with three themes: Wind, Orbit and Porcelain.</p>
-      <p>Below it is Arch Linux, with its normal packages. The installer encrypts the disk by default, and you can save a checkpoint before an update and boot back into it.</p>
+      <h2>Then let your agents in</h2>
+      <p>Agents run on the desktop, next to you. For code, tests and apps they can use a virtual machine without a network, which is removed when the work is done. You watch its screen, take over when you want and decide what happens with the result.</p>
+      <p><a href="/agents/">How agents work on Kazeni OS</a></p>
     </div>
+    <figure>
+      {{image mission narrow="mission-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" alt="Mission Control. The session Fix tides after midnight is running. The live desktop of the agent shows its commands on the left. A terminal on the right shows a change of one line and three passing tests."}}
+      <figcaption>Mission Control on your desktop. The picture inside it is the virtual machine that the agent is using.</figcaption>
+    </figure>
+    <dl class="facts">
+      <div><dt>Review a patch</dt><dd>Your project stays as it was until you apply the change yourself. <a href="/agents/#task">One task, step by step</a></dd></div>
+      <div><dt>Step in</dt><dd>Take over the virtual machine from the desktop, a browser or your phone. <a href="/agents/#watch">Any screen</a></dd></div>
+      <div><dt>Test at home</dt><dd>Run CI jobs for Linux and Windows on your own computer. <a href="/agents/#ci">CI</a></dd></div>
+      <div><dt>Choose the agent</dt><dd>Use the built-in one with the model you prefer, or connect the one you already have. <a href="/agents/#connect">Connect an agent</a></dd></div>
+    </dl>
   </div>
 </section>
 
 <section class="kitsu">
   <div class="wrap">
     <div class="text">
-      <h2>Kitsu keeps an eye on it</h2>
-      <p>The fox in the corner shows how the agent is doing. The same status is always there in words, and you can hide the fox.</p>
+      <h2>Kitsu keeps you company</h2>
+      <p>A fox sleeps in the corner of an empty desktop. When an agent is at work, it shows how things are going. The same status is always there in words, and you can hide the fox.</p>
     </div>
     <ul class="poses">
       <li>{{image fox-curious sizes="(max-width: 40rem) 40vw, 14rem" alt=""}}<span>Curious while the agent works</span></li>
@@ -169,7 +139,8 @@ kind: home
       <div>
         <h3>Works in the preview</h3>
         <ul>
-          <li>Starting the desktop, and a full installation with recovery, in a virtual machine.</li>
+          <li>The desktop with its launcher, overview, themes, Store and settings.</li>
+          <li>Encrypted installation, updates with checkpoints and starting from a checkpoint.</li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>
           <li>CI jobs on Linux and on Windows Server 2022.</li>
@@ -179,6 +150,8 @@ kind: home
         <h3>Still open</h3>
         <ul>
           <li>Tests on physical computers: graphics, Wi-Fi, sound and sleep.</li>
+          <li>Keyboard layouts other than US English, and a browser that is there from the start. You add one from the Store.</li>
+          <li>Updates for Kazeni's own parts. The Arch packages update, but a new Kazeni version needs a new image.</li>
           <li>A security audit by an outside specialist.</li>
           <li>Signed releases and an ISO to download.</li>
           <li>Remote access and workers across several real machines.</li>

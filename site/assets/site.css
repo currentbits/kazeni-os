@@ -128,7 +128,7 @@ h1 span { display: block; font-weight: 300; letter-spacing: -.055em; }
 
 /* One task */
 section { padding-block: var(--step); }
-.hero, .desk { padding-block: 0; }
+.hero { padding-block: 0; }
 .task { overflow-x: clip; }
 .scroll { list-style: none; padding: 0; margin-top: clamp(2.5rem, 5vw, 4.5rem); display: grid; gap: 2.5rem 1.4rem; counter-reset: step; }
 .scroll li { counter-increment: step; }
@@ -200,12 +200,55 @@ pre { overflow-x: auto; padding: .95rem 1.1rem; border-radius: .5rem; background
 .ways pre { background: #0b3039; color: #fdf3df; }
 
 /* Desktop */
-.desk { padding-top: var(--step); }
-.desk .full { width: min(100% - 1rem, 112rem); margin-inline: auto; }
-.desk .full img { width: 100%; border-radius: clamp(.4rem, .8vw, .9rem); }
-.desk .text { padding-block: clamp(2.2rem, 4vw, 4rem) var(--step); display: grid; gap: 1.1rem 4rem; }
-.desk .text p { color: var(--ink-soft); max-width: 38rem; }
-@media (min-width: 60rem) { .desk .text { grid-template-columns: 1.1fr 1fr 1fr; } }
+.row { display: grid; gap: 1.6rem clamp(2rem, 6vw, 6rem); margin-top: clamp(3rem, 6vw, 6rem); align-items: center; }
+.row img { width: 100%; border-radius: clamp(.4rem, .8vw, .8rem); }
+.row h3 { font-size: clamp(1.5rem, 1.2rem + 1vw, 2.1rem); }
+.row p { margin-top: .8rem; font-size: 1.15rem; color: var(--ink-soft); }
+@media (min-width: 60rem) {
+  .row { grid-template-columns: 1.9fr 1fr; }
+  .row.turned { grid-template-columns: 1fr 1.9fr; }
+  .row.turned figure { order: 1; }
+}
+
+/* Themes. The choice also repaints the section. */
+.themes { background: var(--sky); color: var(--on-sky); transition: background-color .4s, color .4s; }
+.themes fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.themes legend { padding: 0; }
+.themes .intro { color: inherit; }
+.themes:has(#pick-orbit:checked) { background: #151231; color: #f4effc; }
+.themes:has(#pick-porcelain:checked) { background: #e8ecf1; color: #16264a; }
+.choices { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.8rem; position: relative; }
+.choices input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.choices label { padding: .7rem 1.4rem; border: .12rem solid currentColor; border-radius: .5rem; font-weight: 700; cursor: pointer; }
+.choices label:hover { text-decoration: underline; }
+.choices input:checked + label { background: #0c2a33; border-color: #0c2a33; color: #fff6e6; }
+.choices input:focus-visible + label { outline: .19rem solid currentColor; outline-offset: .22rem; }
+.themes:has(#pick-orbit:checked) input:checked + label { background: #f4effc; border-color: #f4effc; color: #151231; }
+@media (prefers-color-scheme: dark) { .choices #pick-wind:checked + label { background: var(--fill); border-color: var(--fill); color: var(--on-fill); } }
+.shown { margin-top: 2rem; }
+.shown > div { display: none; }
+.shown img { width: 100%; border-radius: clamp(.4rem, .9vw, .9rem); box-shadow: 0 1.5rem 4rem -1.5rem #03222c99; }
+.themes:has(#pick-wind:checked) .of-wind, .themes:has(#pick-orbit:checked) .of-orbit,
+.themes:has(#pick-porcelain:checked) .of-porcelain { display: block; }
+@supports not selector(:has(a)) { .shown > div { display: block; margin-top: 1.5rem; } .choices { display: none; } }
+
+/* Store and settings */
+.shots { display: grid; gap: 2.5rem clamp(1.5rem, 3vw, 3rem); margin-top: clamp(2.5rem, 5vw, 4.5rem); }
+.shots img { width: 100%; border-radius: clamp(.4rem, .8vw, .8rem); }
+.shots figcaption { color: var(--ink-soft); max-width: 32rem; }
+@media (min-width: 60rem) { .shots { grid-template-columns: 1.55fr 1fr; align-items: end; } }
+.safe { padding-top: 0; }
+.safe figure { margin-top: clamp(2rem, 4vw, 3.5rem); }
+.safe img { width: 100%; border-radius: clamp(.4rem, .9vw, .9rem); }
+
+/* Agents on the first page */
+.agents { background: var(--ground); color: var(--on-ground); }
+.agents .text { max-width: 46rem; }
+.agents .text p { margin-top: 1.1rem; font-size: 1.2rem; color: var(--on-ground-soft); }
+.agents a { color: var(--copper); }
+.agents figure { margin-top: 3rem; }
+.agents figure img { width: 100%; border-radius: clamp(.4rem, .9vw, .9rem); box-shadow: 0 0 0 1px #3a5058; }
+.agents figcaption, .agents .facts dd { color: var(--on-ground-soft); }
 
 /* Kitsu */
 .kitsu { background: var(--leaf); color: var(--on-leaf); }

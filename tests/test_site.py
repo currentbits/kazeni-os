@@ -61,7 +61,7 @@ class Site(unittest.TestCase):
     def test_decided_site_passes(self):
         problems, undecided, weights = checker.check(self.clean)
         self.assertEqual((problems, undecided), ([], []))
-        self.assertEqual(set(weights), {"index.html", "404.html", "get-started/index.html", "legal/index.html"})
+        self.assertEqual(set(weights), {"index.html", "agents/index.html", "404.html", "get-started/index.html", "legal/index.html"})
         self.assertLess(max(weights.values()), 900_000)
 
     def test_undecided_values_stop_publication(self):
@@ -101,7 +101,7 @@ class Site(unittest.TestCase):
         for new, expected in (("/missing/", "does not exist"), ("/#nowhere", "no such place"),
                               ("../../etc/passwd", "does not exist"), ("http://example.org/", "not https")):
             with self.subTest(new):
-                root = self.change('href="/#task"', f'href="{new}"')
+                root = self.change('href="/#desktop"', f'href="{new}"')
                 self.assertIn(expected, " ".join(self.problems(root)))
 
     def test_no_request_leaves_the_site(self):

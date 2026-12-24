@@ -15,6 +15,7 @@ PLACEHOLDER = "UNDECIDED"
 # Source file in site/pages -> path in the finished site.
 PAGES = {
     "home.html": "index.html",
+    "agents.html": "agents/index.html",
     "get-started.html": "get-started/index.html",
     "legal.html": "legal/index.html",
     "404.html": "404.html",
@@ -150,7 +151,7 @@ def build(output, config=None):
         page = {"kind": "plain", **page, "path": address(target)}
         page["body"] = expand(body, config, page)
         text = expand(layout, config, page)
-        for name in ("get-started", "legal"):
+        for name in ("agents", "get-started", "legal"):
             if target.startswith(name):
                 text = text.replace(f'href="/{name}/"', f'href="/{name}/" aria-current="page"')
         if page.get("robots") == "noindex":

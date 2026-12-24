@@ -1,6 +1,8 @@
 # Kazeni OS
 
-Kazeni OS is a Linux desktop for people who work with AI agents. It is based on Arch Linux and Hyprland. Agents run on this desktop, and they can use disposable virtual machines for their work. Each machine has its own desktop, a copy of one Git commit and no network. You watch it, take over when you want, and review a patch before anything from it reaches your project.
+Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It has its own shell with a launcher, a window overview and three themes, an app store, system settings, an encrypted installer, and checkpoints to go back to after a bad update.
+
+It is also made for working with AI agents. Agents run on this desktop, and they can use disposable virtual machines for their work. Each machine has its own desktop, a copy of one Git commit and no network. You watch it, take over when you want, and review a patch before anything from it reaches your project.
 
 It is for developers who want the code that agents write to run away from their own files, and who want tests to run on their own hardware.
 
