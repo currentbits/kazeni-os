@@ -233,10 +233,9 @@ pre { overflow-x: auto; padding: .95rem 1.1rem; border-radius: .5rem; background
 @supports not selector(:has(a)) { .shown > div { display: block; margin-top: 1.5rem; } .choices { display: none; } }
 
 /* Store and settings */
-.shots { display: grid; gap: 2.5rem clamp(1.5rem, 3vw, 3rem); margin-top: clamp(2.5rem, 5vw, 4.5rem); }
-.shots img { width: 100%; border-radius: clamp(.4rem, .8vw, .8rem); }
-.shots figcaption { color: var(--ink-soft); max-width: 32rem; }
-@media (min-width: 60rem) { .shots { grid-template-columns: 1.55fr 1fr; align-items: end; } }
+.broad { margin-top: clamp(2.5rem, 5vw, 4.5rem); }
+.broad img { width: 100%; border-radius: clamp(.4rem, .9vw, .9rem); }
+.broad figcaption { color: var(--ink-soft); }
 .safe { padding-top: 0; }
 .safe figure { margin-top: clamp(2rem, 4vw, 3.5rem); }
 .safe img { width: 100%; border-radius: clamp(.4rem, .9vw, .9rem); }

@@ -15,7 +15,7 @@ kind: home
   <div class="print">{{image wind narrow="wind-tall" dark="wind-night" sizes="100vw" eager="yes" alt=""}}</div>
   </div>
   <figure class="stage">
-    {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Firefox with the Get started page of this site."}}
+    {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, 88vw" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Firefox with the Get started page of this site."}}
     <figcaption>An installed Kazeni OS. The browser was added from the Arch packages.</figcaption>
   </figure>
 </section>
@@ -26,7 +26,7 @@ kind: home
     <p class="intro">Windows arrange themselves below one slim bar. You open, find and move things with a few keys, and the mouse works as well.</p>
     <div class="row">
       <figure>
-        {{image launcher sizes="(max-width: 60rem) 92vw, 44rem" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Bluetooth Adapters and Volume Control."}}
+        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Bluetooth Adapters and Volume Control."}}
       </figure>
       <div>
         <h3>One place to search</h3>
@@ -35,7 +35,7 @@ kind: home
     </div>
     <div class="row turned">
       <figure>
-        {{image overview sizes="(max-width: 60rem) 92vw, 44rem" alt="The overview. Four workspaces are in a row at the top. Below them, workspace 1 shows a file manager, a terminal and Firefox as cards in their real positions."}}
+        {{image overview sizes="(max-width: 60rem) 92vw, 56vw" alt="The overview. Four workspaces are in a row at the top. Below them, workspace 1 shows a file manager, a terminal and Firefox as cards in their real positions."}}
       </figure>
       <div>
         <h3>Every workspace at once</h3>
@@ -56,9 +56,9 @@ kind: home
         <input type="radio" name="theme" id="pick-porcelain"><label for="pick-porcelain">Porcelain</label>
       </div>
       <div class="shown">
-        <div class="of-wind">{{image theme-wind sizes="(max-width: 90rem) 88vw, 80rem" alt="The Wind theme: a woodblock landscape at sunset with pine trees and a snow-capped mountain, a dark green bar and the Control centre with orange accents."}}</div>
-        <div class="of-orbit">{{image theme-orbit sizes="(max-width: 90rem) 88vw, 80rem" alt="The Orbit theme: a night landscape below a large ringed planet, with violet accents in the bar and the Control centre."}}</div>
-        <div class="of-porcelain">{{image theme-porcelain sizes="(max-width: 90rem) 88vw, 80rem" alt="The Porcelain theme: pale ceramic dunes with one cobalt line, and blue accents in the bar and the Control centre."}}</div>
+        <div class="of-wind">{{image theme-wind sizes="88vw" alt="The Wind theme: a woodblock landscape at sunset with pine trees and a snow-capped mountain, a dark green bar and the Control centre with orange accents."}}</div>
+        <div class="of-orbit">{{image theme-orbit sizes="88vw" alt="The Orbit theme: a night landscape below a large ringed planet, with violet accents in the bar and the Control centre."}}</div>
+        <div class="of-porcelain">{{image theme-porcelain sizes="88vw" alt="The Porcelain theme: pale ceramic dunes with one cobalt line, and blue accents in the bar and the Control centre."}}</div>
       </div>
     </fieldset>
   </div>
@@ -68,15 +68,18 @@ kind: home
   <div class="wrap">
     <h2>Add what you need</h2>
     <p class="intro">The Kazeni Store opens with 45 applications that we picked, such as Firefox, LibreOffice and GIMP. Search reaches every package in the core and extra repositories of Arch Linux.</p>
-    <div class="shots">
+    <figure class="broad">
+      {{image store sizes="(max-width: 40rem) 92vw, 88vw" alt="The Kazeni Store. The Discover page shows Firefox as installed, with Chromium, Thunderbird and Transmission beside it. A panel gives the version, size, licence and website of Firefox."}}
+      <figcaption>The Store installs signed packages from Arch Linux and asks before it changes anything.</figcaption>
+    </figure>
+    <div class="row">
       <figure>
-        {{image store sizes="(max-width: 60rem) 92vw, 52rem" alt="The Kazeni Store. The Discover page shows Firefox as installed, with Chromium, Thunderbird and Transmission beside it. A panel gives the version, size, licence and website of Firefox."}}
-        <figcaption>The Store installs signed packages from Arch Linux and asks before it changes anything.</figcaption>
+        {{image settings sizes="(max-width: 60rem) 92vw, 56vw" alt="System settings on the Appearance page, with a choice of theme and wallpaper and switches for Kitsu and motion."}}
       </figure>
-      <figure>
-        {{image settings sizes="(max-width: 60rem) 92vw, 34rem" alt="System settings on the Appearance page, with a choice of theme and wallpaper and switches for Kitsu and motion."}}
-        <figcaption>System settings for Wi-Fi, Bluetooth, sound, displays, appearance and recovery.</figcaption>
-      </figure>
+      <div>
+        <h3>Settings in one window</h3>
+        <p>Wi-Fi, Bluetooth, sound, displays and appearance are together, with a check of your hardware and the way back after an update.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -85,7 +88,7 @@ kind: home
   <div class="wrap">
     <h2>Encrypted, and easy to undo</h2>
     <figure>
-      {{image login sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" alt="The sign-in screen over the Orbit landscape, with the time, an account with a fox as its picture, and a password field."}}
+      {{image login sizes="(max-width: 40rem) 92vw, 88vw" alt="The sign-in screen over the Orbit landscape, with the time, an account with a fox as its picture, and a password field."}}
     </figure>
     <dl class="facts">
       <div><dt>Encrypted</dt><dd>The installer encrypts your system and files by default and gives you a recovery key. It needs no network. <a href="{{file docs/install.md}}">Installation</a></dd></div>
@@ -104,7 +107,7 @@ kind: home
       <p><a href="/agents/">How agents work on Kazeni OS</a></p>
     </div>
     <figure>
-      {{image mission narrow="mission-tall" sizes="(max-width: 40rem) 92vw, (max-width: 90rem) 88vw, 80rem" alt="Mission Control. The session Fix tides after midnight is running. The live desktop of the agent shows its commands on the left. A terminal on the right shows a change of one line and three passing tests."}}
+      {{image mission narrow="mission-tall" sizes="(max-width: 40rem) 92vw, 88vw" alt="Mission Control. The session Fix tides after midnight is running. The live desktop of the agent shows its commands on the left. A terminal on the right shows a change of one line and three passing tests."}}
       <figcaption>Mission Control on your desktop. The picture inside it is the virtual machine that the agent is using.</figcaption>
     </figure>
     <dl class="facts">

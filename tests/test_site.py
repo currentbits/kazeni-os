@@ -62,7 +62,7 @@ class Site(unittest.TestCase):
         problems, undecided, weights = checker.check(self.clean)
         self.assertEqual((problems, undecided), ([], []))
         self.assertEqual(set(weights), {"index.html", "agents/index.html", "404.html", "get-started/index.html", "legal/index.html"})
-        self.assertLess(max(weights.values()), 900_000)
+        self.assertLess(max(weights.values()), 3_800_000)
 
     def test_undecided_values_stop_publication(self):
         config = dict(DECIDED, repository=f"https://{site.PLACEHOLDER}.invalid/x")
@@ -131,7 +131,7 @@ class Site(unittest.TestCase):
     def test_page_weight(self):
         root = self.copy()
         for path in (root / "assets/img").glob("mission-*.webp"):
-            path.write_bytes(path.read_bytes() + bytes(950_000))
+            path.write_bytes(path.read_bytes() + bytes(3_900_000))
         found = " ".join(self.problems(root))
         self.assertIn("index.html can load", found)
         self.assertIn("is larger than", found)

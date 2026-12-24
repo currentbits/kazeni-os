@@ -11,8 +11,9 @@ from urllib.parse import unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import PLACEHOLDER, ROOT, load_config, png_size, webp_size
 
-LIMIT = 900 * 1000          # Bytes for everything a page can load, with the largest pictures.
-IMAGE_LIMIT = 260 * 1000    # Bytes for one picture.
+# Screenshots must be sharp on a screen with a high density. Most pictures load only when they come into view.
+LIMIT = 3800 * 1000         # Bytes for everything a page can load, with the largest pictures.
+IMAGE_LIMIT = 550 * 1000    # Bytes for one picture.
 WIND = "\u98a8"
 TEXT = {".html", ".css", ".js", ".svg", ".txt", ".xml", ".webmanifest", ".json"}
 LOADED = {"img": ("src", "srcset"), "source": ("src", "srcset"), "script": ("src",), "iframe": ("src",),

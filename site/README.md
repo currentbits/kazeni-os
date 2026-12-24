@@ -72,14 +72,14 @@ In a page, `{{image NAME alt="…" sizes="…"}}` adds a picture, `{{file docs/c
 
 ## Pictures
 
-The screenshots were captured on 24 December 2026. Those of Mission Control, the browser and CI show version 0.49.1. They are cropped and scaled, and the picture of the New session window has a wider margin. Nothing else is changed:
+The screenshots were captured on 24 December 2026. They show version 0.50.0 and are cropped and scaled. Nothing else is changed. The largest size of each picture has the pixels of the original, so that it is sharp on a screen with a high density:
 
-- **Mission Control, the desktop of the virtual machine and the browser pages** come from one session with a real disposable guest. A script played the agent and used the MCP server. It worked on a small sample project made for this purpose.
+- **Mission Control, the desktop of the virtual machine and the browser pages** come from one session with a real disposable guest. A script played the agent and used the MCP server. It worked on a small sample project made for this purpose. The screen of the virtual machine was set to 2560 × 1600 with a scale of 2, where the default is 1280 × 800, and its terminal to larger letters.
 - **Continuous integration** is a real run of the same project on Linux and on a Windows Server 2022 evaluation image.
-- **The desktop, launcher, overview, themes, Store, settings and sign-in screen** come from one full installation of version 0.50.0 in a virtual machine, at 2560 × 1600 with a scale of 2. Firefox was added with pacman, and the folders in the home folder were made for the picture.
+- **The desktop, launcher, overview, themes, Store, settings and sign-in screen** come from one full installation of version 0.50.0 in a virtual machine, at 2560 × 1600 with a scale of 2. Firefox was added with pacman, and the folders in the home folder were made for the picture. The launcher, theme and sign-in pictures already have the sharper wallpapers of version 0.51.
 - **The desktop that blows away** is an illustration made from such a frame. The page counts it apart from the frames of the session.
 
-The landscape, the fox and the mark come from [design/assets](../design/artwork.md). `tools/images.py` makes the night version of the landscape from the Wind picture. Do not use the pictures in `design/stills` as screenshots. They show an early prototype.
+The landscape, the fox and the mark come from [design/assets](../design/artwork.md). `wind.webp` was enlarged from the 1672 pixels wide original with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN). `tools/images.py` makes the night version of the landscape from the Wind picture. Do not use the pictures in `design/stills` as screenshots. They show an early prototype.
 
 Look at every new screenshot at full size first. It must not show personal names, addresses, tokens, or artwork from other projects.
 

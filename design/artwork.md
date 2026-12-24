@@ -1,6 +1,6 @@
 # Kazeni artwork sources
 
-The editable [two-stroke K](assets/kazeni.svg) is an original vector drawing. The prototype uses Manrope under the [SIL Open Font License](assets/Manrope-OFL.txt). The fox and wallpapers were generated with the built-in imagegen tool. The following are the exact prompts. WebP copies are for display.
+The editable [two-stroke K](assets/kazeni.svg) is an original vector drawing. The prototype uses Manrope under the [SIL Open Font License](assets/Manrope-OFL.txt). The fox and wallpapers were generated with the built-in imagegen tool. The following are the exact prompts. WebP copies are for display. `wind.webp` is the original, enlarged to 3840 × 2160 pixels with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN).
 
 ## [wind](assets/wind.png)
 
