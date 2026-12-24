@@ -1,0 +1,251 @@
+#!/usr/bin/python3 -I
+"""Plan and run guarded Kazeni Store package transactions with pacman."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+PACMAN = '/usr/bin/pacman'
+UPDATE = '/usr/local/bin/kazeni-update'
+OFFICIAL = ('core', 'extra')
+MAX_PACKAGES = 16
+NAME = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,127}')
+# Removing any of these could leave Kazeni unbootable, locked or without a session.
+PROTECTED = frozenset({
+    'base', 'filesystem', 'glibc', 'bash', 'coreutils', 'systemd', 'systemd-libs', 'util-linux',
+    'pacman', 'archlinux-keyring', 'sudo', 'shadow', 'pam', 'linux', 'linux-lts', 'linux-zen',
+    'linux-hardened', 'linux-firmware', 'mkinitcpio', 'intel-ucode', 'amd-ucode', 'btrfs-progs',
+    'dosfstools', 'cryptsetup', 'lvm2', 'device-mapper', 'e2fsprogs', 'dbus', 'dbus-broker',
+    'dbus-broker-units', 'networkmanager', 'openssl', 'ca-certificates', 'gnupg', 'python',
+    'pyside6', 'qt6-base', 'qt6-declarative', 'qt6-wayland', 'hyprland', 'hyprlock', 'hypridle',
+    'hyprpolkitagent', 'quickshell', 'greetd', 'greetd-regreet', 'cage', 'foot', 'mesa',
+    'libglvnd', 'wayland', 'pipewire', 'wireplumber', 'polkit', 'kazeni-desktop',
+})
+PROTECTED_PREFIXES = ('kazeni-', 'linux-firmware')
+
+
+class StoreError(Exception):
+    pass
+
+
+def protected(name):
+    return name in PROTECTED or name.startswith(PROTECTED_PREFIXES)
+
+
+def installed_session(root=Path('/')):
+    return ((root / 'etc/kazeni-installed').is_file()
+            and not (root / 'run/archiso').exists()
+            and not (root / 'dev/kazeni-task').exists()
+            and not (root / 'dev/virtio-ports/org.kazeni.agent').exists())
+
+
+def pacman(*args):
+    env = {'PATH': '/usr/bin', 'LC_ALL': 'C'}
+    return subprocess.run([PACMAN, *args], capture_output=True, text=True, env=env, check=False)
+
+
+def failure(result):
+    lines = [line.removeprefix('error: ').strip() for line in result.stderr.splitlines()
+             if line.strip() and not line.startswith('warning:')]
+    return ' '.join(lines[-3:]) or f'pacman exited with status {result.returncode}.'
+
+
+def validate(names):
+    names = list(dict.fromkeys(names))
+    if not names:
+        raise StoreError('Choose at least one package.')
+    if len(names) > MAX_PACKAGES:
+        raise StoreError(f'Choose at most {MAX_PACKAGES} packages in one transaction.')
+    for name in names:
+        if not NAME.fullmatch(name):
+            raise StoreError(f'{name!r} is not a valid Arch package name.')
+    return names
+
+
+def pending_upgrades():
+    # -Qu only compares against the sync databases already on disk; it never refreshes them.
+    result = pacman('-Qu')
+    if result.returncode not in (0, 1) or (result.returncode == 1 and result.stdout.strip()):
+        raise StoreError(f'Could not check pending updates: {failure(result)}')
+    return [line.split()[0] for line in result.stdout.splitlines()
+            if line.strip() and not line.rstrip().endswith('[ignored]')]
+
+
+def fields(text):
+    """Parse pacman -Si/-Qi output into one dictionary per package."""
+    packages = []
+    current = None
+    key = None
+    for line in text.splitlines():
+        if not line.strip():
+            current = key = None
+            continue
+        match = re.match(r'([A-Za-z][A-Za-z ]*?)\s*: (.*)$', line)
+        if match and not line.startswith(' '):
+            if current is None:
+                current = {}
+                packages.append(current)
+            key, value = match[1], match[2].strip()
+            current[key] = value
+        elif current is not None and key:
+            current[key] += ' ' + line.strip()
+    return packages
+
+
+def depend_names(value):
+    if not value or value == 'None':
+        return []
+    return [re.split(r'[<>=:]', item, maxsplit=1)[0] for item in value.split()]
+
+
+def plan_install(names):
+    pending = pending_upgrades()
+    if pending:
+        raise StoreError(
+            f'{len(pending)} system update{"s are" if len(pending) != 1 else " is"} waiting. '
+            'Install updates first so Kazeni never performs a partial upgrade.')
+    info = pacman('-Si', '--', *names)
+    if info.returncode:
+        raise StoreError(f'Not available in the local package lists: {failure(info)}')
+    details = fields(info.stdout)
+    for name in names:
+        repos = [item.get('Repository') for item in details if item.get('Name') == name]
+        if not repos:
+            raise StoreError(f'{name} is a group or virtual package. Choose a specific package.')
+        if repos[0] not in OFFICIAL:
+            raise StoreError(f'{name} comes from {repos[0]}. The store installs only core and extra packages.')
+    result = pacman('-Sp', '--needed', '--noconfirm', '--print-format', '%r\t%n\t%v\t%s', '--', *names)
+    if result.returncode:
+        raise StoreError(failure(result))
+    packages = []
+    for line in result.stdout.splitlines():
+        parts = line.split('\t')
+        if len(parts) != 4:
+            continue
+        repo, name, version, size = parts
+        if repo not in OFFICIAL:
+            raise StoreError(f'{name} would come from {repo}. The store installs only core and extra packages.')
+        packages.append({'name': name, 'version': version, 'repository': repo,
+                         'size': int(size) if size.isdigit() else 0,
+                         'requested': name in names})
+    if packages:
+        installed = set(pacman('-Qq').stdout.split())
+        detail = pacman('-Si', '--', *[item['name'] for item in packages])
+        for item in fields(detail.stdout):
+            for conflict in depend_names(item.get('Conflicts With')):
+                if conflict in installed and protected(conflict):
+                    raise StoreError(f'{item.get("Name")} conflicts with {conflict}, which Kazeni needs.')
+    return packages
+
+
+def plan_remove(names):
+    installed = pacman('-Qq', '--', *names)
+    if installed.returncode:
+        raise StoreError(f'Not installed: {failure(installed)}')
+    blocked = [name for name in names if protected(name)]
+    if blocked:
+        raise StoreError(f'Kazeni needs {", ".join(blocked)}. The store will not remove it.')
+    origin = fields(pacman('-Si', '--', *names).stdout)
+    for name in names:
+        repos = [item.get('Repository') for item in origin if item.get('Name') == name]
+        if not repos or repos[0] not in OFFICIAL:
+            raise StoreError(f'{name} was not installed from core or extra. Manage it in Terminal.')
+    result = pacman('-Rsp', '--noconfirm', '--print-format', '%n\t%v\t%s', '--', *names)
+    if result.returncode:
+        raise StoreError(failure(result))
+    packages = []
+    for line in result.stdout.splitlines():
+        parts = line.split('\t')
+        if len(parts) != 3:
+            continue
+        name, version, size = parts
+        packages.append({'name': name, 'version': version, 'repository': 'local',
+                         'size': int(size) if size.isdigit() else 0,
+                         'requested': name in names})
+    blocked = [item['name'] for item in packages if protected(item['name'])]
+    if blocked:
+        raise StoreError(f'Removing this would also remove {", ".join(blocked)}, which Kazeni needs.')
+    return packages
+
+
+def plan(action, names):
+    names = validate(names)
+    if not installed_session():
+        raise StoreError('The Kazeni Store manages packages only on an installed Kazeni system.')
+    return (plan_install if action == 'install' else plan_remove)(names)
+
+
+def check_signatures():
+    def conf(*args):
+        return subprocess.run(['/usr/bin/pacman-conf', *args], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    global_policy = conf('SigLevel')
+    for repo in OFFICIAL:
+        policy = conf('--repo', repo, 'SigLevel') or global_policy
+        if not {'PackageRequired', 'PackageTrustedOnly'}.issubset(policy.split()):
+            raise StoreError(f'Pacman repository {repo} must require trusted package signatures.')
+
+
+def execute(action, names, checkpoint):
+    if os.geteuid() != 0:
+        raise StoreError('Run this action with sudo.')
+    names = validate(names)
+    check_signatures()
+    packages = plan(action, names)
+    if not packages:
+        print('Nothing to do: the selected packages are already installed.')
+        return 0
+    verb = 'Installing' if action == 'install' else 'Removing'
+    print(f'{verb} {len(packages)} package{"s" if len(packages) != 1 else ""}: '
+          + ' '.join(item['name'] for item in packages), flush=True)
+    if checkpoint:
+        print('Creating a recovery checkpoint first.', flush=True)
+        subprocess.run([UPDATE, '--checkpoint-only'], check=True)
+    with Path('/run/kazeni-update.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise StoreError('A Kazeni update is in progress. Try again when it finishes.') from exc
+        # Never refresh the sync databases here: -Sy without -u is a partial upgrade.
+        command = ([PACMAN, '-S', '--needed', '--', *names] if action == 'install'
+                   else [PACMAN, '-Rs', '--', *names])
+        return subprocess.run(command, check=False).returncode
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest='command', required=True)
+    planner = sub.add_parser('plan', help='print the transaction as JSON without changing anything')
+    planner.add_argument('action', choices=('install', 'remove'))
+    planner.add_argument('names', nargs='+')
+    for action in ('install', 'remove'):
+        runner = sub.add_parser(action, help=f'{action} packages after confirmation (requires sudo)')
+        runner.add_argument('--checkpoint', action='store_true',
+                            help='create a bootable recovery checkpoint before the transaction')
+        runner.add_argument('names', nargs='+')
+    args = parser.parse_args(argv)
+    try:
+        if args.command == 'plan':
+            print(json.dumps({'packages': plan(args.action, args.names)}))
+            return 0
+        status = execute(args.command, args.names, args.checkpoint)
+        print('Transaction finished. You can close this window.' if status == 0
+              else 'Pacman made no changes or stopped. You can close this window.')
+        return status
+    except (OSError, StoreError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
+        message = str(exc) or 'interrupted'
+        if args.command == 'plan':
+            print(json.dumps({'error': message}))
+        else:
+            print(f'Kazeni Store stopped: {message}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

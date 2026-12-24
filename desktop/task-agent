@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Run the fixed milestone task against a read-only Git snapshot.
+set -euo pipefail
+export LC_ALL=C
+unset TAR_OPTIONS
+umask 077
+
+archive=/dev/kazeni-task
+test_mode=false
+if [[ $# == 2 && $1 == --test ]]; then
+    archive=$(realpath -- "$2")
+    test_mode=true
+elif [[ $# != 0 ]]; then
+    printf 'Usage: %s [--test ARCHIVE]\n' "$0" >&2
+    exit 2
+fi
+
+emit() {
+    if $test_mode; then
+        printf '%s\n' "$1"
+    else
+        printf '%s\n' "$1" | systemd-cat -t kazeni-task
+    fi
+}
+
+progress() {
+    if ! $test_mode; then
+        printf '  \033[38;5;216m%s\033[0m  %s\n' "$1" "$2"
+    fi
+}
+
+workspace=
+finish() {
+    local status=$?
+    if [[ -n $workspace ]]; then
+        rm -rf -- "$workspace" || :
+    fi
+    if (( status != 0 )); then
+        emit KAZENI_TASK_FAILED || :
+        progress 'Failed' 'The guest could not export a report.'
+    fi
+}
+trap finish EXIT
+
+if ! $test_mode; then
+    printf '\n  \033[1mKazeni\033[0m  /  Isolated Git task\n\n'
+fi
+emit KAZENI_TASK_STARTED
+
+progress 'Open' 'Reading the Git snapshot from the task disk'
+source_commit=$(env -i PATH="$PATH" git get-tar-commit-id < "$archive")
+[[ $source_commit =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+
+workspace=$(mktemp -d)
+mkdir -- "$workspace/checkout"
+cd -- "$workspace/checkout"
+tar --extract --file="$archive" --exclude=.git --no-same-owner --no-same-permissions
+report=KAZENI-REPORT.md
+if [[ -e $report || -L $report ]]; then
+    printf '%s already exists in the source snapshot.\n' "$report" >&2
+    exit 1
+fi
+
+# Keep Git metadata and configuration outside the extracted tree.
+task_git() {
+    env -i PATH="$PATH" LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        git --git-dir="$workspace/git" --work-tree="$workspace/checkout" "$@"
+}
+progress 'Inspect' "Indexing source ${source_commit:0:12}"
+object_format=sha1
+if [[ ${#source_commit} == 64 ]]; then
+    object_format=sha256
+fi
+task_git init --quiet --template= --object-format="$object_format"
+task_git add --force -- .
+tracked_files=$(task_git ls-files --format='file' | wc -l)
+identity="$(id -un) (UID $(id -u))"
+
+progress 'Write' "Recording $tracked_files tracked files in $report"
+(
+    set -o noclobber
+    printf '# Kazeni task report\n\n- Source commit: `%s`\n- Tracked files in snapshot: %s\n- Agent host: %s (%s)\n- Agent identity: %s\n' \
+        "$source_commit" "$tracked_files" "$(uname -s)" "$(uname -m)" "$identity" > "$report"
+)
+# Hash the report as written, independent of the snapshot's attributes.
+blob=$(task_git hash-object -w --no-filters -- "$report")
+task_git update-index --add --cacheinfo "100644,$blob,$report"
+patch=$(task_git diff --cached --binary --no-ext-diff --no-textconv --no-color -- "$report" | base64 -w 0)
+[[ -n $patch && ${#patch} -lt 3000 ]]
+
+emit "KAZENI_TASK_PATCH $source_commit $patch"
+progress 'Export' 'Report patch sent to the task controller'
+progress 'Done' "Guest agent ran as $identity"
+emit KAZENI_TASK_DONE

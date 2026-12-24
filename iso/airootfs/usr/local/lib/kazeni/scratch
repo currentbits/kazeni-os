@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Give a CI job's empty disk a filesystem and mount it for the live user. Udev starts this only
+# for the disk with the serial kazeni-scratch, so other guests keep everything in RAM.
+set -euo pipefail
+device=/dev/kazeni-scratch
+[[ -b $device && $EUID == 0 ]]
+# Never format a disk that already holds something. Status 2 means that nothing was found.
+found=0
+blkid --probe "$device" || found=$?
+if [[ $found != 2 ]]; then
+    echo "The job disk is not empty" >&2
+    exit 1
+fi
+# The disk lives as long as its guest, so it needs no journal, and the host made it from zeros.
+mkfs.ext4 -q -m 0 -O ^has_journal -E nodiscard,assume_storage_prezeroed=1 "$device"
+mkdir -p /scratch
+# Discard returns the space of deleted files to the host.
+mount -o noatime,nosuid,nodev,discard "$device" /scratch
+rmdir /scratch/lost+found
+cp -a /home/live /scratch/home
+mount --bind /scratch/home /home/live
+install -d -o live -g live -m 700 /scratch/work
+touch /run/kazeni-scratch

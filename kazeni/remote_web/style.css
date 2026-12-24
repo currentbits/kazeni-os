@@ -1,0 +1,119 @@
+@font-face {
+  font-family: Manrope;
+  src: url("/manrope.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #11191a;
+  --panel: #192426;
+  --line: #334344;
+  --text: #f3efe6;
+  --muted: #a4b4b2;
+  --mint: #a0dec2;
+  --peach: #ffb38a;
+  --danger: #ffab9d;
+  font: 500 1rem/1.5 Manrope, system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; min-height: 100dvh }
+h1, h2, p { margin: 0; overflow-wrap: anywhere }
+h1 { font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.08; letter-spacing: -.055em }
+h2 { font-size: 1.06rem; letter-spacing: -.02em }
+button, input { font: inherit }
+button {
+  color: var(--text); background: #253234; border: 1px solid var(--line); border-radius: .65rem;
+  padding: .56rem .8rem; cursor: pointer; min-height: 44px; font-size: .85rem; font-weight: 750;
+}
+button:hover { background: #344747 }
+button:disabled { opacity: .48; cursor: default }
+button.primary { background: var(--peach); border-color: var(--peach); color: #281e18 }
+button.primary:hover { background: #ffcbac }
+:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px }
+input { background: var(--bg); border: 1px solid #536363; color: var(--text); min-width: 0; padding: .7rem; border-radius: .65rem; width: 100% }
+label { font-weight: 750; font-size: .85rem }
+.muted, .pair-body > p, #confirm-detail { color: var(--muted) }
+.masthead {
+  width: min(100% - 2.5rem, 88rem); margin: auto; min-height: 5rem;
+  display: flex; justify-content: space-between; align-items: center; gap: .75rem;
+  border-bottom: 1px solid var(--line);
+}
+.brand, .connection { display: flex; align-items: center; gap: .7rem; font-weight: 800 }
+.brand img { filter: brightness(0) saturate(100%) invert(83%) sepia(43%) saturate(1700%) hue-rotate(308deg) brightness(108%) }
+.connection { font-size: .8rem; color: var(--muted); justify-content: end; overflow-wrap: anywhere }
+.connection button { flex-shrink: 0 }
+main { width: min(100% - 2.5rem, 88rem); margin: auto; padding: clamp(1.75rem, 4vw, 3.5rem) 0 }
+.pairing {
+  max-width: 66rem; margin: min(5vh, 3rem) auto; display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  border: 1px solid var(--line); border-radius: 1.5rem; overflow: hidden; background: var(--panel);
+}
+.fox-stage { display: grid; place-items: center; min-height: 18rem; background: radial-gradient(ellipse at 50% 65%, #40524a, #22312f 68%) }
+.fox-art { display: block; aspect-ratio: 1; background: url("/fox.webp") no-repeat left top / 200% 200% }
+.fox-stage .fox-art { width: min(73%, 18rem) }
+.pair-body { padding: clamp(1.45rem, 5vw, 4rem); align-self: center }
+.pair-body > p { margin: .85rem 0 1.75rem }
+.pair-fields, .type-form { display: flex; gap: .5rem; margin-top: .35rem }
+.message { font-size: .85rem; margin-block: .6rem }
+.message:empty { display: none }
+.error { color: var(--danger) }
+.dashboard-title { display: flex; justify-content: space-between; align-items: start; gap: .7rem; margin-bottom: 1.75rem }
+.dashboard-title p { margin-top: .5rem }
+.status {
+  background: #263634; border-radius: 2rem; padding: .32rem .7rem; color: var(--mint);
+  font-size: .75rem; font-weight: 800; white-space: nowrap;
+}
+.status[data-state="offline"] { color: var(--danger) }
+.dashboard-grid { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(17rem, 1fr); gap: 1rem; align-items: start }
+.side { display: grid; gap: 1rem; min-width: 0 }
+.panel { padding: clamp(.85rem, 2vw, 1.35rem); background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; min-width: 0 }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .85rem }
+.panel-head p, .kitsu p { font-size: .83rem }
+.kitsu { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); align-items: center; gap: .7rem; border-color: #53665b; background: #22312d }
+.kitsu h2 { color: var(--peach) }
+.kitsu p { color: var(--muted) }
+.kitsu .actions:not(:empty) { margin-top: .6rem }
+.screen {
+  display: grid; place-items: center; background: #0c1415; border: 1px solid #2e3a3b;
+  border-radius: .8rem; overflow: hidden; min-height: 10rem;
+}
+.screen p { display: grid; place-items: center; text-align: center; width: 100%; aspect-ratio: 16 / 9; padding: 1rem; color: var(--muted) }
+.screen img { display: block; width: 100%; height: auto }
+.screen img[data-control="mine"] { cursor: crosshair }
+.keys, .actions { display: flex; flex-wrap: wrap; gap: .45rem }
+.keys { margin-block: .75rem .45rem }
+.type-form button { flex-shrink: 0 }
+.launch { margin-bottom: .75rem }
+.items { display: grid; list-style: none; padding: 0; margin: 0; gap: .4rem; max-height: 20rem; overflow: auto }
+.items li { display: flex; justify-content: space-between; align-items: center; gap: .45rem; min-width: 0; font-size: .83rem; overflow-wrap: anywhere }
+.items .empty { color: var(--muted) }
+.task-button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere }
+.task-button[aria-pressed="true"] { border-color: var(--mint); background: #293d37 }
+.run-state { color: var(--muted); flex-shrink: 0 }
+.run-state[data-state="success"] { color: var(--mint) }
+.run-state[data-state="failed"] { color: var(--danger) }
+dialog { width: min(30rem, calc(100% - 2rem)); border: 1px solid var(--line); border-radius: 1rem; background: var(--panel); color: var(--text); padding: 1.4rem }
+dialog::backdrop { background: #071011c9 }
+dialog p { margin: .65rem 0 1.25rem }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+
+@media (max-width: 55rem) {
+  .dashboard-grid { grid-template-columns: 1fr }
+  .side { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .kitsu { grid-column: 1 / -1 }
+}
+@media (max-width: 39rem) {
+  .pairing, .side { grid-template-columns: 1fr }
+  .fox-stage { min-height: 10rem }
+  .fox-stage .fox-art { width: 9rem }
+  .masthead, main { width: calc(100% - 1.5rem) }
+}
+@media (max-width: 23rem) {
+  .pair-fields, .type-form { flex-wrap: wrap }
+}
+a[href="/studio"] { color: inherit; text-underline-offset: 3px; }

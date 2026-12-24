@@ -1,0 +1,75 @@
+{
+  "git": {
+    "label": "Git",
+    "version": "2.56.1.2",
+    "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-64-bit.exe",
+    "sha256": "4666c08263a3d9e2b2631cc27a4b4b4fac67ce9815470b8fe10219dc09bd8b1f",
+    "arguments": "/VERYSILENT /NORESTART /NOCANCEL /SP- /SUPPRESSMSGBOXES",
+    "check": "git --version"
+  },
+  "node": {
+    "label": "Node.js",
+    "version": "26.15.1",
+    "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-x64.msi",
+    "sha256": "23756b66f3818ec4a8eeb205eb7088c9559b126444cb1f63351bbe9dce78ff82",
+    "arguments": "/qn /norestart",
+    "check": "node --version"
+  },
+  "python": {
+    "label": "Python",
+    "version": "3.14.11",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-amd64.exe",
+    "sha256": "6151191bc5710e215e92edd214056313415330105e563c8028b78054539dabae",
+    "arguments": "/quiet InstallAllUsers=1 PrependPath=1 Include_test=0 Include_launcher=1",
+    "check": "python --version"
+  },
+  "dotnet": {
+    "label": ".NET",
+    "version": "10.0.405",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe",
+    "sha512": "ec357d38b3fdc215d7742902d40253b4927384c765abe0e3e066d42e0641b7bd7aa05f0b76bf1e8887e7fcb2d8796abea447c87d245c7b801262f4a354af8be3",
+    "arguments": "/install /quiet /norestart",
+    "check": "dotnet --version"
+  },
+  "cpp": {
+    "label": "Visual C++",
+    "version": "18.13.2",
+    "url": "https://download.visualstudio.microsoft.com/download/pr/9c7f87fc-cb71-46b9-8031-d25fdb20ff5a/d21268058d4c823964e42a1dd475b60df473f95ea2a0d4bcdb71b47311c2ab91/vs_BuildTools.exe",
+    "sha256": "d21268058d4c823964e42a1dd475b60df473f95ea2a0d4bcdb71b47311c2ab91",
+    "arguments": "--quiet --wait --norestart --nocache --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended",
+    "path": [
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\MSBuild\\Current\\Bin\\amd64",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\CMake\\bin",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio\\18\\BuildTools\\Common7\\IDE\\CommonExtensions\\Microsoft\\CMake\\Ninja"
+    ],
+    "check": "vswhere -products * -property catalog_productDisplayVersion && cmake --version && ninja --version && msbuild -version -nologo"
+  },
+  "gcc": {
+    "label": "GCC",
+    "version": "2.12.1",
+    "url": "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe",
+    "sha256": "4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a",
+    "arguments": "-y -oC:\\",
+    "unsigned": true,
+    "expect": "16.2.0",
+    "check": "C:\\w64devkit\\bin\\gcc.exe -dumpfullversion"
+  },
+  "go": {
+    "label": "Go",
+    "version": "1.27.5",
+    "url": "https://go.dev/dl/go1.27.5.windows-amd64.msi",
+    "sha256": "aa4ca18ae9a33bf7b2ef598cd761df627b8b20f1eca38b9e45ea57e65fd3d164",
+    "arguments": "/qn /norestart",
+    "check": "go version"
+  },
+  "rust": {
+    "label": "Rust",
+    "version": "1.100.1",
+    "url": "https://static.rust-lang.org/dist/rust-1.100.1-x86_64-pc-windows-msvc.msi",
+    "sha256": "0470355c6c0c6a557097866e1a2756dc155d442048eae60732b3cd4b55bfb197",
+    "arguments": "ADDLOCAL=Rustc,Std,Cargo,Path,RustFmt,Clippy /qn /norestart",
+    "unsigned": true,
+    "check": "rustc --version && cargo --version && cargo clippy --version && cargo fmt --version"
+  }
+}

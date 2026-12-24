@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+case "$#" in
+    0) exec /usr/local/bin/kazeni mission --choose-project ;;
+    1) exec /usr/local/bin/kazeni --repo="$1" mission ;;
+    2) if [ "$1" = --open ]; then
+           exec /usr/local/bin/kazeni mission --choose-project --open "$2"
+       fi ;;
+esac
+echo 'Usage: kazeni-mission [DIRECTORY | --open ACTION]' >&2
+exit 2

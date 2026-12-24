@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Optional, pinned x86-64 CPU model for the native launcher's On device option.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p out/local-inference
+cd out/local-inference
+fetch_verified() {
+    local file=$1 digest=$2 source=$3
+    if [[ -f "$file" ]] && echo "$digest  $file" | sha256sum --status -c -; then return; fi
+    curl -fL --proto '=https' --proto-redir '=https' --retry 2 -o "$file.part" "$source"
+    echo "$digest  $file.part" | sha256sum -c -
+    mv "$file.part" "$file"
+}
+fetch_verified llama.tar.gz def176c2c32f622a9a1eab3b02a07f73d213533294aa42ef840aefb1eaa41c56 \
+    https://github.com/ggml-org/llama.cpp/releases/download/b13547/llama-b13547-bin-ubuntu-x64.tar.gz
+fetch_verified qwen.gguf 061b54daade076b5d3362dac252678d17da8c68f07560be70818cace6590cb1a \
+    https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf
+tar -xzf llama.tar.gz
+llama-b13547/llama-server --version

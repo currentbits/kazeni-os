@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Mission Control
+Exec=kazeni-mission
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;

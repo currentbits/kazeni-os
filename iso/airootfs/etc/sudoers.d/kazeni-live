@@ -1,0 +1,1 @@
+live ALL=(root) NOPASSWD: /usr/local/bin/kazeni-install list, /usr/local/bin/kazeni-install apply

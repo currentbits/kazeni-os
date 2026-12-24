@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A stdio client may start us from any working directory.
+set -euo pipefail
+repo=$(realpath -e -- "${1:?pass the project directory as the first argument}")
+shift
+cd "$(dirname "$0")/.."
+exec python3 -m kazeni --repo "$repo" mcp "$@"

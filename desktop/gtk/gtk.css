@@ -1,0 +1,28 @@
+/* Wind palette for GTK 3 desktop tools, including Thunar and pavucontrol. */
+@define-color theme_bg_color #151f21;
+@define-color theme_fg_color #f7f2e7;
+@define-color theme_base_color #131a1c;
+@define-color theme_text_color #f7f2e7;
+@define-color theme_selected_bg_color #36514e;
+@define-color theme_selected_fg_color #fff9ed;
+@define-color borders #334346;
+window.background, menubar, toolbar, statusbar, .sidebar, .sidebar .view {
+  background-image: none;
+  background-color: @theme_bg_color;
+  color: @theme_fg_color;
+}
+.view, entry, menu, popover {
+  background-color: @theme_base_color;
+  color: @theme_text_color;
+}
+.view:selected, .sidebar .view:selected, menuitem:hover, selection {
+  background-color: @theme_selected_bg_color;
+  color: @theme_selected_fg_color;
+}
+entry:focus { border-color: #92d8bd; }
+button.suggested-action {
+  background-image: none;
+  background-color: #ffb17a;
+  color: #271d19;
+  text-shadow: none;
+}

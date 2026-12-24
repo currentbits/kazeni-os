@@ -1,0 +1,137 @@
+/* Overview, local Git, remembered browsers and hosted model notices. Tokens come from studio.css. */
+.overview-button { justify-content: start; gap: 10px; margin-top: 4px; padding-inline: 10px; background: transparent; border-color: transparent; color: var(--soft) }
+.overview-button .icon { color: var(--muted) }
+.overview-button[aria-current] { background: var(--selected); border-color: #38544e; color: var(--ink) }
+.overview-button[aria-current] .icon { color: var(--mint) }
+#session-title:focus:not(:focus-visible), #git-review-title:focus:not(:focus-visible) { outline: none }
+
+/* Pairing. The form waits a moment on load so a remembered browser does not flash it. */
+.pairing[data-resuming="true"] #pair-form { animation: pair-hold .4s step-end }
+@keyframes pair-hold { from { opacity: 0 } to { opacity: 1 } }
+.pairing .pair-remember { display: flex; align-items: start; gap: 10px; margin: 0 0 14px; font-size: 14px; cursor: pointer }
+.pair-remember input { flex: none; width: 18px; height: 18px; margin: 2px 0 0 }
+.pair-remember .muted { display: block; font-size: 13px; font-weight: 500 }
+#pair-status { font-size: 13px; margin-bottom: 8px }
+#pair-resume { margin-bottom: 12px }
+#remember-note { background: var(--raised); color: var(--soft) }
+#remember-note button { border-color: var(--edge) }
+
+.agent-hosted { padding: 10px 12px; border-radius: var(--radius); background: #30261e; color: #ffd0ae; font-size: 13px }
+.modal .agent-hosted { margin-top: 14px }
+
+/* Overview */
+.overview { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.overview-bar { display: flex; align-items: center; gap: 10px; padding: 10px 16px 10px 22px; border-bottom: 1px solid var(--line) }
+.overview-bar > p { flex: 1; min-width: 0; font-size: 13px; font-variant-numeric: tabular-nums }
+.overview-bar .icon { width: 16px; height: 16px }
+.overview-bar label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted) }
+.overview-bar select { min-height: 34px; max-width: 220px; padding: 4px 8px; font: inherit; font-weight: 600; color: var(--ink); background: var(--raised); border: 1px solid var(--edge); border-radius: var(--radius) }
+.overview-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 270px); align-content: start; gap: 28px; padding: 18px 22px 32px 14px }
+.overview h2 { font-size: 13px; font-weight: 700; letter-spacing: 0; color: var(--soft); padding: 0 9px 6px }
+.overview-sessions { display: grid; align-content: start; gap: 24px; min-width: 0 }
+.overview-row { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 34px; gap: 12px; text-align: left; padding: 7px 9px; border-color: transparent; background: transparent }
+.overview-text { display: grid; min-width: 0; line-height: 1.4 }
+.overview-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.overview-text strong { font-size: 14px; font-weight: 600 }
+.overview-text .muted, .overview-row time { font-size: 12px; font-weight: 500 }
+.overview-row time { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums }
+.overview-state { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap }
+.overview-state[data-tone="mint"] { color: var(--mint) }
+.overview-state[data-tone="peach"] { color: var(--peach) }
+.overview-state[data-tone="red"] { color: var(--red) }
+.overview-calm { display: flex; align-items: center; gap: 12px; padding: 2px 9px; font-size: 13px }
+.overview-calm .fox { width: 52px; flex: none }
+.overview-none { padding: 4px 9px; font-size: 13px }
+#overview-more { margin-top: 6px }
+.overview-project { width: 100%; display: grid; justify-content: stretch; justify-items: start; gap: 1px; text-align: left; padding: 7px 9px; border-color: transparent; background: transparent; font-size: 12px; font-weight: 500 }
+.overview-project strong { font-size: 13px; font-weight: 650 }
+.overview-unavailable { color: var(--peach) }
+.overview-build { display: flex; align-items: center; gap: 7px }
+.overview-side { display: grid; align-content: start; gap: 24px; min-width: 0 }
+.host { font-size: 12px }
+.host > p, #host-body { padding-inline: 9px }
+.host-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 10px; font-weight: 600 }
+.host-head .muted { font-weight: 500; font-variant-numeric: tabular-nums }
+.host-bar { height: 6px; margin: 5px 0 10px; border-radius: 3px; overflow: hidden; background: var(--hover) }
+.host-bar span { display: block; height: 100%; background: var(--mint) }
+.host-bar[data-tone="red"] span { background: var(--red) }
+#host-pressure { padding: 5px 0; text-wrap: pretty; color: var(--muted) }
+#host-pressure[data-tone="peach"] { color: var(--peach) }
+.host summary { margin-inline: -6px; padding: 4px 6px; cursor: pointer }
+.host summary::before { content: "›"; color: var(--muted); font-weight: 600 }
+.host details[open] summary::before { rotate: 90deg }
+.host summary > :last-child { margin-left: auto }
+.host li { font-weight: 500; padding: 2px 0 2px 16px }
+.overview-row:focus-visible, .overview-project:focus-visible, .host summary:focus-visible, .git-file:focus-visible { outline-offset: -2px }
+
+/* Git */
+.git-view { flex: 1; min-height: 0; min-width: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(240px, 320px) minmax(0, 1fr) }
+#git-note { grid-area: 1 / 1 / 2 / -1 }
+.git-side { grid-area: 2 / 1; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line) }
+.git-detail { grid-area: 2 / 2; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
+.git-detail > .empty { flex: 1 }
+.git-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 19px }
+.git-head > div { flex: 1; min-width: 0 }
+.git-head p { font-size: 12px; font-variant-numeric: tabular-nums }
+.git-view h2 { font-size: 15px; font-weight: 700; letter-spacing: -.01em }
+.git-detail .empty h2 { font-size: 20px }
+.git-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 14px }
+.git-scroll > p { padding: 6px 9px; font-size: 13px }
+.git-scroll > .git-hint { font-size: 12px }
+.git-scroll > .git-blocked { margin-bottom: 6px; padding: 9px; border-radius: var(--radius); background: #30261e; color: #ffd0ae }
+.git-scroll > button { margin: 8px 9px }
+.git-scroll section { margin-bottom: 10px }
+.git-scroll h3 { font-size: 12px; font-weight: 650; color: var(--muted); padding: 6px 9px 4px }
+.git-file[aria-current] { background: var(--selected); border-color: #38544e }
+.git-history { margin-top: 6px; border-top: 1px solid var(--line); padding: 8px 9px 0; font-size: 13px }
+.git-history summary { padding: 4px 0; font-weight: 650; cursor: pointer }
+.git-history li { display: grid; padding: 5px 0 }
+.git-history .muted { font-size: 12px; font-variant-numeric: tabular-nums }
+.git-history code, .git-facts code { font: 500 12px/1.5 var(--mono) }
+.git-commit-form { border-top: 1px solid var(--line); padding: 10px 12px max(12px, env(safe-area-inset-bottom)) }
+.git-commit-form label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 6px }
+.git-commit-form textarea { display: block; width: 100%; max-height: 24vh; resize: vertical; padding: 8px 10px; font-size: 13px }
+.git-commit-form > div { display: flex; align-items: center; gap: 8px; margin-top: 8px }
+.git-commit-form p { flex: 1; min-width: 0; font-size: 12px }
+.git-review { flex: 1; min-height: 0; display: flex; flex-direction: column }
+.git-review .patch-head { border-bottom: 1px solid var(--line) }
+#git-review-title[data-path="true"] { font: 600 13px/1.5 var(--mono); letter-spacing: 0 }
+.git-review .patch-scroller { flex: 1 }
+.git-review-state { padding: 16px 22px 0; font-size: 13px }
+.git-facts { margin-bottom: 18px; font-size: 13px }
+.git-facts dl { margin: 0; display: grid; gap: 6px }
+.git-facts dl div { display: grid; grid-template-columns: 72px minmax(0, 1fr) }
+.git-facts dt, .git-facts h3 { color: var(--muted); font-size: 13px; font-weight: 500 }
+.git-facts dd { margin: 0 }
+.git-facts h3 { margin: 12px 0 6px }
+.git-facts pre { margin: 0; max-height: 30vh; overflow-y: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: #0d1415; font: inherit; white-space: pre-wrap }
+#git-back { display: none }
+.git-view[data-pane="detail"]:has(#git-facts:not([hidden])) #git-back { display: inline-flex }
+
+@media (max-width: 1000px) {
+  .overview-body { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 820px) {
+  .overview-bar { flex-wrap: wrap; padding-inline: 14px 12px }
+  .overview-body { padding: 14px 6px 28px }
+  .git-view { grid-template-columns: minmax(0, 1fr) }
+  .git-side { border-right: 0 }
+  .git-detail { grid-area: 2 / 1 }
+  .git-view[data-pane="list"] .git-detail, .git-view[data-pane="detail"] .git-side { display: none }
+  #git-back { display: inline-flex }
+}
+@media (max-width: 560px) {
+  .overview-bar > p { flex-basis: 100% }
+  .overview-bar label { flex: 1 }
+  .overview-bar select { flex: 1; min-width: 0; max-width: none; font-size: 16px }
+  .overview-row { grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 10px }
+  .overview-row .dot { align-self: start; margin-top: 6px }
+  .overview-row .overview-state { grid-area: 2 / 2 }
+  .overview-row time { grid-area: 1 / 3 }
+  .git-commit-form textarea { font-size: 16px }
+}
+@media (pointer: coarse) {
+  .overview-bar select { min-height: 44px }
+  .host summary { min-height: 44px; align-items: center }
+  .pair-remember input { width: 22px; height: 22px }
+}

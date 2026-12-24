@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Kazeni · Remote Mission Control</title>
+  <link rel="icon" href="/kazeni.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><img src="/kazeni.svg" alt="" width="31" height="31"> Kazeni</div>
+    <div id="connection" class="connection" hidden><span id="worker"></span><button id="logout" type="button">Sign out</button></div>
+  </header>
+  <main>
+    <section id="pairing" class="pairing" aria-labelledby="pair-title">
+      <div class="fox-stage"><span class="fox-art" aria-hidden="true"></span></div>
+      <div class="pair-body">
+        <h1 id="pair-title">Remote Mission Control</h1>
+        <p>Enter the pairing code from your Kazeni worker to view its sessions and builds.</p>
+        <form id="pair-form" autocomplete="off">
+          <label for="pair-code">Pairing code</label>
+          <div class="pair-fields">
+            <input id="pair-code" type="password" maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <button type="submit" class="primary">Connect</button>
+          </div>
+          <p id="pair-error" class="message error" role="alert"></p>
+        </form>
+        <p>Have an Agent Studio invitation? <a href="/studio">Open Studio</a></p>
+      </div>
+    </section>
+    <section id="dashboard" hidden aria-labelledby="repo">
+      <div class="dashboard-title">
+        <div>
+          <h1 id="repo">Mission Control</h1>
+          <p id="summary" class="muted"></p>
+        </div>
+        <span id="link-state" class="status" role="status">Connecting</span>
+      </div>
+      <p id="dashboard-error" class="message error" role="alert"></p>
+      <div class="dashboard-grid">
+        <section class="panel desktop" aria-labelledby="desktop-title">
+          <div class="panel-head"><div><h2 id="desktop-title">Agent desktop</h2><p id="desktop-meta" class="muted"></p></div><div id="control-actions" class="actions"></div></div>
+          <div class="screen">
+            <img id="frame" alt="Live agent desktop" hidden>
+            <p id="frame-status" role="status">Select a running session to see its desktop.</p>
+          </div>
+          <div id="desktop-controls" hidden>
+            <div class="keys" aria-label="Desktop shortcuts">
+              <button type="button" data-key="super+ret">Terminal</button>
+              <button type="button" data-key="super+spc">Launcher</button>
+              <button type="button" data-key="ret">Enter</button>
+              <button type="button" data-key="esc">Esc</button>
+            </div>
+            <form id="type-form" class="type-form" autocomplete="off">
+              <label class="sr-only" for="type-text">Text to type in the guest</label>
+              <input id="type-text" placeholder="Type in the guest" maxlength="256" pattern="[ -~]+" autocomplete="off" spellcheck="false" required>
+              <button type="submit">Send text</button>
+            </form>
+          </div>
+        </section>
+        <aside class="side">
+          <section class="panel kitsu" aria-labelledby="kitsu-title">
+            <span class="fox-art" aria-hidden="true"></span>
+            <div><h2 id="kitsu-title">Kitsu</h2><p id="kitsu-status"></p><div id="approval-actions" class="actions"></div></div>
+          </section>
+          <section class="panel" aria-labelledby="sessions-title">
+            <div class="panel-head"><h2 id="sessions-title">Sessions</h2></div>
+            <div id="launch-actions" class="actions launch" hidden>
+              <button data-mode="coding" type="button" class="primary">New coding session</button>
+              <button data-mode="report" type="button">New Git report</button>
+            </div>
+            <ul id="tasks" class="items"></ul>
+          </section>
+          <section class="panel" aria-labelledby="ci-title">
+            <div class="panel-head"><h2 id="ci-title">Continuous integration</h2></div>
+            <ul id="runs" class="items"></ul>
+          </section>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <dialog id="confirmation">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-detail"></p>
+      <div class="actions">
+        <button value="cancel" autofocus>Go back</button>
+        <button id="confirm-action" class="primary" value="confirm">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

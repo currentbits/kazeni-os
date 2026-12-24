@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Agent Command Centre
+Comment=Follow agents, live desktops, approvals, CI and workers
+Exec=kazeni-mission --open command
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;

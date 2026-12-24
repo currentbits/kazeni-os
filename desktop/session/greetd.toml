@@ -1,0 +1,9 @@
+[terminal]
+vt = 1
+
+[general]
+source_profile = false
+
+[default_session]
+command = "/usr/share/kazeni/session/greeter"
+user = "greeter"

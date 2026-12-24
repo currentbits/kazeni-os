@@ -1,0 +1,276 @@
+#!/usr/bin/python -I
+"""Offline, blank disk only. Privileged live helper for Kazeni Setup."""
+from contextlib import contextmanager
+import fcntl
+import grp
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+SOURCE = Path("/run/archiso/airootfs")
+MEDIA = Path("/run/archiso/bootmnt")
+MIN_SIZE = 24 * 1024**3
+DISK = re.compile(r"/dev/(?:sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)")
+NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,29}[a-z0-9])?")
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def run(*args, data=None, **options):
+    return subprocess.run(args, check=True, input=data, text=True, stdout=subprocess.PIPE,
+                          **options).stdout.strip()
+
+
+def eligible(device):
+    return (device["type"] == "disk" and DISK.fullmatch(device["path"])
+            and device["size"] >= MIN_SIZE and not device["ro"] and not device["rm"]
+            and not device.get("children") and not any(device["mountpoints"])
+            and not device["fstype"] and not device["pttype"] and bool((device["serial"] or "").strip()))
+
+
+def inventory():
+    run("udevadm", "settle", "--timeout=15")
+    devices = json.loads(run("lsblk", "-Jb", "--tree", "-o",
+                             "NAME,PATH,TYPE,SIZE,RO,RM,MOUNTPOINTS,FSTYPE,PTTYPE,SERIAL,MODEL,MAJ:MIN"))
+    result = []
+    for d in devices["blockdevices"]:
+        if not eligible(d):
+            continue
+        path = Path(d["path"])
+        sysdev = Path("/sys/class/block") / path.name
+        if any((sysdev / "holders").iterdir()) or run("wipefs", "-n", "-i", path):
+            continue
+        d["diskseq"] = (sysdev / "diskseq").read_text().strip()
+        d["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        result.append(dict(path=str(path), size=d["size"], serial=d["serial"],
+                           model=d["model"] or path.name,
+                           token=hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()))
+    return result
+
+
+def validate(request):
+    fields = {"token", "confirm", "username", "password", "hostname"}
+    require(isinstance(request, dict) and request.keys() in (fields, fields | {"passphrase", "recovery"})
+            and all(isinstance(v, str) for v in request.values()), "Invalid install request")
+    if "passphrase" in request:
+        phrase = request["passphrase"]
+        require(re.fullmatch(r"[ -~]{16,128}", phrase) and phrase.strip() == phrase
+                and phrase != request["password"], "Use a separate 16–128 character ASCII disk passphrase")
+        require(re.fullmatch(r"(?:[0-9]{5}-){7}[0-9]{5}", request["recovery"])
+                and request["recovery"] not in (phrase, request["password"]), "Invalid disk recovery key")
+    user, password, host = (request[key] for key in ("username", "password", "hostname"))
+    require(NAME.fullmatch(user) and NAME.fullmatch(host), "Invalid account name or hostname")
+    require(user not in {p.pw_name for p in pwd.getpwall()} | {g.gr_name for g in grp.getgrall()},
+            "Account name already in use")
+    require(12 <= len(password) <= 128 and password.isprintable() and ":" not in password
+            and password.strip(), "Invalid password")
+    return user, password, host
+
+
+def select(request, disks):
+    match = [d for d in disks if d["token"] == request["token"]]
+    require(len(match) == 1, "Disk changed or unavailable. Refresh the disk list.")
+    path = match[0]["path"]
+    require(request["confirm"] == "ERASE " + path, "Confirmation must match the selected disk")
+    return path
+
+
+@contextmanager
+def mounted(target, *args):
+    run("mount", *args, target)
+    try:
+        yield
+    finally:
+        run("umount", target)
+
+
+def media_info():
+    require(run("findmnt", "-nro", "FSTYPE", "-M", SOURCE) == "squashfs", "Missing live system")
+    device = run("findmnt", "-nro", "SOURCE", "-M", MEDIA)
+    require(Path(device).is_block_device(), "Boot directly from Kazeni USB or DVD")
+    # Limit the retained guest image to the ISO volume, never the USB drive capacity.
+    with open(device, "rb") as source:
+        source.seek(16 * 2048)
+        descriptor = source.read(2048)
+    size = int.from_bytes(descriptor[80:84], "little") * 2048
+    require(descriptor[:7] == b"\x01CD001\x01" and 0 < size <= 5 * 1024**3, "Invalid ISO volume")
+    run("sha512sum", "-c", "airootfs.sha512", cwd=MEDIA / "kazeni/x86_64")
+    return device, size
+
+
+def provision_keys(device, phrase, recovery):
+    # No key files on disk, command-line secrets or material in the initramfs.
+    options = ("--batch-mode", "--key-file=-", "--pbkdf", "argon2id", "--pbkdf-memory", "524288")
+    run("cryptsetup", "luksFormat", "--type=luks2", *options, device, data=phrase)
+    with os.fdopen(os.memfd_create("kazeni-key"), "w+b") as key:
+        key.write(recovery.encode("ascii"))
+        key.seek(0)
+        fd = key.fileno()
+        run("cryptsetup", "luksAddKey", *options, device, f"/proc/self/fd/{fd}",
+            data=phrase, pass_fds=(fd,))
+    run("cryptsetup", "open", "--test-passphrase", "--key-file=-", device, data=recovery)
+
+
+@contextmanager
+def volume(device, request):
+    if "passphrase" not in request:
+        yield device, None
+        return
+    print("Setting up LUKS2 and checking both unlock keys", flush=True)
+    phrase = request["passphrase"]
+    provision_keys(device, phrase, request["recovery"])
+    uuid = run("cryptsetup", "luksUUID", device)
+    run("cryptsetup", "open", "--key-file=-", device, "kazeni-root", data=phrase)
+    try:
+        run("udevadm", "settle", "--timeout=15")
+        yield "/dev/mapper/kazeni-root", uuid
+    finally:
+        run("cryptsetup", "close", "kazeni-root")
+
+
+def boot_options(root_uuid, luks_uuid):
+    unlock = f"rd.luks.name={luks_uuid}=kazeni-root " if luks_uuid else ""
+    return f"{unlock}root=UUID={root_uuid} rootflags=subvol=@ rw"
+
+
+def configure(root, esp, system, user, password, host, luks_uuid):
+    def write(path, content):
+        (root / path).write_text(content)
+
+    def chroot(*cmd, **opts):
+        return run("arch-chroot", "-r", root, *cmd, **opts)
+
+    print("Creating your local account", flush=True)
+    for path in ("etc/systemd/system/getty@tty1.service.d/autologin.conf",
+                 "etc/systemd/journald.conf.d/live.conf", "etc/systemd/system/kazeni-packages.service",
+                 "etc/systemd/system/kazeni-scratch.service", "usr/local/lib/kazeni/scratch",
+                 "etc/udev/rules.d/70-kazeni-task.rules", "etc/sudoers.d/kazeni-live",
+                 "usr/local/bin/kazeni-install", "etc/mkinitcpio.conf.d/archiso.conf"):
+        (root / path).unlink()
+    # The live session has the same numeric UID outside this target root.
+    chroot("userdel", "--force", "live")
+    chroot("useradd", "-u", "1000", "-m", "-G", "wheel,kvm", "-s", "/usr/bin/bash", user)
+    chroot("chpasswd", data=f"{user}:{password}\n")
+    (root / "home" / user / ".local/state/kazeni").chmod(0o700)
+    write("etc/sudoers.d/kazeni-admin", "%wheel ALL=(ALL:ALL) ALL\n")
+    (root / "etc/sudoers.d/kazeni-admin").chmod(0o440)
+    chroot("visudo", "-c")
+    write("etc/hostname", host + "\n")
+    write("etc/machine-id", "")
+    write("etc/pacman.d/mirrorlist", "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n")
+    sync = root / "var/lib/pacman/sync"
+    sync.mkdir(parents=True, exist_ok=True)
+    for repo in ("core.db", "extra.db"):
+        (root / "usr/local/share/kazeni/offline" / repo).replace(sync / repo)
+    print("Preparing the Arch keyring and local networking", flush=True)
+    chroot("pacman-key", "--init")
+    chroot("pacman-key", "--populate", "archlinux")
+    session = root / "usr/share/kazeni/session"
+    for src, dst in (("greetd.toml", "etc/greetd/config.toml"),
+                     ("kazeni.desktop", "usr/share/wayland-sessions/kazeni.desktop")):
+        shutil.copyfile(session / src, root / dst)
+    run("systemctl", "--root", root, "enable", "NetworkManager.service", "bluetooth.service",
+        "greetd.service", "getty@tty2.service")
+    run("systemctl", "--root", root, "set-default", "graphical.target")
+    print("Generating the installed kernel and boot menu", flush=True)
+    uuid = run("blkid", "-s", "UUID", "-o", "value", system)
+    fat = run("blkid", "-s", "UUID", "-o", "value", esp)
+    write("etc/fstab", f"UUID={uuid} / btrfs defaults,compress=zstd 0 0\n"
+          f"UUID={uuid} /home btrfs subvol=@home,compress=zstd 0 0\n"
+          f"UUID={fat} /boot vfat umask=0077 0 2\n")
+    kernel, = (root / "usr/lib/modules").glob("*/vmlinuz")
+    shutil.copyfile(kernel, root / "boot/vmlinuz-linux")
+    if luks_uuid:
+        write("etc/mkinitcpio.conf.d/kazeni.conf",
+              "HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)\n")
+    chroot("mkinitcpio", "-k", kernel.parent.name, "-g", "/boot/initramfs-linux.img")
+    run("bootctl", "--esp-path=" + str(root / "boot"), "--no-variables", "install")
+    write("boot/loader/loader.conf", "default kazeni.conf\ntimeout 4\neditor no\n")
+    write("boot/loader/entries/kazeni.conf", "title Kazeni OS\nlinux /vmlinuz-linux\n"
+          f"initrd /initramfs-linux.img\noptions {boot_options(uuid, luks_uuid)}\n")
+    write("boot/loader/entries/software.conf", "title Kazeni OS (software rendering)\nlinux /vmlinuz-linux\n"
+          f"initrd /initramfs-linux.img\noptions {boot_options(uuid, luks_uuid)} kazeni.graphics=software\n")
+    for path in ("boot/EFI/BOOT/BOOTX64.EFI", "boot/initramfs-linux.img", "boot/vmlinuz-linux"):
+        require((root / path).stat().st_size, "Boot assets incomplete")
+    write("etc/kazeni-installed", "0.50.0\n")
+
+
+def install(request):
+    user, password, host = validate(request)
+    device = select(request, inventory())
+    print("Checking the offline system image", flush=True)
+    media, length = media_info()
+    # Hold the block device open during the last inventory and partition write.
+    with open(device, "r+b", buffering=0) as disk:
+        fd = disk.fileno()
+        require(stat.S_ISBLK(os.fstat(fd).st_mode) and select(request, inventory()) == device
+                and os.path.samefile(fd, device), "Disk changed during review")
+        print("Creating the EFI and Btrfs partitions", flush=True)
+        run("sfdisk", "--lock=yes", "--wipe=never", "--wipe-partitions=never", f"/proc/self/fd/{fd}",
+            data="label: gpt\nsize=2GiB, type=U\ntype=L\n", pass_fds=(fd,))
+    run("udevadm", "settle", "--timeout=15")
+    prefix = device + ("p" if device[-1].isdigit() else "")
+    esp, system = prefix + "1", prefix + "2"
+    for part in (esp, system):
+        require(run("lsblk", "-ndpo", "PKNAME", part) == device, "Partition identity changed")
+    run("mkfs.fat", "-F", "32", esp)
+    with volume(system, request) as (mapped, luks_uuid):
+        deploy(mapped, esp, media, length, user, password, host, luks_uuid)
+    print("Installation complete", flush=True)
+
+
+def deploy(system, esp, media, length, user, password, host, luks_uuid):
+    run("mkfs.btrfs", "-L", "Kazeni", system)
+    # Never recursively delete a mountpoint, including after a failed unmount.
+    root = Path(tempfile.mkdtemp(prefix="kazeni-install-", dir="/run"))
+    with mounted(root, "-t", "btrfs", system):
+        for name in ("@", "@home"):
+            run("btrfs", "subvolume", "create", root / name)
+    with mounted(root, "-o", "subvol=@,compress=zstd", system):
+        print("Copying the desktop and Mission Control", flush=True)
+        run("unsquashfs", "-no-progress", "-processors", "2", "-strict-errors", "-force",
+            "-dest", root, "-excludes", MEDIA / "kazeni/x86_64/airootfs.sfs",
+            "home/live", "etc/pacman.d/gnupg")
+        with mounted(root / "home", "-o", "subvol=@home", system), mounted(root / "boot", esp):
+            run("dd", "if=" + media, "of=" + str(root / "opt/kazeni/out/kazeni-0.50.0-x86_64.iso"),
+                "bs=4M", "iflag=count_bytes", "count=" + str(length), "status=none")
+            require((root / "opt/kazeni/out/kazeni-0.50.0-x86_64.iso").stat().st_size == length,
+                    "Guest image copy incomplete")
+            configure(root, esp, system, user, password, host, luks_uuid)
+            os.sync()
+    root.rmdir()
+
+
+def main():
+    os.environ.clear()
+    os.environ.update(PATH="/usr/bin", LANG="C.UTF-8", HOME="/root")
+    os.chdir("/")
+    require(os.geteuid() == 0 and Path("/sys/firmware/efi").is_dir() and SOURCE.is_mount()
+            and not Path("/etc/kazeni-installed").exists() and not Path("/dev/kazeni-task").exists()
+            and not Path("/dev/virtio-ports/org.kazeni.agent").exists(), "Requires a local UEFI live desktop")
+    if sys.argv[1:] == ["list"]:
+        print(json.dumps(inventory()))
+    elif sys.argv[1:] == ["apply"]:
+        with open("/run/kazeni-install.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            install(json.loads(sys.stdin.buffer.readline(4096)))
+    else:
+        raise ValueError("Expected list or apply")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"Installation stopped. {error}")

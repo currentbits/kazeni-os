@@ -1,0 +1,81 @@
+title: Get started with Kazeni OS
+description: Build the Kazeni OS image from source, start it in a virtual machine and run your first agent. Requirements and commands for a Linux computer.
+---
+<section class="page-head">
+  <div class="wrap"><h1>Get started</h1>
+  <p>You build Kazeni OS yourself, from source, and start it in a virtual machine. There is no ISO to download yet.</p></div>
+</section>
+<div class="wrap with-contents">
+  <nav class="contents" aria-label="On this page">
+    <ul>
+      <li><a href="#what-you-need">What you need</a></li>
+      <li><a href="#from-source-to-desktop">From source to desktop</a></li>
+      <li><a href="#first-steps-on-the-desktop">First steps on the desktop</a></li>
+      <li><a href="#your-first-agent">Your first agent</a></li>
+      <li><a href="#installing-on-a-disk">Installing on a disk</a></li>
+      <li><a href="#read-on">Read on</a></li>
+    </ul>
+  </nav>
+  <div class="prose">
+  <h2 id="what-you-need">What you need</h2>
+  <p>A Linux computer with an x86-64 processor that you trust with the build, and:</p>
+  <ul>
+    <li>Git, Make, Bash, Python 3.11 or later and Docker for the build.</li>
+    <li>QEMU and OVMF, the UEFI firmware for virtual machines, to start the image.</li>
+    <li>Access to KVM. The desktop also starts without it, but slowly. The virtual machines for agents and CI jobs need it.</li>
+    <li>16 GB of memory and 20 GB of free disk space. A virtual machine for an agent or a Linux CI job uses 3 GiB of memory, one for a Windows job 4 GiB.</li>
+  </ul>
+  <p class="warning"><strong>The build runs a privileged Docker container.</strong> It needs this to mount file systems, and it means that the build can change your computer. Read <a href="{{file scripts/build-iso}}">the build script</a> first and use a computer meant for building.</p>
+
+  <h2 id="from-source-to-desktop">From source to desktop</h2>
+  <ol class="steps">
+    <li><h3>Clone</h3>
+      <pre tabindex="0"><code>git clone {{repository}} kazeni
+cd kazeni</code></pre></li>
+    <li><h3>Check</h3>
+      <p>Says what this computer can do and which packages are missing. It changes nothing and uses no network.</p>
+      <pre tabindex="0"><code>python3 -m kazeni doctor</code></pre></li>
+    <li><h3>Build</h3>
+      <p>Downloads Arch Linux packages and writes the ISO to <code>out/</code>, with checksums and a list of all packages.</p>
+      <pre tabindex="0"><code>make iso
+(cd out &amp;&amp; sha256sum -c SHA256SUMS)</code></pre></li>
+    <li><h3>Boot</h3>
+      <p>Opens the desktop in a window. It uses no network and no disk, and everything in it is gone when you close it.</p>
+      <pre tabindex="0"><code>make live</code></pre>
+      <p>Without a screen, <code>make boot-test</code> starts the image, tries the desktop and saves pictures of it.</p></li>
+  </ol>
+  <p>You do not have to install the tools by hand. The check prints the command for Arch, Debian, Ubuntu and Fedora. The <a href="{{file docs/live.md}}">build guide</a> covers signatures, firmware paths and slow computers.</p>
+
+  <h2 id="first-steps-on-the-desktop">First steps on the desktop</h2>
+  <table>
+    <thead><tr><th scope="col">Keys</th><th scope="col">What they do</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>Super</kbd> <kbd>Space</kbd></td><td>Search for apps, settings and themes</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>Return</kbd></td><td>Open a terminal</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>A</kbd></td><td>Agent commands</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>K</kbd></td><td>Kitsu</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>Tab</kbd></td><td>Overview of all windows</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="your-first-agent">Your first agent</h2>
+  <p>Mission Control and the built-in agent run on your own Linux desktop. They start a virtual machine for the work. You do not have to install Kazeni OS for this.</p>
+  <pre tabindex="0"><code>make mission-setup
+make install-mission</code></pre>
+  <p>Then open <strong>Kazeni Mission Control</strong> from your applications menu, choose a Git project and select <strong>New session</strong>. The <a href="{{file docs/first-agent.md}}">first agent guide</a> helps you choose a model and explains what is sent to it.</p>
+
+  <h2 id="installing-on-a-disk">Installing on a disk</h2>
+  <p class="warning"><strong>The installer erases the whole disk.</strong> There is no dual boot. Use a virtual machine with an empty disk of at least 24 GiB. It has not been tested on physical computers.</p>
+  <p>Search for <strong>Install Kazeni</strong> in the live desktop. The <a href="{{file docs/install.md}}">installation guide</a> explains encryption, the recovery key and checkpoints.</p>
+
+  <h2 id="read-on">Read on</h2>
+  <ul class="links">
+    <li><a href="{{file docs/mission.md}}">Mission Control</a>: sessions, teams and approvals</li>
+    <li><a href="{{file docs/coding.md}}">Coding agents</a>: connect your own agent over MCP</li>
+    <li><a href="{{file docs/ci.md}}">CI</a>: write a workflow and run it</li>
+    <li><a href="{{file docs/windows.md}}">Windows jobs</a>: build an image from your own Windows media</li>
+    <li><a href="{{file docs/security.md}}">Security</a>: limits and open points</li>
+    <li><a href="{{file docs/README.md}}">All documentation</a></li>
+  </ul>
+</div>
+</div>

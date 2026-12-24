@@ -1,0 +1,8 @@
+{
+  "origin": "https://kazenios.org",
+  "version": "0.50",
+  "repository": "https://github.com/currentbits/kazeni-os",
+  "repository_file": "{repository}/blob/main/{path}",
+  "contact": "Kazeni OS is made by Grumpy Heron Studio in the Netherlands. Its website, grumpyheron.com, shows how to reach us.",
+  "hosting": "We run this site on our own server at Hetzner in Germany. The server notes the address, the page and the time of each request and deletes these notes after about two days. A security program uses them to block attacks. It can keep the address of an attacker for longer and may share it with the CrowdSec network. We also count requests, without addresses."
+}

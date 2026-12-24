@@ -1,0 +1,153 @@
+"""Verify client exports with Kazeni's real stdio servers and no VM."""
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
+import fcntl
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from kazeni import clients
+from kazeni.controller import Controller, record
+from kazeni.mission import Mission
+
+
+class ClientTests(unittest.TestCase):
+    def setUp(self):
+        checkout = tempfile.TemporaryDirectory()
+        self.addCleanup(checkout.cleanup)
+        self.root = Path(checkout.name)
+        self.repo = self.root / "project with 'quotes' and spaces"
+        self.repo.mkdir()
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        self.state = self.root / "private state"
+        self.owner = Controller(self.repo, state_dir=self.state)
+        self.mission = Mission(self.repo, state_dir=self.state)
+        self.task = "a" * 24
+        self.other = "b" * 24
+        self.report = "c" * 24
+        for task_id, mode in ((self.task, "coding"), (self.other, "coding"), (self.report, "report")):
+            directory = self.owner.tasks / task_id
+            directory.mkdir()
+            record(directory, {"id": task_id, "mode": mode, "state": "closed",
+                               "outcome": "success", "created_at": 1})
+
+    def call(self, server, method, params=None):
+        request = {"jsonrpc": "2.0", "id": 1, "method": method}
+        if params is not None:
+            request["params"] = params
+        result = subprocess.run(
+            [server["command"], *server["args"]], cwd=self.root, timeout=5, check=True,
+            input=json.dumps(request) + "\n", text=True, capture_output=True,
+        )
+        return json.loads(result.stdout)["result"]
+
+    def open_session(self, state="running"):
+        directory = self.owner.tasks / self.task
+        lock = (directory / "owner").open("wb")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        record(directory, {"id": self.task, "mode": "coding", "state": state, "created_at": 1})
+
+    def test_t3_server_is_bound_to_the_selected_task(self):
+        servers = json.loads(clients.config(self.mission, self.task, "t3"))["mcpServers"]
+        self.assertEqual(list(servers), ["kazeni"])
+        spec = servers["kazeni"]
+        self.assertNotIn("--allow-input", spec["args"])
+        tools = self.call(spec, "tools/list")["tools"]
+        self.assertIn("guest_exec", {tool["name"] for tool in tools})
+        self.assertNotIn("desktop_click", {tool["name"] for tool in tools})
+        tasks = self.call(spec, "tools/call", {"name": "list_tasks", "arguments": {}})
+        self.assertIn(self.task, json.dumps(tasks))
+        self.assertNotIn(self.other, json.dumps(tasks))
+
+    def test_solenta_fields_and_read_only_ci(self):
+        coding, ci = json.loads(clients.config(self.mission, self.task, "solenta",
+                                               allow_input=True, with_ci=True))
+        self.assertEqual((coding["name"], coding["transport"]), ("kazeni", "stdio"))
+        self.assertIn("--allow-input", coding["args"])
+        self.assertEqual((ci["name"], ci["transport"]), ("kazeni-ci", "stdio"))
+        tools = self.call(ci, "tools/list")["tools"]
+        self.assertEqual({tool["name"] for tool in tools},
+                         {"ci_plan", "ci_import", "ci_list", "ci_images", "ci_caches", "ci_containers", "ci_status",
+                          "ci_logs", "ci_artifact"})
+
+    def test_invalid_export_does_not_create_new_session(self):
+        for task_id, client, error in ((self.report, "t3", ValueError),
+                                       (self.task, "unknown", ValueError),
+                                       ("d" * 24, "solenta", LookupError)):
+            with self.subTest(task=task_id, client=client), self.assertRaises(error):
+                clients.config(self.mission, task_id, client)
+
+    def test_preflight_checks_real_servers_and_the_selected_permissions(self):
+        self.open_session()
+        for client, allow_input, with_ci in (("t3", False, False), ("solenta", True, True)):
+            with self.subTest(client=client):
+                self.assertEqual(clients.preflight(self.mission, self.task, client, allow_input=allow_input,
+                                                   with_ci=with_ci), "running")
+
+    def test_preflight_rejects_closed_or_differently_scoped_sessions(self):
+        rendered = clients.config(self.mission, self.task, "t3")
+        with self.assertRaisesRegex(clients.PreflightError, "no longer open"):
+            clients.preflight(self.mission, self.task, "t3")
+        self.open_session("provisioning")
+        self.assertEqual(clients.preflight(self.mission, self.task, "t3"), "provisioning")
+        with patch.object(clients, "config", return_value=rendered):
+            with self.assertRaisesRegex(clients.PreflightError, "selected coding session"):
+                clients.preflight(self.mission, self.other, "t3")
+
+    def test_preflight_rejects_tools_exceeding_selected_grants(self):
+        self.open_session()
+        rendered = clients.config(self.mission, self.task, "t3", allow_input=True)
+        with patch.object(clients, "config", return_value=rendered):
+            with self.assertRaisesRegex(clients.PreflightError, "selected permissions"):
+                clients.preflight(self.mission, self.task, "t3")
+        coding, ci = json.loads(clients.config(self.mission, self.task, "solenta", with_ci=True))
+        ci["args"].append("--allow-run")
+        with patch.object(clients, "config", return_value=json.dumps([coding, ci])):
+            with self.assertRaisesRegex(clients.PreflightError, "read-only CI access"):
+                clients.preflight(self.mission, self.task, "solenta", with_ci=True)
+
+    def test_preflight_times_out_and_strips_provider_credentials(self):
+        spec = {
+            "command": "/bin/bash",
+            "args": ["-c", 'if [[ -v OPENAI_API_KEY ]]; then exit 1; fi; exec /bin/sleep 30'],
+        }
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            with self.assertRaisesRegex(clients.PreflightError, "timed out"):
+                clients._inspect_server("kazeni", spec, self.task, timeout=0.1)
+
+    def test_cli_parser_and_error_output(self):
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--repo", type=Path)
+        clients.configure(parser.add_subparsers())
+        argv = ["--repo", str(self.repo), "clients", "t3"]
+        flags = ["--state-dir", str(self.state), "--with-ci"]
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(clients.main(parser.parse_args([*argv, self.task, *flags])), 0)
+        self.assertIn("kazeni-ci", json.loads(output.getvalue())["mcpServers"])
+        errors = io.StringIO()
+        with redirect_stderr(errors):
+            self.assertEqual(clients.main(parser.parse_args([*argv, self.report, *flags])), 1)
+        self.assertIn("Expected a coding task", errors.getvalue())
+
+
+class LauncherTests(unittest.TestCase):
+    def test_detects_desktop_entry_without_parsing_its_command(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / "applications"
+            directory.mkdir()
+            entry = directory / "t3-code.desktop"
+            entry.write_text("[Desktop Entry]\nName=T3 Code\nExec=t3-code\n")
+            with patch.dict("os.environ", {"XDG_DATA_HOME": root}), patch(
+                "kazeni.clients.shutil.which", return_value="/usr/bin/gio"
+            ):
+                self.assertEqual(clients.launcher("t3"), ("/usr/bin/gio", ("launch", str(entry))))
+
+    def test_executable_detection_does_not_use_t3_cli(self):
+        with patch("kazeni.clients.shutil.which", side_effect=lambda name: "/bin/t3" if name == "t3" else None):
+            self.assertIsNone(clients.launcher("t3"))

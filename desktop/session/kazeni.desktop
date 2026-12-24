@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Kazeni
+Comment=Kazeni desktop
+Exec=/usr/share/kazeni/session/start
+TryExec=/usr/share/kazeni/session/start
+Type=Application
+DesktopNames=Hyprland

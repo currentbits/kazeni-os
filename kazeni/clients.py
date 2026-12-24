@@ -1,0 +1,213 @@
+"""Export and check owner-local stdio MCP settings for coding clients."""
+import json
+import os
+from pathlib import Path
+import selectors
+import shutil
+import subprocess
+import sys
+import time
+
+from . import mcp
+from .controller import ROOT
+from .mission import Mission
+
+
+NAMES = {"t3": "T3 Code", "solenta": "Solenta"}
+CLIENTS = tuple(NAMES)
+DOWNLOADS = {"t3": "https://t3.codes/download", "solenta": "https://solenta.app/#download"}
+SETTINGS = {"t3": "Settings → Tools → project MCP servers",
+            "solenta": "Settings → Skills & MCP → MCP servers"}
+SETUP = {
+    "t3": "In Settings → Tools, select this project and add a local command server for each "
+          "MCP entry. Use its exported command and args. Start a new MCP-capable agent session.",
+    "solenta": "In Settings → Skills & MCP, add a local command server for each MCP entry. "
+               "Use its name and command, paste args including the brackets, then review and trust "
+               "the command. Start a new MCP-capable local thread.",
+}
+DESKTOP_FILES = {"t3": ("t3-code.desktop", "t3code.desktop"),
+                 "solenta": ("solenta.desktop",)}
+OPEN_STATES = ("queued", "provisioning", "running")
+CI_TOOLS = {"ci_plan", "ci_import", "ci_list", "ci_images", "ci_caches", "ci_containers", "ci_status", "ci_logs",
+            "ci_artifact"}
+
+
+class PreflightError(ValueError):
+    """A local MCP check failed with a message suitable for Mission Control."""
+
+
+def launcher(client):
+    """Find a registered desktop application or a known local executable."""
+    config_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    system_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    gio = shutil.which("gio")
+    if gio:
+        for directory in (config_home, *system_dirs.split(":")):
+            if not Path(directory).is_absolute():
+                continue
+            for filename in DESKTOP_FILES[client]:
+                entry = Path(directory) / "applications" / filename
+                if entry.is_file():
+                    return gio, ("launch", str(entry))
+    commands = ("t3code-desktop", "t3-code") if client == "t3" else (
+        "solenta", str(Path.home() / "solenta/solenta"))
+    for name in commands:
+        executable = shutil.which(name)
+        if executable:
+            return str(Path(executable).absolute()), ()
+    return None
+
+
+def config(mission, task_id, client, allow_input=False, *, with_ci=False):
+    """Render a task-scoped coding connection and optional read-only CI access."""
+    if client not in CLIENTS:
+        raise ValueError(f"Unknown coding client: {client}")
+    servers = json.loads(mission.mcp_config(task_id, allow_input))["mcpServers"]
+    if with_ci:
+        ci_args = ["--repo", str(mission.repo), "ci"]
+        if mission.state_dir is not None:
+            ci_args.extend(["--state-dir", str(mission.state_dir)])
+        ci_args.append("mcp")
+        servers["kazeni-ci"] = {
+            "command": "/bin/bash",
+            "args": ["-c", 'cd -- "$1" && shift && exec "$@"', "kazeni-ci",
+                     str(ROOT), sys.executable, "-m", "kazeni", *ci_args],
+        }
+    if client == "solenta":
+        return json.dumps([{"name": name, "transport": "stdio", **server}
+                           for name, server in servers.items()], indent=2)
+    return json.dumps({"mcpServers": servers}, indent=2)
+
+
+def handoff(task_id):
+    return (
+        f"Use the kazeni MCP server for task {task_id}. Call list_tasks and stop if it returns "
+        "anything other than this task. Once its state is running, call guest_exec with "
+        "`git status --short` to check the guest checkout. Use Kazeni's guest tools for project "
+        "files, changes, and tests."
+    )
+
+
+def _inspect_server(name, spec, task_id, timeout):
+    # Forward the local path and state lookup inputs, without model or relay credentials.
+    env = {key: os.environ[key] for key in ("PATH", "HOME", "XDG_STATE_HOME") if key in os.environ}
+    try:
+        process = subprocess.Popen(
+            [spec["command"], *spec["args"]], cwd=Path.home(), env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise PreflightError("Could not start the exported command.") from exc
+
+    deadline = time.monotonic() + timeout
+    pending = bytearray()
+    with process, selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+
+        def send(method, request_id=None, **params):
+            message = {"jsonrpc": "2.0", "method": method}
+            if request_id is not None:
+                message["id"] = request_id
+            if params:
+                message["params"] = params
+            process.stdin.write(json.dumps(message).encode() + b"\n")
+            process.stdin.flush()
+
+        def reply(request_id):
+            while b"\n" not in pending:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise PreflightError("The exported command timed out.")
+                data = os.read(process.stdout.fileno(), 4096)
+                if not data:
+                    raise PreflightError("The exported command exited before responding.")
+                pending.extend(data)
+                if len(pending) > mcp.MAX_MESSAGE_BYTES:
+                    raise PreflightError("The exported command sent an oversized response.")
+            line, _, rest = pending.partition(b"\n")
+            pending[:] = rest
+            message = json.loads(line.decode())
+            if (not isinstance(message, dict) or message.get("jsonrpc") != "2.0"
+                    or message.get("id") != request_id or not isinstance(message.get("result"), dict)):
+                raise PreflightError("The exported command returned an invalid MCP response.")
+            return message["result"]
+
+        try:
+            send("initialize", 1, protocolVersion=mcp.PROTOCOL_VERSIONS[0], capabilities={},
+                 clientInfo={"name": "Kazeni Mission Control", "version": "0.50.0"})
+            initialized = reply(1)
+            info = initialized.get("serverInfo")
+            if (initialized.get("protocolVersion") != mcp.PROTOCOL_VERSIONS[0]
+                    or not isinstance(info, dict) or info.get("name") != name):
+                raise PreflightError("The exported command returned an unexpected MCP identity.")
+            send("notifications/initialized")
+            send("tools/list", 2)
+            tools = {tool["name"] for tool in reply(2)["tools"]}
+            tasks = None
+            if task_id is not None:
+                send("tools/call", 3, name="list_tasks", arguments={})
+                tasks = reply(3)["structuredContent"]["tasks"]
+            return tools, tasks
+        except OSError as exc:
+            raise PreflightError("Communication with the exported command failed.") from exc
+        except PreflightError:
+            raise
+        except (KeyError, TypeError, ValueError, RecursionError) as exc:
+            raise PreflightError("The exported command returned an invalid MCP response.") from exc
+        finally:
+            try:
+                process.stdin.close()
+                process.wait(timeout=0.5)
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+
+
+def preflight(mission, task_id, client, *, allow_input=False, with_ci=False, timeout=5):
+    """Run the generated commands and verify the selected MCP task and tool grants."""
+    rendered = config(mission, task_id, client, allow_input, with_ci=with_ci)
+    data = json.loads(rendered)
+    servers = data["mcpServers"] if client == "t3" else {item["name"]: item for item in data}
+    expected = {"kazeni", "kazeni-ci"} if with_ci else {"kazeni"}
+    if servers.keys() != expected:
+        raise PreflightError("The export contains unexpected MCP servers.")
+    try:
+        tools, tasks = _inspect_server("kazeni", servers["kazeni"], task_id, timeout)
+        expected_tools = {tool["name"] for tool in (*mcp.TOOLS, *mcp.coding_tools(allow_input))}
+        if tools != expected_tools:
+            raise PreflightError("The exported tools do not match the selected permissions.")
+        if (not isinstance(tasks, list) or len(tasks) != 1 or not isinstance(tasks[0], dict)
+                or tasks[0].get("id") != task_id or tasks[0].get("mode") != "coding"):
+            raise PreflightError("The connection did not return only the selected coding session.")
+        state = tasks[0].get("state")
+        if state not in OPEN_STATES:
+            raise PreflightError("The selected VM is no longer open. Choose an active session.")
+    except PreflightError as exc:
+        raise PreflightError(f"Kazeni MCP · {exc}") from exc
+    if with_ci:
+        try:
+            ci_tools, _ = _inspect_server("kazeni-ci", servers["kazeni-ci"], None, timeout)
+            if ci_tools != CI_TOOLS:
+                raise PreflightError("The exported tools do not match read-only CI access.")
+        except PreflightError as exc:
+            raise PreflightError(f"Kazeni CI MCP · {exc}") from exc
+    return state
+
+
+def configure(commands):
+    clients = commands.add_parser("clients", help="export T3 Code or Solenta MCP settings")
+    clients.add_argument("client", choices=CLIENTS)
+    clients.add_argument("task", help="existing coding task ID")
+    clients.add_argument("--state-dir", type=Path)
+    clients.add_argument("--allow-input", action="store_true", help="enable guest keyboard and mouse tools")
+    clients.add_argument("--with-ci", action="store_true", help="include read-only CI MCP tools")
+
+
+def main(args):
+    try:
+        mission = Mission(args.repo, state_dir=args.state_dir)
+        rendered = config(mission, args.task, args.client, args.allow_input, with_ci=args.with_ci)
+    except (ValueError, LookupError, OSError) as exc:
+        print(f"kazeni clients: {exc}", file=sys.stderr)
+        return 1
+    print(rendered)
+    return 0

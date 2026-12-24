@@ -1,0 +1,29 @@
+name: Matrix rules
+on: [workflow_dispatch]
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
+    strategy:
+      max-parallel: 2
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, windows-2022]
+        mode: [fast, full]
+        exclude:
+          - os: windows-2022
+            mode: full
+        include:
+          - os: ubuntu-24.04
+            mode: full
+            extra: --slow
+          - os: windows-2025
+            mode: fast
+            experimental: true
+          - label: everywhere
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run in ${{ matrix.mode }} mode
+        run: echo "${{ matrix.os }} ${{ matrix.mode }} ${{ matrix.extra }} ${{ matrix.label }}"
+      - name: Only the slow run
+        if: ${{ matrix.extra }}
+        run: echo slow

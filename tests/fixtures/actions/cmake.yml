@@ -1,0 +1,30 @@
+name: CMake project
+on: push
+jobs:
+  build:
+    name: ${{ matrix.config.name }}
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      matrix:
+        config:
+          - { name: MSVC, os: windows-latest, generator: Visual Studio 18 2026 }
+          - { name: GCC, os: ubuntu-24.04, generator: Unix Makefiles }
+        type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure
+        run: cmake -S . -B build -G "${{ matrix.config.generator }}" -DCMAKE_BUILD_TYPE=${{ matrix.type }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.type }}
+      - name: Test
+        working-directory: ${{ github.workspace }}/build
+        run: ctest -C ${{ matrix.type }} --output-on-failure
+      - name: Strip debug symbols
+        if: runner.os == 'Linux' && matrix.type == 'Release'
+        run: strip build/tool
+      - name: Keep the program
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v5
+        with:
+          name: tool-${{ matrix.type }}
+          path: build/${{ matrix.type }}/tool.exe

@@ -1,0 +1,13 @@
+[Unit]
+Description=Install owner-approved offline tools in the Kazeni guest
+After=local-fs.target
+ConditionPathExists=/dev/virtio-ports/org.kazeni.packages
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python -I /usr/local/lib/kazeni/packages.py
+PrivateTmp=yes
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes

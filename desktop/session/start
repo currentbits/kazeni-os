@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+[ -f /etc/kazeni-installed ]
+# greetd starts this session without a login shell or /etc/profile.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
+export QT_QPA_PLATFORM=wayland
+export LANG=C.UTF-8
+# Use a fixed set of drivers and rendering flags selected by hardware detection.
+unset LIBGL_ALWAYS_SOFTWARE AQ_NO_MODIFIERS QT_QUICK_BACKEND
+if [ "$(/usr/local/bin/kazeni-hardware --graphics)" != accelerated ]; then
+    export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1 QT_QUICK_BACKEND=software
+fi
+exec /usr/bin/systemd-cat -t kazeni-desktop /usr/bin/start-hyprland -- -c /usr/share/kazeni/hypr/hyprland.lua

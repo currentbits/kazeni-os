@@ -1,0 +1,35 @@
+name: .NET library
+on:
+  workflow_dispatch:
+  push:
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      CONFIGURATION: Release
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build ${{ env.CONFIGURATION }}
+        run: dotnet build -c $env:CONFIGURATION
+      - name: Test
+        run: dotnet test --no-build -c ${{ env.CONFIGURATION }}
+      - name: Package the output
+        shell: cmd
+        run: |
+          mkdir out
+          tar.exe -cf out\library.zip -C src\Library\bin %CONFIGURATION%
+      - name: Record details
+        if: always()
+        shell: powershell
+        run: Get-ChildItem out | Out-File -Encoding utf8 out\files.txt
+      - uses: actions/upload-artifact@v5
+        with:
+          name: library-${{ github.sha }}
+          path: out/library.zip
+          compression-level: 0

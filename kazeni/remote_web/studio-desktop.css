@@ -1,0 +1,119 @@
+.studio-desktop {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: clamp(12px, 3%, 20px);
+  border: 1px solid #293638;
+  border-radius: 14px;
+  color: #e5eeec;
+  background: #10191c;
+  font: 500 0.875rem/1.5 Manrope, system-ui, sans-serif;
+}
+
+.studio-desktop[hidden],
+.studio-desktop [hidden] {
+  display: none;
+}
+
+.studio-desktop h2 {
+  margin: 0;
+  color: #f0f7f5;
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.studio-desktop-status {
+  min-height: 1.5em;
+  margin: 0;
+  color: #b2c4c0;
+  overflow-wrap: anywhere;
+}
+
+.studio-desktop-actions,
+.studio-desktop-controls,
+.studio-desktop-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.studio-desktop-viewport {
+  overflow: hidden;
+  border: 1px solid #324443;
+  border-radius: 8px;
+  background: #080e10;
+}
+
+.studio-desktop-viewport img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.studio-desktop-viewport[data-control="mine"] {
+  border-color: #ffb17a;
+  cursor: crosshair;
+}
+
+.studio-desktop button,
+.studio-desktop input {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #3c504c;
+  border-radius: 7px;
+  color: #e5eeec;
+  background: #182527;
+  font: inherit;
+}
+
+.studio-desktop button {
+  cursor: pointer;
+}
+
+.studio-desktop button:enabled:hover {
+  background: #263b38;
+}
+
+.studio-desktop button:disabled,
+.studio-desktop input:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+
+.studio-desktop button:focus-visible,
+.studio-desktop input:focus-visible,
+.studio-desktop-viewport:focus-visible {
+  outline: 2px solid #92d8bd;
+  outline-offset: 2px;
+}
+
+.studio-desktop-actions button:first-child {
+  color: #92d8bd;
+}
+
+.studio-desktop-actions button:nth-child(2) {
+  color: #ffb17a;
+}
+
+.studio-desktop-type input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.studio-desktop-type input::placeholder {
+  color: #b2c4c0;
+}
+
+.studio-desktop-confirm {
+  width: min(28rem, calc(100% - 32px));
+  padding: 20px;
+  color: #e5eeec;
+  background: #131e21;
+  border: 1px solid #3c504c;
+  border-radius: 12px;
+}
+
+.studio-desktop-confirm::backdrop {
+  background: rgb(5 10 12 / 78%);
+}

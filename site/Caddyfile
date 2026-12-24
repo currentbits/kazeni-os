@@ -1,0 +1,31 @@
+# Serves the finished website behind a proxy that handles HTTPS. It keeps no access log.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+	respond /healthz 200
+	@www host www.kazenios.org
+	redir @www https://kazenios.org{uri} permanent
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), geolocation=(), microphone=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		Cache-Control "public, max-age=3600"
+		-Server
+	}
+	header /assets/social.jpg Cross-Origin-Resource-Policy "cross-origin"
+	file_server
+	handle_errors {
+		rewrite * /404.html
+		file_server
+	}
+}

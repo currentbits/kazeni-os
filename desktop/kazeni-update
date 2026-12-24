@@ -1,0 +1,187 @@
+#!/usr/bin/python3
+"""Checkpoint the installed Kazeni system before a full Arch upgrade."""
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import fcntl
+import filecmp
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from uuid import uuid4
+
+
+BOOT = Path('/boot')
+ENTRIES = BOOT / 'loader/entries'
+DB_LOCK = Path('/var/lib/pacman/db.lck')
+MIB = 1024 ** 2
+
+
+class UpdateError(Exception):
+    pass
+
+
+def run(*command):
+    subprocess.run(command, check=True)
+
+
+def output(*command):
+    return subprocess.check_output(command, text=True).strip()
+
+
+def installed_root():
+    if os.geteuid() != 0:
+        raise UpdateError('Run sudo kazeni-update on an installed Kazeni system.')
+    if not Path('/etc/kazeni-installed').is_file() or not Path('/sys/firmware/efi').is_dir():
+        raise UpdateError('Kazeni updates require an installed UEFI system.')
+    root = output('findmnt', '-nro', 'FSTYPE,FSROOT,UUID', '--mountpoint', '/').split()
+    if len(root) != 3 or root[:2] != ['btrfs', '/@'] or not re.fullmatch(r'[0-9a-fA-F-]{36}', root[2]):
+        raise UpdateError('Boot the main Kazeni Btrfs root (@) before updating.')
+    if output('findmnt', '-nro', 'FSTYPE', '--mountpoint', '/boot') != 'vfat':
+        raise UpdateError('Mount the Kazeni EFI system partition at /boot before updating.')
+    return root[2]
+
+
+def recovery_entry(primary_entry, root_uuid, name):
+    lines = [f'title Kazeni recovery ({name.removeprefix("kazeni-recovery-")})']
+    images = []
+    linux = []
+    initrd = []
+    options_count = 0
+    for line in primary_entry.splitlines():
+        fields = line.split(maxsplit=1)
+        if len(fields) != 2 or fields[0].startswith('#'):
+            continue
+        key, value = fields
+        if key in {'linux', 'initrd'}:
+            if not re.fullmatch(r'/[A-Za-z0-9_.-]+', value) or value in {'/.', '/..'}:
+                raise UpdateError(f'Unsupported boot image path: {value}')
+            image = value[1:]
+            (linux if key == 'linux' else initrd).append(image)
+            images.append(image)
+            lines.append(f'{key} /kazeni-recovery/{name}/{image}')
+        elif key == 'options':
+            options = value.split()
+            if ([item for item in options if item.startswith('root=')] != [f'root=UUID={root_uuid}']
+                    or [item for item in options if item.startswith('rootflags=')] != ['rootflags=subvol=@']):
+                raise UpdateError('The main boot entry must point to the installed Kazeni root.')
+            index = options.index('rootflags=subvol=@')
+            options[index] = f'rootflags=subvol={name}'
+            lines.append('options ' + ' '.join(options))
+            options_count += 1
+    if linux != ['vmlinuz-linux'] or 'initramfs-linux.img' not in initrd or options_count != 1:
+        raise UpdateError('The main boot entry must provide the Kazeni kernel, initramfs and root options.')
+    return '\n'.join(lines) + '\n', list(dict.fromkeys(images))
+
+
+def check_space(images):
+    if shutil.disk_usage('/').free < 2048 * MIB:
+        raise UpdateError('Free at least 2 GiB on the Kazeni Btrfs filesystem.')
+    for image in images:
+        path = BOOT / image
+        if not path.is_file() or path.stat().st_size == 0:
+            raise UpdateError(f'Missing boot image: {path}')
+    image_size = sum((BOOT / image).stat().st_size for image in images)
+    if shutil.disk_usage(BOOT).free < image_size + max(256 * MIB, image_size):
+        raise UpdateError('Free space on /boot for the recovery images and at least 256 MiB of headroom.')
+
+
+def check_package_signatures():
+    repositories = output('pacman-conf', '--repo-list').splitlines()
+    if not repositories:
+        raise UpdateError('Configure the signed Arch repositories before updating.')
+    global_policy = output('pacman-conf', 'SigLevel')
+    for repository in repositories:
+        policy = output('pacman-conf', '--repo', repository, 'SigLevel') or global_policy
+        if not {'PackageRequired', 'PackageTrustedOnly'}.issubset(policy.split()):
+            raise UpdateError(f'Pacman repository {repository} must require trusted package signatures.')
+
+
+@contextmanager
+def package_db_lock():
+    try:
+        lock = DB_LOCK.open('x')
+    except FileExistsError as exc:
+        raise UpdateError('Pacman has a database lock. Finish any package transaction first.') from exc
+    try:
+        with lock:
+            yield
+    finally:
+        DB_LOCK.unlink()
+
+
+def create_checkpoint(root_uuid):
+    timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    name = f'kazeni-recovery-{timestamp}-{uuid4().hex[:8]}'
+    entry, images = recovery_entry((ENTRIES / 'kazeni.conf').read_text(), root_uuid, name)
+    check_space(images)
+    installed_kernel = Path('/usr/lib/modules') / os.uname().release / 'vmlinuz'
+    if not installed_kernel.is_file() or not filecmp.cmp(installed_kernel, BOOT / 'vmlinuz-linux', shallow=False):
+        raise UpdateError('The installed boot image differs from the running kernel. Reboot before updating.')
+
+    work = Path(tempfile.mkdtemp(prefix='kazeni-btrfs-', dir='/run'))
+    try:
+        run('mount', '-t', 'btrfs', '-o', 'subvolid=5', f'UUID={root_uuid}', work)
+        try:
+            snapshot = Path(work) / name
+            run('btrfs', 'subvolume', 'snapshot', '/', snapshot)
+            # The live lock only covers checkpoint creation and must not survive rollback.
+            (snapshot / DB_LOCK.relative_to('/')).unlink()
+            run('btrfs', 'filesystem', 'sync', work)
+        finally:
+            run('umount', work)
+    finally:
+        # Never recursively remove a path that may still be a mounted filesystem.
+        work.rmdir()
+
+    saved_images = BOOT / 'kazeni-recovery' / name
+    saved_images.mkdir(parents=True)
+    for image in images:
+        shutil.copyfile(BOOT / image, saved_images / image)
+    # Persist the images before publishing the entry as the final step.
+    os.sync()
+    entry_path = ENTRIES / f'{name}.conf'
+    staging_path = entry_path.with_suffix('.tmp')
+    staging_path.write_text(entry)
+    staging_path.replace(entry_path)
+    os.sync()
+    return entry_path.name
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--checkpoint-only', action='store_true',
+                        help='create a bootable checkpoint without upgrading packages, for disposable VM tests')
+    args = parser.parse_args()
+    recovery = None
+    try:
+        root_uuid = installed_root()
+        with Path('/run/kazeni-update.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise UpdateError('Another Kazeni update is in progress.') from exc
+            if not args.checkpoint_only:
+                check_package_signatures()
+            with package_db_lock():
+                recovery = create_checkpoint(root_uuid)
+            print(f'Recovery entry: {recovery}', flush=True)
+            if not args.checkpoint_only:
+                run('pacman', '-Syu')
+                os.sync()
+                print('Update complete. Reboot into Kazeni to use the updated system.')
+    except (OSError, UpdateError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
+        print(f'Kazeni update stopped: {exc or "interrupted"}', file=sys.stderr)
+        if recovery:
+            print(f'To roll back, reboot and choose {recovery} in systemd-boot.', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

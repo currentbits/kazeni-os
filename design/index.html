@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kazeni · Design studies</title>
+<style>
+@font-face{font-family:Manrope;src:url(assets/manrope.woff2);font-weight:200 800;font-display:swap}
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:1440px;margin:auto;font:600 14px/1.45 Manrope,Arial,sans-serif;color:var(--foreground,light-dark(#222d2b,#eff3f2))}
+button,select{font:inherit;color:inherit;cursor:pointer;background:transparent;border:0;padding:0}
+button:focus-visible,select:focus-visible{outline:3px solid #ee793c;outline-offset:2px}
+button{transition:background .16s,transform .16s;display:inline-flex;align-items:center;justify-content:center;gap:.55em}
+button:active{transform:scale(.97)}
+svg{width:1.28em;height:1.28em;flex:none;display:block}
+nav,.row,.brand,.controls,.bar,.line,.actions{display:flex;align-items:center}
+nav{gap:4px;padding-block:12px}
+nav button,.controls button{padding:9px 14px;border-radius:20px;opacity:.72}
+nav button:hover,.controls button:hover{opacity:1}
+nav button[aria-pressed=true],.controls button[aria-pressed=true]{background:color-mix(in srgb,currentColor 10%,transparent);opacity:1}
+nav .brand{margin-right:auto;font-size:21px}
+.brand{font-weight:800;letter-spacing:-.052em;line-height:1;gap:.33em}
+.mark{width:1.09em;height:1.09em;display:inline-block;flex:none}
+.controls{justify-content:center;gap:6px;padding-block:12px;flex-wrap:wrap;font-size:13px}
+.swatch{width:20px;height:20px;display:inline-block;border-radius:50%;background-size:cover;background-position:center;box-shadow:0 0 0 1px #8884}
+[data-theme=Wind]{--paper:#fffdf6;--ink:#172e29;--accent:#11594d;--on:#fffdf6;--wall:url(assets/wind.webp);--shell:#fff9eaea;--barink:#162c27}
+[data-theme=Orbit]{--paper:#161b2c;--ink:#edf1ff;--accent:#a9e3ff;--on:#0c1a2e;--wall:url(assets/orbit.webp);--shell:#10162bdb;--barink:#f3f5ff}
+[data-theme=Porcelain]{--paper:#fff;--ink:#182030;--accent:#244aab;--on:white;--wall:url(assets/porcelain.webp);--shell:#fffffff5;--barink:#17213a}
+#stage{container-type:inline-size}
+.scene{width:100%;position:relative;overflow:hidden;border-radius:var(--radius,16px);color:var(--ink);background:var(--paper);--line:color-mix(in srgb,var(--ink) 15%,transparent);--wash:color-mix(in srgb,var(--accent) 8%,var(--paper));--quiet:color-mix(in srgb,var(--ink) 74%,var(--paper));font-size:clamp(12px,1.36cqw,17px);min-height:440px;aspect-ratio:16/9}
+.landscape{background:var(--wall) center/cover}
+.fox{display:block;aspect-ratio:1;background:url(assets/fox.webp) 0 0/200% 200%;flex:none}
+.fox[data-pose="1"]{background-position:100% 0}
+.fox[data-pose="2"]{background-position:0 100%}
+.fox[data-pose="3"]{background-position:100% 100%}
+.line,.actions{justify-content:space-between;gap:.5em}
+.item{display:flex;align-items:center;gap:1em;width:100%;padding:.9em .2em;text-align:left;border-bottom:1px solid var(--line);justify-content:flex-start}
+.item:last-child{border-bottom:0}
+.item span:first-of-type{flex:1}
+button.item:hover{color:var(--accent);background:var(--wash)}
+small,.sub{color:var(--quiet);font-size:.9em;display:block;font-weight:550;letter-spacing:0}
+.strong,.choice.active,.item>svg{color:var(--accent)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(23px,3.2cqw,42px);line-height:1.14;letter-spacing:-.05em}
+p{margin-top:.65em;color:var(--quiet);font-weight:550}
+.primary,.secondary{padding:.8em 1.25em;border-radius:10px;font-weight:750}
+.primary{background:var(--accent);color:var(--on)}
+.secondary{background:var(--wash);color:var(--accent)}
+.primary:hover,.secondary:hover{opacity:.87}
+.primary:disabled{opacity:.45;cursor:default}
+pre{font:500 .93em/1.8 ui-monospace,monospace;padding:1.4em;background:#102527;color:#dcf4e3;white-space:pre-wrap;border-radius:.8em;margin-bottom:0}
+.installer{display:grid;grid-template-columns:37% 1fr;min-height:490px}
+.rail{display:flex;flex-direction:column;justify-content:space-between;padding:3.4cqw;background:linear-gradient(180deg,#071d2ca6,transparent 30%,#04161c30 42%,#04161cc4 66%,#04161cf5),var(--wall) 63% center/cover;color:#fff}
+.rail .brand{font-size:1.75em}
+.rail small{color:#ffffffe3}
+.steps{display:grid;gap:.85em}
+.step{display:flex;align-items:center;gap:.8em;font-weight:650;color:#fffd;text-shadow:0 1px 4px #041621}
+.step b{display:grid;place-items:center;width:1.85em;height:1.85em;border:1px solid #fff9;border-radius:50%;font-size:.88em}
+.step.active{color:#fff;font-weight:800}
+.step.active b{background:#fff;color:#152622;text-shadow:none}
+.form{display:flex;flex-direction:column;padding:3.3cqw 4cqw;gap:1.3em}
+.eyebrow{font-size:.8em;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.form>section{margin:auto 0}
+.form h1{margin:.34em 0 .25em}
+.form section>p{margin:0 0 1.45em}
+.actions{margin-top:auto}
+.choice{padding:.95em 1em;width:100%;gap:1em;justify-content:flex-start;text-align:left;border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;margin-top:.62em}
+.choice>svg{font-size:1.4em}
+.choice span{flex:1}
+.choice.active,.choice:hover{background:var(--wash);border-color:var(--accent)}
+.radio{width:1.15em;height:1.15em;border:1px solid var(--line);border-radius:50%}
+.active .radio{border:.34em solid var(--accent)}
+.form label{display:block;margin:1.1em 0}
+select{display:block;width:100%;border:1px solid var(--line);border-radius:9px;padding:.9em;margin-top:.45em;background:var(--paper);color:var(--ink)}
+input{accent-color:var(--accent);vertical-align:middle}
+.note{padding:.9em 1em;background:var(--wash);border-radius:10px;margin-top:1em;color:var(--ink)}
+.mini{width:5.5em;height:3.05em;border-radius:6px;background:var(--wall) center/cover}
+.brandboard{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1.95fr 1fr}
+.lockup,.tile{display:grid;place-items:center;position:relative}
+.lockup{grid-column:span 2;color:var(--accent);background:var(--paper)}
+.lockup .brand{font-size:10cqw;gap:.28em}
+.lockup .mark{font-size:1.16em}
+.tile{background:var(--accent);color:var(--on)}
+.tile>.mark{font-size:10cqw}
+.tile.landscape{background:linear-gradient(#0002,#0002),var(--wall) center/cover}
+.square{display:grid;place-items:center;background:var(--paper);color:var(--accent);font-size:6.5cqw;width:1.65em;height:1.65em;border-radius:28%;box-shadow:0 6px 15px #091e312a}
+.caption{position:absolute;bottom:1.3em;left:1.7em;font-size:.84em;font-weight:750}
+.tile .caption{color:white;text-shadow:0 1px 4px #1126}
+
+.companion{display:grid;grid-template-columns:50% 50%;background:var(--paper)}
+.portrait{display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,var(--paper),transparent 90%),var(--wash);position:relative}
+.portrait .fox{width:86%;filter:drop-shadow(0 9px 5px #3229140c)}
+.bio{align-self:center;padding:4cqw}
+.bio .eyebrow{margin-bottom:1em}
+.poses{display:grid;grid-template-columns:repeat(4,1fr);gap:.55em;margin:1.7em 0}
+.poses button{border-radius:12px;display:block;border:1px solid var(--line);padding:.5em .1em;font-size:.87em}
+.poses button[aria-pressed=true]{background:var(--wash);border-color:var(--accent)}
+.poses .fox{width:90%;margin:auto}
+.toggle{display:flex;align-items:center;gap:.8em;cursor:pointer}
+.toggle input{appearance:none;display:block;border-radius:1em;background:#88939c;width:2.6em;height:1.5em;padding:.2em;margin:0;cursor:pointer}
+.toggle input:before{content:"";display:block;width:1.1em;height:1.1em;background:white;border-radius:50%}
+.toggle input:checked{background:var(--accent)}
+.toggle input:checked:before{margin-left:auto;background:var(--on)}
+@container (max-width:570px){
+.scene{aspect-ratio:auto;min-height:480px}
+.landscape.scene{height:510px}
+.companion,.installer{display:flex;flex-direction:column}
+.rail{height:95px;background-image:linear-gradient(110deg,#081a2cc9,transparent 78%),var(--wall);flex:none;background-position:center,center 32%;padding:16px;flex-direction:row;align-items:start}
+.steps{display:none}
+.form,.bio{padding:6cqw;width:100%;flex:1}
+.portrait .fox{width:60%;max-width:210px}
+.poses .fox{width:80%;max-width:60px}
+.lockup .brand{font-size:14cqw}
+.tile>.mark{font-size:18cqw}
+.square{font-size:11cqw}
+.brandboard{grid-template-rows:1.4fr 1fr}
+}
+@media(max-width:640px){
+nav{justify-content:space-between;gap:0;font-size:13px}
+nav button,.controls button{padding:9px 8px}
+nav .brand{display:none}
+.controls{gap:1px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Quickshell study. Chrome stays dark, even over Porcelain. */
+[data-theme=Wind]{--base:19 26 28;--tint:#ffb17a;--mint:#92d8bd;--muted:#acb8b8;--type:#f7f2e7}
+[data-theme=Orbit]{--base:14 16 32;--tint:#b4a2ff;--mint:#8edfff;--muted:#aaaec6;--type:#f3f5ff}
+[data-theme=Porcelain]{--base:25 29 38;--tint:#a7c7ff;--mint:#b6dfed;--muted:#bac3d1;--type:#f9fbff}
+.shell{
+  --hair:#ffffff1a;--lift:#ffffff0b;--active:#ffffff13;
+  --mono:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;
+  --gap:clamp(7px,.85cqw,14px);--top:clamp(32px,2.52cqw,38px);
+  --r:clamp(8px,.78cqw,12px);color:var(--type);
+  font-size:clamp(11px,1.08cqw,15px);font-weight:550;
+  background-color:rgb(var(--base));isolation:isolate
+}
+.shell button,.tools button{border-radius:5px}
+.shell button:hover,.shell button:focus-visible{background:var(--active)}
+.shell .key,.tools .key{font:500 .9em var(--mono);letter-spacing:0;border:1px solid var(--hair,#8885);border-bottom-width:2px;border-radius:4px;padding:.2em .42em;color:inherit}
+.shell small,.shell p,.dim{color:var(--muted)}
+.shell small{font-size:.92em;line-height:1.55}
+.shell svg{stroke-width:1.7}
+.shell .flex{display:flex;align-items:center;gap:.7em}
+.shell .fill{flex:1;min-width:0}
+.shell .tone{color:var(--tint)}
+.shell .good{color:var(--mint)}
+.shell .mono{font-family:var(--mono)}
+.shell .divider{width:1px;height:1.14em;background:#ffffff30}
+.shell .bar{
+ position:absolute;inset:0 0 auto;z-index:6;display:flex;align-items:center;
+ padding:0 1.1em;background:rgb(var(--base));height:var(--top);
+ font-size:clamp(11px,1cqw,14px);line-height:1;font-weight:650
+}
+.bar .mark{width:1.5em;height:1.5em;fill:var(--tint)}
+.bar .menu{padding-right:.4em}
+.bar .spaces{gap:0;height:100%;margin-right:.8em}
+.spaces button{position:relative;width:2.2em;height:100%;font-family:var(--mono);color:var(--muted)}
+.spaces .selected{color:var(--tint);background:color-mix(in srgb,var(--tint) 9%,transparent);border-radius:0}
+.spaces .selected:after{content:"";position:absolute;inset:auto 10% 0;height:2px;background:var(--tint)}
+.bar .title{padding-left:1em;font-weight:550;color:var(--muted);gap:.6em}
+.bar .title svg{width:1.15em}
+.bar time{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;display:flex;align-items:center;gap:.7em}
+.bar time b{font:600 1.02em var(--mono);letter-spacing:.015em}
+.bar .tray{margin-left:auto;gap:.85em}
+.bar button{min-height:2em}
+.bar .status{gap:.65em}
+.bar .activity svg{width:1.3em;color:var(--mint);stroke-width:2}
+.shell .workspace{position:absolute;inset:calc(var(--top) + var(--gap)) var(--gap) var(--gap);display:grid;gap:var(--gap);pointer-events:none}
+.workspace>*{pointer-events:auto}
+.shell .solo{place-items:center start}
+.solo .window{width:clamp(331px,38cqw,548px);margin-left:4cqw;transform:translateY(max(4.5cqw,44px));box-shadow:0 18px 50px #00131242,0 3px 12px #0001}
+.window,.overlay{
+ background:rgb(var(--base)/.945);backdrop-filter:blur(19px);
+ border:1px solid #ffffff24;border-radius:var(--r);overflow:hidden;
+ box-shadow:0 5px 16px #0002;min-height:0;min-width:0
+}
+.window{display:flex;flex-direction:column}
+.window.focused{border-color:color-mix(in srgb,var(--tint) 76%,transparent)}
+.windowhead,.popuphead{display:flex;align-items:center;gap:.65em;padding:.6em .95em;border-bottom:1px solid var(--hair);font-size:.94em;font-weight:650}
+.windowhead{background:#ffffff03}
+.windowhead button,.popuphead button,.shell .tool{width:1.9em;height:1.9em;color:var(--muted)}
+.windowhead button svg,.popuphead button svg{width:1.1em}
+.windowhead>svg{color:var(--tint)}
+.term{padding:1.55em 1.65em;font:500 clamp(11px,1.11cqw,16px)/1.68 var(--mono);white-space:nowrap;overflow:auto}
+.promptline{display:flex;align-items:center;gap:.65em}
+.promptline svg{width:1em}
+.cursor{display:inline-block;width:.55em;height:1.05em;background:var(--tint);vertical-align:middle}
+.fetch{display:flex;align-items:center;gap:2.1em;margin:1.35em 0 1.55em}
+.fetch .mark{width:9.5em;height:9.5em}
+.fetch dl{display:grid;grid-template-columns:auto auto;gap:.04em 1.25em;margin:0}
+.fetch dt{color:var(--tint);font-weight:600}
+.fetch dd{margin:0}
+.fetch strong{display:block;color:var(--type);font-size:1.07em;margin-bottom:.3em}
+.spectrum{display:flex;gap:.36em;margin-top:.85em}
+.spectrum i{height:.83em;width:1.25em;border-radius:2px}
+.shell .pet{position:absolute;bottom:2.3%;right:2%;width:9%;min-width:72px;filter:drop-shadow(0 4px 4px #0e261c44)}
+.pet .fox{width:100%}
+.shell button.pet:hover{background:none;transform:translateY(-3px)}
+/* Tiled workspaces */
+.shell .tiles{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,.91fr)}
+.tiles .window:first-child{grid-row:1/-1}
+.window:only-child{grid-area:1/1/-1/-1}
+.tiles .window:nth-last-child(1):nth-child(2){grid-row:1/-1}
+.editor,.build{font:500 clamp(11px,1.1cqw,16px)/1.78 var(--mono);padding:1.15em 1.4em;overflow:auto;white-space:pre;flex:1;tab-size:2}
+.editor .num{display:inline-block;min-width:2.7em;color:#ffffff60;user-select:none;text-align:right;padding-right:1.15em}
+.editor em{font-style:normal;color:var(--mint)}
+.editor b{font-weight:550;color:var(--tint)}
+.footline{display:flex;align-items:center;gap:.65em;font:500 .9em var(--mono);color:var(--muted);border-top:1px solid var(--hair);padding:.75em 1.2em}
+.shell .list{padding:.25em 1.2em;overflow:auto;flex:1}
+.shell .task{display:flex;align-items:center;gap:.95em;text-align:left;width:100%;padding:1em 0}
+.shell .task+.task{border-top:1px solid var(--hair)}
+.task b{font-size:1.04em;font-weight:650}
+.task svg{flex:none}
+.shell .compact{padding:.42em .68em;background:var(--lift);border:1px solid var(--hair);color:var(--type);font-size:.9em;white-space:nowrap}
+.compact svg{width:1em;height:1em}
+.shell .compact:hover{background:#fff2}
+.shell .project{grid-template-columns:1fr 1.3fr;grid-template-rows:1fr}
+.project .window:first-child{grid-column:1}
+.project .window:only-child{grid-column:1/-1}
+.images{display:flex;gap:.7em}
+.shell .wall-option{position:relative;display:grid;flex:1;gap:.45em;font-size:.95em;text-align:left;justify-content:stretch;min-width:0}
+.wall-option i{aspect-ratio:1.65;background:var(--wall) center/cover;border-radius:4px;border:1px solid var(--hair)}
+.wall-option[aria-pressed=true] i{outline:2px solid var(--tint);outline-offset:1px}
+.wall-option[aria-pressed=true]{color:var(--tint)}
+.settings-body{overflow:auto;padding:1.25em}
+.settings-body .group{margin-top:1.3em;display:grid;gap:1em}
+.settings-body input[type=range]{width:100%;height:4px;accent-color:var(--tint);margin:0}
+.shell .toggle input{font-size:1em}
+.shell .toggle input:checked{background:var(--mint)}
+.shell .toggle input:checked:before{background:rgb(var(--base))}
+.shell .files{display:grid;grid-template-columns:repeat(3,1fr);align-content:start;padding:1em;gap:.5em;overflow:auto}
+.files button{flex-direction:column;padding:1em .3em}
+.files svg{width:2.5em;height:2.5em;stroke-width:1.2;color:var(--tint)}
+/* Transient surfaces */
+.veil{position:absolute;inset:var(--top) 0 0;z-index:3;display:grid;place-items:start end;padding:var(--gap);background:#030b101c}
+.veil.center{place-items:center;background:#030b1042;backdrop-filter:blur(4px)}
+.overlay{display:flex;flex-direction:column;width:min(27em,100%);background:rgb(var(--base)/.98);box-shadow:0 16px 48px #0004;max-height:100%;pointer-events:auto}
+.veil{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+.popuphead{padding:.85em 1.3em;font-size:1.02em}
+.shell .palette{width:min(37em,100%);padding:.4em;overflow:auto}
+.searchbox{display:flex;align-items:center;gap:.9em;border-bottom:1px solid var(--hair);margin:0 .6em .4em;padding:.65em .4em 1em;color:var(--tint)}
+.searchbox input{font:inherit;font-size:1.15em;flex:1;min-width:0;color:var(--type);border:0;outline:none;background:transparent}
+.searchbox input::placeholder{color:var(--muted)}
+.command{display:flex;gap:.9em;padding:.65em 1em;width:100%;text-align:left}
+.command[aria-selected=true]{background:color-mix(in srgb,var(--tint) 14%,transparent);color:var(--tint)}
+.command .key{color:var(--muted)}
+.palette .empty{padding:1em}
+.kitsu-body{padding:1.2em;display:grid;gap:1.2em}
+.kitsu-body .fox{width:6.5em}
+.tools{display:flex;align-items:center;gap:.8em;margin-left:auto}
+.controls .tools button{padding:7px;opacity:.95;border-radius:6px;gap:.5em}
+.tools button:hover{background:#8882}
+@container(max-width:850px){
+ .bar .title{font-size:.94em}
+ .term{padding:1.2em 1.3em}
+ .fetch{gap:1.5em}
+ .fetch .mark{width:7.8em;height:7.8em}
+ .shell .task{padding:.75em 0}
+ .editor,.build{padding:.8em;line-height:1.55}
+ .windowhead{padding:.35em .8em}
+}
+@container(max-width:665px){
+ .bar .title,.bar .wide,.bar .spaces+.divider{display:none}
+ .bar .spaces button{width:1.9em}
+ .shell .bar{padding:0 .75em}
+ .bar .status,.bar .tray{gap:.6em}
+ .shell .workspace:not(.solo):not(:empty){display:flex;flex-direction:column;overflow:auto;pointer-events:auto}
+ .workspace:not(.solo) .window{min-height:max-content;flex:none}
+ .workspace:not(.solo) .window:only-child{flex:1}
+ .shell.landscape{height:540px}
+ .shell .workspace:not(.solo) .editor{max-height:16em;min-height:10em}
+ .shell .workspace:not(.solo) .window:only-child .editor{max-height:none}
+ .solo .window{margin:0;width:min(100%,358px);transform:none}
+ .shell .solo{place-items:center;grid-template-columns:minmax(0,1fr)}
+ .shell .pet{min-width:74px}
+}
+@container(max-width:490px){
+ .bar time .dim,.bar .tray .divider,.bar .status svg:nth-child(2){display:none}
+ .bar .activity{gap:.25em}
+ .bar .spaces button{width:1.75em}
+ .shell .term{font-size:clamp(9px,3.15cqw,11px)}
+ .fetch .mark{width:7.15em;height:7.15em}
+ .fetch dl{column-gap:.8em}
+}
+@media(max-width:640px){
+ .controls .tools{margin:0 auto}
+ .controls{justify-content:center;row-gap:6px}
+ .controls .tools button{padding:7px}
+}
+
+.shell::after{content:"";position:absolute;inset:0;pointer-events:none;background:#000;opacity:var(--shade,0);z-index:8}
+.shell .window .term{flex:1}
+@container(min-width:666px) and (max-width:980px){
+ .solo .window{align-self:end;margin-bottom:3cqw;transform:none}
+}
+.shell .palette .command{flex-shrink:0}
+.shell .window .editor,.shell .window .build{scrollbar-width:thin}
+@media(min-width:641px){.controls:has(.tools){justify-content:start}}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Design studies"></nav>
+<div id="stage"></div>
+<div class="controls" aria-label="Theme"></div>
+</main>
+<script>
+const $ = s=>document.querySelector(s)
+const paths={
+  wifi:'M2 8q10-9 20 0M5 12q7-6 14 0M8.5 16q3.5-3 7 0M12 19h.1',
+  volume:'M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6M19 6q6 6 0 12',
+  battery:'M3 6h15q2 0 2 2v8q0 2-2 2H3q-2 0-2-2V8q0-2 2-2M23 10v4M5 10v4m3-4v4m3-4v4m3-4v4',
+  Terminal:'m5 6 6 6-6 6m8 0h6',
+  Files:'M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z M2 10h20',
+  Agents:'M9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0M2 18a3 3 0 1 0 6 0 3 3 0 1 0-6 0m14 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0M10 8l-4 7m8-7 4 7M8 18h8',
+  Installer:'M4 13v5q0 2 2 2h12q2 0 2-2v-5M12 3v12m-5-5 5 5 5-5',
+  Settings:'M4 8h4m4 0h8M4 16h9m4 0h3M8 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0m5 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0',
+  Desktop:'M4 3h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V5q0-2 2-2M12 17v4m-5 0h10',
+  Server:'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h.2M6 17.5h.2',
+  Worker:'M5 5h14v14H5zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z',
+  check:'m4 12 5 5 11-11',next:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',close:'m6 6 12 12M6 18 18 6',
+  moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
+  play:'m7 4 12 8-12 8z',pause:'M8 5v14m8-14v14'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'
+const mark='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="currentColor" class="mark" aria-hidden="true">  <path d="M8 88V29C8 14 17 7 30 6v41C43 35 50 6 79 6h12C61 23 50 77 8 88Z"/>  <path d="M38 74C46 68 52 61 57 54c15 4 17 26 35 32-29 9-37-15-54-12Z"/></svg>',brand='<div class="brand">'+mark+'Kazeni</div>'
+const themes=['Wind','Orbit','Porcelain'],views=['Desktop','Installer','Logo','Kitsu']
+const poses=['Alert','Asleep','Happy','Curious']
+const fox=n=>'<i aria-hidden="true" class="fox" data-pose="'+n+'"></i>'
+const button=(act,body,cls='',attrs='')=>'<button data-act="'+act+'" class="'+cls+'" '+attrs+'>'+body+'</button>'
+const pressed=x=>'aria-pressed="'+x+'"'
+let view='Desktop',theme='Wind',panel='',pose=0,showFox=true,workspace=1,paused=false
+const pages=['Welcome','Profile','Storage','Account','Appearance','Review']
+const profiles={Desktop:'Hyprland, the Kazeni shell and agent tools',Server:'Headless services and local management',Worker:'Join a fleet and run isolated jobs',Custom:'Choose your own components'}
+const config={lang:'English (US)',keys:'US',profile:'Desktop',crypt:true,account:'Personal',disk:'KZ-01 · 512 GB',shell:true,tools:true}
+let step=0
+function render(){
+  $('nav').innerHTML=brand+views.map(n=>button('view:'+n,n,'',pressed(n===view))).join('')
+  $('#stage').dataset.theme=theme
+  $('#stage').innerHTML=({Desktop:desktop,Installer:installer,Logo:logo,Kitsu:companion})[view]()
+  $('.controls').innerHTML=themes.map(n=>button('theme:'+n,'<i class="swatch" data-theme="'+n+'" style="background-image:var(--wall)"></i>'+n,'',pressed(theme===n))).join('')
+  if(view==='Desktop'){
+   $('.controls').innerHTML+='<div class="tools">'+button('tile:2',icon('tile')+'Tile '+key('2'))+button('space:4','Clear '+key('4'))+button('open:Launcher',icon('search')+'Launcher '+key('/'))+'</div>'
+   updateBrightness()
+   if(panel==='Launcher')$('.searchbox input').focus({preventScroll:true})
+  }
+}
+Object.assign(paths,{
+ search:'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0m-2 6 6 6',
+ pulse:'M2 12h5l3-9 4 18 3-9h5',
+ branch:'M6 3v12m-3 3a3 3 0 1 0 6 0 3 3 0 1 0-6 0m12-12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M18 9q0 9-9 9',
+ code:'m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+ tile:'M3 4h18v16H3zM13 4v16m0-8h8',
+ expand:'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5',
+ image:'M3 3h18v18H3z M3 17l5-5 4 4 4-6 5 7M7 8h1',
+ sun:'M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ loader:'M21 12a9 9 0 1 1-9-9M16 4l.1.1M20 8l.1.1',
+ doc:'M5 2h10l4 4v16H5zM14 2v6h5M9 12h6m-6 4h4'
+})
+const plans=[[],['fetch'],['code','jobs','build'],['files','settings'],[]]
+const windows={
+ fetch:['Terminal','kitsu@kazeni  ~'],code:['code','verify.yml'],jobs:['Agents','Agents'],
+ build:['Terminal','~/atlas'],files:['Files','Projects'],settings:['Settings','Control centre']
+}
+const colors={
+ Wind:['#ce7155','#ffaf74','#edd99a','#94d2b1','#6ab2bb','#909ece','#deb7bc','#ede6d9'],
+ Orbit:['#b79fff','#9582df','#7e94ff','#79b6ef','#98deff','#9edfd0','#edabe0','#f2effa'],
+ Porcelain:['#8195be','#9ebcf8','#bad6ff','#a9d2d7','#cad8ec','#939eb4','#dddfeb','#fff']
+}
+const commands=[
+ ['Terminal','Terminal','launch:fetch','T'],['tile','Tile project windows','tile:2','2'],
+ ['Agents','Agent overview','open:Agents','A'],['Files','Project files','launch:files','F'],
+ ['Settings','Control centre','open:Settings','S'],['Desktop','Clear desktop','space:4','4'],
+ ['pulse','Kitsu','open:Assistant','K'],['Installer','Installer preview','view:Installer','']
+]
+let layouts=plans.map(plan=>plan.slice()),zoom='',volume=64,brightness=90,selected=0
+const tool=(act,glyph,label,cls='')=>button(act,icon(glyph),cls,'aria-label="'+label+'" title="'+label+'"')
+const key=text=>'<kbd class="key">'+text+'</kbd>'
+const available=()=>zoom?[zoom]:layouts[workspace]
+function desktop(){
+ const shown=available()
+ const current=shown.length>1?'Tiled':shown.length?windows[shown[0]][0]:'Desktop'
+ const spaces=plans.slice(1).map((_,i)=>button('space:'+(i+1),i+1,i+1===workspace?'selected':'',
+  pressed(i+1===workspace)+' aria-label="Workspace '+(i+1)+'" title="'+['Terminal','Atlas','Projects','Desktop'][i]+'"')).join('')
+ const top='<div class="bar">'+button('open:Launcher',mark,'menu','aria-label="Open launcher" title="Launcher · Ctrl K"')+
+  '<div class="flex spaces">'+spaces+'</div><i class="divider"></i><span class="flex title">'+
+  icon(shown.length>1?'tile':shown.length?windows[shown[0]][0]:'Desktop')+
+  (current==='Tiled'?'Atlas':current==='code'?'Editor':current)+'</span>'+
+  '<time><span class="dim">Sun 20 Dec</span><b>09:41</b></time><div class="flex tray">'+
+  button('open:Agents',icon('pulse')+'2<span class="wide">agents</span>','activity','aria-label="2 agents"')+
+  '<i class="divider"></i>'+button('open:Settings',icon('wifi')+icon('volume')+icon('battery')+'<span class="wide">84%</span>','status','aria-label="Control centre"')+'</div></div>'
+ const layout=shown.length===1&&shown[0]==='fetch'&&!zoom?'solo':workspace===3?'project':'tiles'
+ const pet=showFox&&(!shown.length||layout==='solo')?button('open:Assistant',fox(pose),'pet','aria-label="Ask Kitsu" title="Kitsu"'):''
+ return '<div class="scene landscape shell">'+top+pet+'<div class="workspace '+layout+'">'+shown.map(renderWindow).join('')+'</div>'+popover()+'</div>'
+}
+function renderWindow(id,i){
+ const [glyph,name]=windows[id]
+ const header='<div class="windowhead">'+icon(glyph)+'<span class="fill">'+name+'</span>'+
+  (layouts[workspace].length>1||id==='fetch'?tool('zoom:'+id,zoom?'tile':'expand',zoom?'Restore layout':'Maximise'):'')+
+  tool('dismiss:'+id,'close','Close '+name)+'</div>'
+ const body={fetch:terminal,code:editor,build:buildLog,jobs:agents,files,settings:settingsBody}
+ return '<section class="window '+(!i?'focused':'')+'" aria-label="'+name+'">'+header+body[id]()+'</section>'
+}
+function terminal(){
+ const gradient=colors[theme]
+ const stripe='<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'+
+  '<linearGradient id="sunset" x2="0" y2="1">'+[...gradient.slice(0,4)].reverse().map((c,i)=>'<stop offset="'+i/3+'" stop-color="'+c+'"/>').join('')+'</linearGradient>'+
+  '<pattern id="scan" width="100" height="5" patternUnits="userSpaceOnUse"><path d="M0 0h100v4H0z" fill="#fff"/></pattern>'+
+  '<mask id="bands"><path fill="url(#scan)" d="M0 0h96v96H0z"/></mask></defs></svg>'
+ const symbol=mark.replace('fill="currentColor"','fill="url(#sunset)" mask="url(#bands)"')
+ const prompt='<span class="good">~</span><span class="tone">❯</span>'
+ const info=[['OS','Kazeni OS'],['WM','Hyprland'],['Shell','fish'],['Theme',theme],['Memory','4.2 / 16 GiB']]
+ return '<div class="term"><div class="promptline">'+prompt+' fastfetch</div><div class="fetch">'+stripe+symbol+
+  '<div><strong>kitsu<span class="tone">@</span>kazeni</strong><dl>'+info.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')+
+  '</dl><div class="spectrum">'+gradient.map(c=>'<i style="background:'+c+'"></i>').join('')+
+  '</div></div></div><div class="promptline">'+prompt+'<i class="cursor"></i></div></div>'
+}
+function editor(){
+ const lines=['<b>version</b>: 1','<b>name</b>: <em>verify</em>','<b>triggers</b>: [push]','','<b>jobs</b>:','  <b>test</b>:','    <b>matrix</b>:','      <b>os</b>: [linux, windows]','    <b>runs_on</b>: <em>${{ matrix.os }}</em>','    <b>steps</b>:','      - <b>run</b>: npm ci','      - <b>run</b>: npm test','      - <b>run</b>: npm run build','','<i class="cursor"></i>']
+ return '<div class="editor">'+lines.map((l,i)=>'<span class="num">'+(i+1)+'</span>'+l).join('\n')+
+  '</div><div class="footline">'+icon('branch')+'main<span class="fill"></span>15:1　 YAML</div>'
+}
+function agents(){
+ return '<div class="list"><div class="task">'+
+  '<span class="tone">'+icon(paused?'pause':'loader')+'</span><span class="fill"><b>Linux build</b><small>'+(paused?'Paused':'Running')+' · 2 of 4 jobs</small></span>'+
+  button('pause',icon(paused?'play':'pause')+(paused?'Resume':'Pause'),'compact')+
+  '</div><div class="task"><span class="good">'+icon('check')+'</span><span class="fill"><b>Windows tests</b><small>Passed · 16 checks</small></span>'+
+  '<span class="dim mono">01:32</span></div></div><div class="footline">'+icon('branch')+'atlas / main<span class="fill"></span>2 isolated VMs</div>'
+}
+function buildLog(){
+ return '<div class="build"><span class="good">~/atlas</span> <span class="tone">❯</span> kazeni ci run\n\n'+
+  '<span class="dim">01</span>  <span class="good">✓</span>  Checkout\n<span class="dim">02</span>  <span class="good">✓</span>  Dependencies\n'+
+  '<span class="dim">03</span>  <span class="tone">'+(paused?'=':'>')+'</span>  Linux tests '+(paused?'paused':'running')+'\n<span class="dim">04  ·  Package</span></div>'
+}
+function files(){
+ return '<div class="files">'+[['Files','Atlas','space:2'],['doc','verify.yml','launch:code'],['image','Wallpapers','open:Settings']].map(([k,t,a])=>button(a,icon(k)+t)).join('')+'</div>'
+}
+function settingsBody(){
+ const slider=(k,label,value)=>'<label class="flex">'+icon(k)+'<input type="range" min="0" max="100" value="'+value+'" aria-label="'+label+'" data-slider="'+k+'"><output class="mono">'+value+'%</output></label>'
+ return '<div class="settings-body"><div class="images">'+themes.map(t=>button('theme:'+t,'<i data-theme="'+t+'"></i>'+t,'wall-option',pressed(t===theme))).join('')+
+  '</div><div class="group">'+slider('sun','Brightness',brightness)+slider('volume','Volume',volume)+toggle()+'</div></div>'
+}
+function toggle(){return '<label class="toggle"><input type="checkbox" data-key="showFox" '+(showFox?'checked':'')+'>Show Kitsu on desktop</label>'}
+function paletteResults(text=''){
+ return commands.filter(([,label])=>label.toLowerCase().includes(text.trim().toLowerCase())).map(([glyph,title,act,shortcut],i)=>
+  button(act,icon(glyph)+'<span class="fill">'+title+'</span>'+(shortcut?key(shortcut):''),'command','role="option" tabindex="-1" id="cmd'+i+'" aria-selected="'+(i===selected)+'"')).join('')||'<div class="empty">No matches</div>'
+}
+function popover(){
+ if(!panel)return ''
+ if(panel==='Launcher')return '<div class="veil center"><section class="overlay palette"><div class="searchbox">'+icon('search')+
+  '<input type="text" placeholder="Search Kazeni" aria-label="Search Kazeni" role="combobox" aria-controls="results" aria-expanded="true" aria-activedescendant="cmd0" autocomplete="off">'+
+  button('close',key('Esc'),'','aria-label="Close launcher"')+'</div><div role="listbox" id="results">'+paletteResults()+'</div></section></div>'
+ const titles={Settings:'Control centre',Agents:'Agent overview',Assistant:'Kitsu'}
+ const content=panel==='Settings'?settingsBody():panel==='Agents'?agents()+'<div class="kitsu-body">'+button('space:2','Open Atlas workspace '+icon('next'),'compact')+'</div>':
+  '<div class="kitsu-body"><div class="flex">'+fox(pose)+'<p>Windows checks passed. The Linux build is '+(paused?'paused.':'still running.')+'</p></div><div class="flex">'+button('open:Agents','View agents','compact')+button('view:Kitsu','Companion','compact')+'</div></div>'
+ return '<div class="veil"><section class="overlay"><div class="popuphead"><span class="fill">'+titles[panel]+'</span>'+tool('close','close','Close')+'</div>'+content+'</section></div>'
+}
+function item(k,title,sub,act='',end=''){
+ const label=icon(k)+'<span>'+title+'<small>'+sub+'</small></span>'+end
+ return act?button(act,label,'item'):'<div class="item">'+label+'</div>'
+}
+function logo(){
+ return '<div class="scene brandboard"><div class="lockup">'+brand+'<div class="caption">01　Wordmark</div></div><div class="tile">'+mark+'<div class="caption" style="color:var(--on);text-shadow:none">02　Symbol</div></div><div class="tile landscape"><div class="square">'+mark+'</div><div class="caption" style="background:#09252abf;padding:3px 7px;border-radius:6px">03　Launcher</div></div></div>'
+}
+function companion(){
+ return '<div class="scene companion"><div class="portrait">'+fox(pose)+'</div><div class="bio"><div class="eyebrow">Kitsu · Fox companion</div><h1>'+['Ready to help','At rest','Checks passed','Waiting for input'][pose]+'</h1><p>'+['Select Kitsu on your desktop to check in on your agents.','Curled up while your workspace is quiet. Scheduled tasks can still wake in the background.','A quick stretch when the last test passes and the patch is ready to review.','A tilted head means a task needs attention. Approvals always open in a separate system panel.'][pose]+'</p><div class="poses">'+poses.map((n,i)=>button('pose:'+i,fox(i)+n,'',pressed(i===pose))).join('')+'</div>'+toggle()+'</div></div>'
+}
+function select(label,key,options){
+ return '<label>'+label+'<select data-key="'+key+'">'+options.map(v=>'<option '+(config[key]===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'
+}
+function choice(key,k,text,art){
+ const active=key==='theme'?theme===k:config[key]===k
+ return button(key+':'+k,art+'<span>'+k+'<small>'+text+'</small></span><i class="radio"></i>','choice '+(active?'active':''),pressed(active))
+}
+function tick(key,text){return '<label><input data-key="'+key+'" type="checkbox" '+(config[key]?'checked':'')+'> '+text+'</label>'}
+function installer(){
+ const custom=config.profile==='Custom'
+ const graphical=graphicalProfile()
+ const titles=['Welcome to Kazeni','Choose a profile','Choose a disk','Your local account','Make it yours','Review your setup','Preview complete']
+ const intro=['Set your language and keyboard to get started.','How will you use this machine?','These are sample disks. Nothing will be written.','Choose the owner of this example installation.','Pick a theme for the shell and launcher.','Check the simulated installation plan.','No changes were made to your computer.']
+ const lang=select('Language','lang',['English (US)','English (UK)','Japanese','German','Dutch'])+select('Keyboard layout','keys',['US','UK','Japanese','German','US International'])
+ const components=custom?('<div class="row" style="gap:1em">'+tick('shell','Desktop shell')+tick('tools','Agent tools')+'</div>'):''
+ const profile=Object.entries(profiles).map(([n,s])=>choice('profile',n,s,icon(n==='Custom'?'Settings':n))).join('')+components
+ const details=custom?['Base',config.shell?'Shell':'',config.tools?'Agent tools':''].filter(Boolean).join(' + '):config.profile
+ const storage=select('Target drive','disk',['KZ-01 · 512 GB','KZ-02 · 1 TB'])+item('Server','Use entire disk','UEFI · GPT · Btrfs with recovery snapshots')+tick('crypt','Encrypt the system volume')+'<p class="note">A real installation would erase the selected drive.</p>'
+ const account=select('Account type','account',['Personal','Administrator'])+item('Settings','Local sign-in','The installer would collect credentials privately. This preview never asks for passwords.')+item('wifi','Remote access','Off by default')
+ const appearance=themes.map((n,i)=>choice('theme',n,['Morning light and evergreen ink','Midnight glass and soft blue','Pale ceramic and cobalt'][i],'<div class="mini" data-theme="'+n+'"></div>')).join('')
+ const review=item('Desktop',details,config.account+' · '+config.lang+' · '+config.keys+(graphical?' · '+theme:''))+item('Server',config.disk,config.crypt?'Encrypted Btrfs':'Unencrypted Btrfs')+'<p class="note">Erase all data on '+config.disk+'<br><small>Simulation only. Your disks are untouched.</small></p>'
+ const body=[lang,profile,storage,account,appearance,review,button('restart','Start again','secondary')][step]
+ const steps=pages.map((n,i)=>!graphical&&i===4?'':'<div class="step '+(i===step?'active':'')+'"><b>'+(i<step?icon('check'):(i+1-(!graphical&&i>4?1:0)))+'</b>'+n+'</div>').join('')
+ return '<div class="scene installer"><div class="rail">'+brand+'<div class="steps">'+steps+'</div></div><div class="form"><section><div class="eyebrow">Installer preview</div><h1>'+titles[step]+'</h1><p>'+intro[step]+'</p>'+body+'</section><div class="actions">'+button(step?'back':'view:Desktop',icon('back')+(step?'Back':'Exit'),'secondary')+button(step===6?'view:Desktop':'next',(step===5?'Finish preview':step===6?'View desktop':'Continue')+icon('next'),'primary')+'</div></div></div>'
+}
+function focusWindow(event){
+ const target=event.target.closest('.window')
+ if(!target)return
+ document.querySelectorAll('.window').forEach(w=>w.classList.toggle('focused',w===target))
+}
+document.addEventListener('focusin',focusWindow)
+document.addEventListener('pointerdown',focusWindow)
+function action(act,val){
+ switch(act){
+  case 'view': view=val;panel='';if(view==='Installer')step=0;break
+  case 'tile':
+  case 'space':
+   workspace=Number(val);zoom='';panel=''
+   if(act==='tile'||!layouts[workspace].length) layouts[workspace]=plans[workspace].slice()
+   break
+  case 'launch':
+   workspace=plans.findIndex(ids=>ids.includes(val))
+   layouts[workspace]=plans[workspace].slice()
+   zoom=val==='code'?val:''
+   panel=''
+   break
+  case 'zoom':zoom=zoom?'':val;break
+  case 'dismiss':layouts[workspace]=layouts[workspace].filter(id=>id!==val);zoom='';break
+  case 'open':panel=panel===val?'':val;selected=0;break
+  case 'close':panel='';break
+  case 'pose': pose=Number(val);break
+  case 'pause':paused=!paused;break
+  case 'theme':theme=val;break
+  case 'next':step+=!graphicalProfile()&&step===3?2:1;break
+  case 'back':step-=!graphicalProfile()&&step===5?2:1;break
+  case 'restart':step=0;break
+  case 'profile':config.profile=val;break
+ }
+ render()
+}
+function graphicalProfile(){
+ return config.profile==='Desktop'||(config.profile==='Custom'&&config.shell)
+}
+function updateBrightness(){
+ const shell=$('.shell')
+ if(shell) shell.style.setProperty('--shade',(90-brightness)*.005)
+}
+document.addEventListener('click',e=>{
+ const hit=e.target.closest('button[data-act]')
+ if(!hit){
+  if(e.target.classList.contains('veil'))action('close')
+  return
+ }
+ const [act,val]=hit.dataset.act.split(':')
+ action(act,val)
+ if(e.detail===0&&panel!=='Launcher'){
+  const target=act==='open'?$('.overlay button'):act==='next'||act==='back'?$('.form select,.form button'):document.querySelector('[data-act="'+hit.dataset.act+'"]')
+  ;(target||$('.bar button')||$('nav [aria-pressed=true]')).focus()
+ }
+})
+document.addEventListener('input',e=>{
+ const input=e.target
+ if(input.dataset.slider){
+  if(input.dataset.slider==='sun'){brightness=Number(input.value);updateBrightness()}
+  else volume=Number(input.value)
+  document.querySelectorAll('[data-slider="'+input.dataset.slider+'"]').forEach(range=>{
+   range.value=input.value
+   range.nextElementSibling.textContent=input.value+'%'
+  })
+ }else if(input.matches('.searchbox input')){
+  selected=0
+  $('#results').innerHTML=paletteResults(input.value)
+  input.setAttribute('aria-activedescendant',$('#cmd0')?'cmd0':'')
+ }
+})
+document.addEventListener('change',e=>{
+ const k=e.target.dataset.key
+ if(!k)return
+ if(k==='showFox')showFox=e.target.checked
+ else config[k]=e.target.type==='checkbox'?e.target.checked:e.target.value
+ render()
+ document.querySelector('[data-key="'+k+'"]')?.focus()
+})
+document.addEventListener('keydown',e=>{
+ if(view!=='Desktop'||e.altKey||e.metaKey)return
+ const k=e.key.toLowerCase()
+ if(e.ctrlKey&&k==='k'){e.preventDefault();action('open','Launcher');return}
+ if(e.ctrlKey)return
+ if(k==='escape'&&panel){action('close');$('.menu').focus();return}
+ if(panel==='Launcher'){
+  const entries=[...document.querySelectorAll('.command')]
+  if(k==='enter'&&e.target.matches('.searchbox input')){e.preventDefault();entries[selected]?.click()}
+  if(entries.length&&['arrowdown','arrowup'].includes(k)){
+   e.preventDefault()
+   selected=(selected+(k==='arrowdown'?1:-1)+entries.length)%entries.length
+   entries.forEach((el,i)=>el.setAttribute('aria-selected',i===selected))
+   $('.searchbox input').setAttribute('aria-activedescendant','cmd'+selected)
+   entries[selected].scrollIntoView({block:'nearest'})
+  }
+  return
+ }
+ if(e.target.matches('input,select'))return
+ if(/^[1-4]$/.test(k))action('space',k)
+ else if(k==='/'){e.preventDefault();action('open','Launcher')}
+ else if(k==='k')action('open','Assistant')
+ else {
+  const cmd=commands.find(c=>c[3].toLowerCase()===k)
+  if(cmd)action(...cmd[2].split(':'))
+ }
+})
+render()
+</script>
+</body>
+</html>

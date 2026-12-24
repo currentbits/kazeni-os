@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Connect
+Comment=Manage devices, permissions, live activity and client profiles
+Exec=kazeni-mission --open connect
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;Network;

@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Install a local launcher referencing this checkout."""
+import os
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+apps = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
+apps.mkdir(parents=True, exist_ok=True)
+if any(c in str(root) for c in '\n\r"\\$`%'):
+    raise SystemExit("Use a checkout path without desktop entry escape characters")
+for key, title, comment, args in (
+    ("Mission", "Mission Control", "Launch and review isolated agent desktops", ""),
+    ("AgentStudio", "Agent Studio", "Project conversations, teams and live desktops", " --open agent-studio"),
+    ("Command", "Agent Command Centre", "Follow agents, desktops, approvals, CI and workers", " --open command"),
+    ("Connect", "Connect", "Manage workers and client profiles", " --open connect"),
+    ("Studio", "Studio", "Edit project files and review agent work", " --open studio"),
+):
+    entry = apps / f"org.kazeni.{key}.desktop"
+    entry.write_text(f"""[Desktop Entry]
+Type=Application
+Name=Kazeni {title}
+Comment={comment}
+Exec="{root}/scripts/kazeni-mission"{args}
+Icon={root}/design/assets/kazeni.svg
+Terminal=false
+Categories=Development;
+""")
+    print(entry)

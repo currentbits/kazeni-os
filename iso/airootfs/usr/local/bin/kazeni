@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python -I -c 'import sys,runpy; sys.path.insert(0,"/opt/kazeni"); runpy.run_module("kazeni",run_name="__main__",alter_sys=True)' "$@"

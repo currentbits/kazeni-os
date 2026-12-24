@@ -1,0 +1,28 @@
+pkgname=kazeni-desktop
+pkgver=0.50.0
+pkgrel=1
+pkgdesc='Kazeni Hyprland session and Quickshell desktop'
+arch=('any')
+license=('GPL-3.0-or-later' 'OFL-1.1')
+depends=(hyprland hyprland-guiutils quickshell qt6-imageformats qt6-svg foot fish thunar ttf-dejavu jq)
+options=(!debug)
+package() {
+    local share="$pkgdir/usr/share/kazeni"
+    install -d "$share"
+    install -m644 "$startdir"/{kazeni,native}.qss "$startdir"/setup_*.py "$startdir"/{system_ui,store_ui}.py "$share/"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$startdir"/kazeni-{hardware,update,store-action}
+    cp -R "$startdir"/{assets,hypr,quickshell,session} "$share/"
+    install -Dm644 "$startdir/Manrope.ttf" "$pkgdir/usr/share/fonts/TTF/Manrope.ttf"
+    install -Dm644 "$startdir/Manrope-OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/Manrope-OFL.txt"
+    install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 "$startdir/foot/foot.ini" "$pkgdir/etc/skel/.config/foot/foot.ini"
+
+    install -Dm644 -t "$pkgdir/etc/skel/.config/gtk-3.0" "$startdir"/gtk/{settings.ini,gtk.css}
+    install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" "$startdir"/gtk/90-kazeni.gschema.override
+
+    install -d -m700 "$pkgdir/etc/skel/.local/state/kazeni"
+    echo '{}' > "$pkgdir/etc/skel/.local/state/kazeni/shell.json"
+    install -Dm755 "$startdir/session-check" "$pkgdir/usr/bin/kazeni-session-check"
+    install -Dm755 "$startdir/task-agent" "$pkgdir/usr/bin/kazeni-task-agent"
+    install -Dm755 "$startdir/coding-agent" "$pkgdir/usr/bin/kazeni-coding-agent"
+}

@@ -1,0 +1,23 @@
+version: 1
+name: Kazeni offline checks
+triggers: [manual, push, pull_request]
+jobs:
+  syntax:
+    runs_on: linux-x64
+    steps:
+      - name: Compile Python sources
+        run: python3 -m compileall -q kazeni scripts tests
+      - name: Check shell syntax
+        run: |
+          for script in desktop/session-check scripts/build-iso scripts/kazeni-mission; do
+            bash -n "$script"
+          done
+  guest:
+    runs_on: linux-x64
+    needs: [syntax]
+    steps:
+      - name: Test the guest report protocol
+        run: python3 -m unittest discover -s tests -p test_task_agent.py -v 2>&1 | tee guest-tests.txt
+    artifacts:
+      - name: guest-tests.txt
+        path: guest-tests.txt

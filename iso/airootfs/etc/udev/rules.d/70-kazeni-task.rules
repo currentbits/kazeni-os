@@ -1,0 +1,10 @@
+# Only these virtio disks are accessible to the live user.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="vd*", ATTR{serial}=="kazeni-task", ATTR{ro}=="1", GROUP="live", MODE="0440", SYMLINK+="kazeni-task"
+# CI caches and artifacts: restored entries are read-only, new ones go to one bounded disk.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="vd*", ATTR{serial}=="kazeni-cache-[0-7]", ATTR{ro}=="1", GROUP="live", MODE="0440", SYMLINK+="%s{serial}"
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="vd*", ATTR{serial}=="kazeni-save", ATTR{ro}=="0", GROUP="live", MODE="0660", SYMLINK+="kazeni-save"
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="vd*", ATTR{serial}=="kazeni-images", ATTR{ro}=="1", GROUP="live", MODE="0440", SYMLINK+="kazeni-images"
+# A CI job's empty disk stays with root, which makes its filesystem and mounts it for the live user.
+SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="vd*", ATTR{serial}=="kazeni-scratch", ATTR{ro}=="0", SYMLINK+="kazeni-scratch", TAG+="systemd", ENV{SYSTEMD_WANTS}+="kazeni-scratch.service"
+SUBSYSTEM=="virtio-ports", ATTR{name}=="org.kazeni.agent", GROUP="live", MODE="0660", SYMLINK+="virtio-ports/org.kazeni.agent"
+SUBSYSTEM=="virtio-ports", ATTR{name}=="org.kazeni.packages", OWNER="root", GROUP="root", MODE="0600", SYMLINK+="virtio-ports/org.kazeni.packages", TAG+="systemd", ENV{SYSTEMD_WANTS}+="kazeni-packages.service"

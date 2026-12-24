@@ -1,0 +1,7 @@
+# Agent memory
+
+Open **Studio → Agents → Agent memory…** to create, search, edit or delete reusable findings for the current project. Search matches titles, text and sources. To save an agent finding, select the text in the conversation and choose **Remember…**, or use **Remember…** on a finish summary. Review the draft, give it a title and choose **Save**.
+
+Select **Pin for new sessions** when creating or editing a memory to preselect it for new interactive agent launches from the current checkout. Open **Choose memories…** in Launch to remove pinned entries from this launch or add other entries. Review the exact preview and choose **Use selection**. The launch review shows what will be shared. For a fleet, every agent in the launch receives the selected text. Scheduled workflows do not consume pinned memories. Workspace notes have their own **Include memory** choice and preview.
+
+Memory is stored as owner-only local text in Kazeni's project state. The library stores source labels for your reference. Launch shares the selected titles and bodies. Kazeni does not load vault credentials into memory and rejects text matching common credential formats. Review drafts for confidential details before saving or sharing. If a pinned default changes before launch, reopen the picker to review it. An explicit selection keeps the snapshot you chose. The final confirmation always shows the exact text to share. Previously shared text can still exist in prompts and session records.

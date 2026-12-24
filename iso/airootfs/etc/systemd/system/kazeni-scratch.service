@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare the disk of a Kazeni CI job
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+# The session then starts with its home directory on the disk.
+Before=systemd-user-sessions.service getty@tty1.service
+ConditionPathExists=!/etc/kazeni-installed
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /usr/local/lib/kazeni/scratch

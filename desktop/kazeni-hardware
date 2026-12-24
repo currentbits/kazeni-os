@@ -1,0 +1,373 @@
+#!/usr/bin/python3
+"""Report local hardware capabilities for Kazeni."""
+
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+
+DRM = Path('/sys/class/drm')
+DEV_DRI = Path('/dev/dri')
+PCI = Path('/sys/bus/pci/devices')
+NET = Path('/sys/class/net')
+BLUETOOTH = Path('/sys/class/bluetooth')
+SOUND = Path('/sys/class/sound')
+DISKS = Path('/sys/block')
+EFI = Path('/sys/firmware/efi')
+CPUINFO = Path('/proc/cpuinfo')
+MEMINFO = Path('/proc/meminfo')
+KVM = Path('/dev/kvm')
+KERNEL_CMDLINE = Path('/proc/cmdline')
+LIVE_MEDIA = Path('/run/archiso')
+INSTALLED = Path('/etc/kazeni-installed')
+MIB = 1024**2
+# Linux UAPI from linux/kvm.h. The version ioctl does not create a VM.
+KVM_GET_API_VERSION = 0xae00
+KVM_API_VERSION = 12
+GPU_VENDORS = {
+    '0x1002': ('AMD', {'amdgpu', 'radeon'}),
+    '0x10de': ('NVIDIA', {'nouveau', 'nvidia'}),
+    '0x8086': ('Intel', {'i915', 'xe'}),
+}
+VIRTUALIZATION_TYPES = set("""
+    kvm amazon qemu bochs xen uml vmware oracle microsoft zvm parallels bhyve qnx
+    acrn powervm apple sre google vm-other systemd-nspawn lxc-libvirt lxc openvz
+    docker podman rkt wsl proot pouch container-other
+""".split())
+MANUAL_CHECKS = (
+    ('live_boot', 'Boot the release ISO in UEFI mode and exercise the live desktop.'),
+    ('graphics', 'Check the session renderer, display modes, scaling and external outputs.'),
+    ('connectivity', 'Try wired networking, Wi-Fi and Bluetooth on trusted equipment.'),
+    ('audio', 'Play back a sound and make a short local recording on each supported route.'),
+    ('installed_boot', 'Test offline encrypted installation, cold boot, sign-in and recovery on a dedicated disk.'),
+    ('suspend_resume', 'Suspend and resume, then recheck display, input, network and audio.'),
+    ('reference_workload', 'Measure idle memory, a local KVM task and desktop responsiveness.'),
+)
+
+
+def read_attribute(path, default='unknown'):
+    try:
+        return path.read_text(encoding='utf-8', errors='replace').strip()
+    except OSError:
+        return default
+
+
+def gpu_vendor(vendor):
+    return GPU_VENDORS.get(vendor, ('other', set()))[0]
+
+
+def gpu_driver_status(vendor, bound):
+    if bound == 'unbound':
+        return 'no kernel driver'
+    if vendor in GPU_VENDORS and bound not in GPU_VENDORS[vendor][1]:
+        return 'no native graphics driver'
+    return 'kernel driver active'
+
+
+def software_requested():
+    return 'kazeni.graphics=software' in read_attribute(KERNEL_CMDLINE, '').split()
+
+
+def driver(device):
+    link = device / 'driver'
+    return link.resolve().name if link.is_symlink() else 'unbound'
+
+
+def graphics_mode():
+    if software_requested():
+        return 'software'
+    for node in DRM.glob('renderD[0-9]*'):
+        render = DEV_DRI / node.name
+        if render.exists() and os.access(render, os.R_OK | os.W_OK):
+            return 'accelerated'
+    return 'software'
+
+
+def report():
+    print(f'Preferred graphics mode: {graphics_mode()}')
+    for node in sorted(DRM.glob('card[0-9]*')):
+        if node.name.removeprefix('card').isdigit():
+            print(f'DRM {node.name}: {driver(node / "device")}')
+    for device in sorted(PCI.iterdir() if PCI.is_dir() else ()):
+        device_class = read_attribute(device / 'class')[2:4]
+        if device_class in {'02', '03'}:
+            kind = 'graphics' if device_class == '03' else 'network'
+            vendor = read_attribute(device / 'vendor')
+            product = read_attribute(device / 'device')
+            bound = driver(device)
+            if kind == 'graphics':
+                print(f'PCI graphics {device.name}: {gpu_vendor(vendor)} {vendor}:{product} '
+                      f'({bound}, {gpu_driver_status(vendor, bound)})')
+            else:
+                print(f'PCI network {device.name}: {vendor}:{product} ({bound})')
+    for interface in sorted(NET.glob('*')):
+        if interface.name != 'lo':
+            print(f'Network {interface.name}: {read_attribute(interface / "operstate")}')
+
+
+
+def command_result(*args):
+    try:
+        return subprocess.run(
+            args, stdin=subprocess.DEVNULL, capture_output=True,
+            encoding='utf-8', errors='replace', timeout=2, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def audio_available(endpoint='@DEFAULT_AUDIO_SINK@'):
+    result = command_result('/usr/bin/wpctl', 'get-volume', endpoint)
+    return result is not None and result.returncode == 0
+
+
+def is_wifi(interface):
+    return (interface / 'phy80211').exists() or (interface / 'wireless').is_dir()
+
+
+def diagnostics():
+    """Summarize local checks without exposing device names or unique IDs."""
+    checks = []
+
+    def add(name, status, detail):
+        checks.append({'name': name, 'status': status, 'detail': detail})
+
+    if software_requested():
+        add('Graphics', 'Software', 'Software rendering is selected in the boot options.')
+    elif graphics_mode() == 'accelerated':
+        add('Graphics', 'Available', 'The desktop user can access a DRM render device.')
+    else:
+        add('Graphics', 'Software', 'No accessible DRM render device. Check graphics drivers and firmware.')
+    cards = (
+        device for device in PCI.glob('*')
+        if read_attribute(device / 'class')[2:4] in {'02', '03'}
+    )
+    unbound = sum(driver(device) == 'unbound' for device in cards)
+    if unbound:
+        add('Kernel drivers', 'Check drivers',
+            f'{unbound} PCI graphics or network devices have no bound driver. '
+            'Run kazeni-hardware locally for device and driver details.')
+
+    wifi = [interface for interface in NET.glob('*') if is_wifi(interface)]
+    if wifi:
+        connected = any(read_attribute(interface / 'operstate') == 'up' for interface in wifi)
+        add('Wi-Fi', 'Link up' if connected else 'Detected',
+            'Use Wi-Fi settings to check the radio and connect to a network.')
+    else:
+        add('Wi-Fi', 'Unavailable', 'No wireless interface detected. Connect an adapter or check its driver.')
+    if any(BLUETOOTH.glob('hci[0-9]*')):
+        add('Bluetooth', 'Detected', 'Use Bluetooth settings to check power and pair accessories.')
+    else:
+        add('Bluetooth', 'Unavailable', 'No controller detected. Connect a Bluetooth adapter or check firmware.')
+
+    if audio_available():
+        add('Audio output', 'Available', 'PipeWire has a default output.')
+    else:
+        add('Audio output', 'Unavailable', 'Connect an output and check the device selection in Audio settings.')
+
+    try:
+        free_gib = shutil.disk_usage('/').free / 1024**3
+    except OSError:
+        add('System storage', 'Unknown', 'Could not read free space on the system volume.')
+    else:
+        add('System storage', 'Low space' if free_gib < 2 else 'Available',
+            f'{free_gib:.1f} GiB free on the system volume.'
+            + (' Free space before installing updates.' if free_gib < 2 else ''))
+    return checks
+
+
+def decimal(value):
+    return int(value) if re.fullmatch(r'[0-9]{1,20}', value) else None
+
+
+def cpu_evidence():
+    fields = {}
+    first_cpu = read_attribute(CPUINFO, '').split('\n\n', 1)[0]
+    for line in first_cpu.splitlines():
+        key, separator, value = line.partition(':')
+        if separator:
+            fields[key.strip()] = value.strip()
+    flags = set(fields.get('flags', '').split())
+    return {
+        'vendor': {'GenuineIntel': 'Intel', 'AuthenticAMD': 'AMD'}.get(fields.get('vendor_id')),
+        'family': decimal(fields.get('cpu family', '')),
+        'model': decimal(fields.get('model', '')),
+        'stepping': decimal(fields.get('stepping', '')),
+        'logical_cpus': os.cpu_count(),
+        'virtualization_extensions': sorted(flags & {'svm', 'vmx'}),
+        'hypervisor_flag': 'hypervisor' in flags if 'flags' in fields else None,
+    }
+
+
+def virtualization_evidence(hypervisor_flag):
+    result = command_result('/usr/bin/systemd-detect-virt')
+    if result is not None and result.returncode == 0:
+        technology = result.stdout.strip()
+        return {'status': 'detected', 'technology': technology if technology in VIRTUALIZATION_TYPES else None}
+    if hypervisor_flag:
+        return {'status': 'detected', 'technology': None}
+    if result is not None and result.returncode == 1 and result.stdout.strip() == 'none':
+        return {'status': 'not_detected', 'technology': None}
+    return {'status': 'unknown', 'technology': None}
+
+
+def kvm_evidence():
+    try:
+        fd = os.open(KVM, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            version = fcntl.ioctl(fd, KVM_GET_API_VERSION)
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        return {'status': 'device_missing', 'api_version': None}
+    except PermissionError:
+        return {'status': 'access_denied', 'api_version': None}
+    except OSError:
+        return {'status': 'unavailable', 'api_version': None}
+    return {'status': 'api_available' if version == KVM_API_VERSION else 'unexpected_api_version',
+            'api_version': version}
+
+
+def memory_evidence():
+    data = read_attribute(MEMINFO, '')
+    values = {}
+    for key in ('MemTotal', 'MemAvailable'):
+        match = re.search(rf'^{key}:[ \t]*([0-9]{{1,20}}) kB$', data, re.MULTILINE)
+        values[key] = int(match[1]) // 1024 if match else None
+    return {'visible_total_mib': values['MemTotal'], 'available_mib': values['MemAvailable'],
+            'reference_installed_gb': 16}
+
+
+def pci_capabilities():
+    devices = {'graphics': [], 'network': [], 'audio': [], 'storage': []}
+    for device in PCI.glob('*'):
+        code = read_attribute(device / 'class')[2:6]
+        kind = 'audio' if code in ('0401', '0403') else {
+            '01': 'storage', '02': 'network', '03': 'graphics',
+        }.get(code[:2])
+        if kind is None:
+            continue
+        vendor = read_attribute(device / 'vendor')
+        product = read_attribute(device / 'device')
+        if not all(re.fullmatch(r'0x[0-9a-f]{4}', part) for part in (vendor, product)):
+            continue
+        bound = driver(device)
+        item = {'vendor_id': vendor, 'device_id': product, 'driver': bound}
+        if kind == 'graphics':
+            item['vendor'] = gpu_vendor(vendor)
+            item['driver_status'] = gpu_driver_status(vendor, bound)
+        devices[kind].append(item)
+    for group in devices.values():
+        group.sort(key=lambda item: (item['vendor_id'], item['device_id'], item['driver']))
+    return devices
+
+
+def storage_evidence():
+    try:
+        usage = shutil.disk_usage('/')
+        system = {'total_mib': usage.total // MIB, 'free_mib': usage.free // MIB}
+    except OSError:
+        system = {'total_mib': None, 'free_mib': None}
+    disks = []
+    for disk in DISKS.glob('*'):
+        if not (disk / 'device').exists() or read_attribute(disk / 'device/type') == '5':
+            continue
+        sectors = decimal(read_attribute(disk / 'size'))
+        if sectors:
+            disks.append({
+                'capacity_mib': sectors // 2048,
+                'rotational': {'0': False, '1': True}.get(read_attribute(disk / 'queue/rotational')),
+                'removable': {'0': False, '1': True}.get(read_attribute(disk / 'removable')),
+            })
+    disks.sort(key=lambda item: (item['capacity_mib'], str(item['rotational']), str(item['removable'])))
+    return {'system_volume': system, 'whole_disks': disks}
+
+
+def qualification():
+    """Collect shareable observations without reading serials, addresses or mount sources."""
+    cpu = cpu_evidence()
+    pci = pci_capabilities()
+    interfaces = list(NET.glob('*'))
+    wifi = [interface for interface in interfaces if is_wifi(interface)]
+    ethernet = [interface for interface in interfaces if interface not in wifi
+                and (interface / 'device').exists() and read_attribute(interface / 'type') == '1']
+    desktop = command_result('/usr/bin/pacman', '-Q', 'kazeni-desktop')
+    version = None
+    if desktop is not None and desktop.returncode == 0:
+        version = re.fullmatch(r'kazeni-desktop ([0-9][0-9.:-]*)', desktop.stdout.strip())
+    uname = os.uname()
+    kernel = re.match(r'[0-9]+\.[0-9]+(?:\.[0-9]+)?', uname.release)
+    firmware_bits = decimal(read_attribute(EFI / 'fw_platform_size'))
+    return {
+        'schema_version': 1,
+        'collected_at_utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+        'physical_qualification': 'unverified',
+        'system': {
+            'session': 'live' if LIVE_MEDIA.is_dir() else 'installed' if INSTALLED.is_file() else 'other',
+            'desktop_package_version': version[1] if version else None,
+            'kernel_version': kernel[0] if kernel else None,
+            'architecture': uname.machine,
+        },
+        'virtualization': virtualization_evidence(cpu['hypervisor_flag']),
+        'firmware': {
+            'boot_mode': 'uefi' if EFI.is_dir() else 'efi_not_visible',
+            'efi_platform_bits': firmware_bits if firmware_bits in (32, 64) else None,
+        },
+        'cpu': cpu,
+        'memory': memory_evidence(),
+        'kvm': kvm_evidence(),
+        'graphics': {
+            'preferred_mode': graphics_mode(),
+            'software_boot_requested': software_requested(),
+            'session_software_requested': os.environ.get('LIBGL_ALWAYS_SOFTWARE') == '1',
+            'connected_outputs': sum(read_attribute(path) == 'connected' for path in DRM.glob('card*-*/status')),
+            'pci_devices': pci['graphics'],
+        },
+        'network': {
+            'ethernet_interfaces': len(ethernet),
+            'ethernet_links_up': sum(read_attribute(interface / 'operstate') == 'up' for interface in ethernet),
+            'ethernet_drivers': sorted({driver(interface / 'device') for interface in ethernet}),
+            'wifi_interfaces': len(wifi),
+            'wifi_links_up': sum(read_attribute(interface / 'operstate') == 'up' for interface in wifi),
+            'wifi_drivers': sorted({driver(interface / 'device') for interface in wifi}),
+            'bluetooth_controllers': sum(path.name.removeprefix('hci').isdigit() for path in BLUETOOTH.glob('hci*')),
+            'pci_devices': pci['network'],
+        },
+        'audio': {
+            'alsa_cards': sum(path.name.removeprefix('card').isdigit() for path in SOUND.glob('card*')),
+            'default_pipewire_output': audio_available(),
+            'default_pipewire_input': audio_available('@DEFAULT_AUDIO_SOURCE@'),
+            'pci_devices': pci['audio'],
+        },
+        'storage': {**storage_evidence(), 'pci_controllers': pci['storage']},
+        'manual_checks': [
+            {'id': key, 'status': 'unverified', 'procedure': procedure}
+            for key, procedure in MANUAL_CHECKS
+        ],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--graphics', action='store_true', help='print the preferred session graphics mode')
+    parser.add_argument('--diagnostics', action='store_true', help='print a local JSON diagnostic summary')
+    parser.add_argument('--qualification', action='store_true', help='print a hardware qualification report in JSON')
+    args = parser.parse_args()
+    if args.qualification:
+        print(json.dumps(qualification(), indent=2))
+    elif args.diagnostics:
+        print(json.dumps(diagnostics()))
+    elif args.graphics:
+        print(graphics_mode())
+    else:
+        report()
+
+
+if __name__ == '__main__':
+    main()

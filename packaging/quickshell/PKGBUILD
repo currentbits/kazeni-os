@@ -1,0 +1,30 @@
+# Rebuild the Arch Quickshell source with the same Qt used in this image.
+# Source digest from Arch's quickshell 0.3.2-1 packaging.
+pkgname=quickshell
+pkgver=0.3.2
+pkgrel=1.1
+pkgdesc='Quickshell desktop runtime for Kazeni'
+arch=(x86_64)
+url=https://git.outfoxxed.me/quickshell/quickshell
+license=(LGPL-3.0-only)
+depends=(cpptrace glibc hicolor-icon-theme jemalloc libdrm libgcc libglvnd
+         libpipewire libstdc++ libxcb mesa pam polkit qt6-base qt6-declarative
+         qt6-svg qt6-wayland wayland)
+makedepends=(cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+options=(!debug !lto)
+
+build() {
+    cd quickshell
+    cmake -G Ninja -B build -W no-dev -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_FLAGS_RELEASE='-O1 -DNDEBUG' -DDISTRIBUTOR=Kazeni \
+        -DCRASH_REPORTER=Off -DCMAKE_INSTALL_PREFIX=/usr -DINSTALL_QML_PREFIX=lib/qt6/qml
+    cmake --build build --parallel 3
+}
+
+package() {
+    cd quickshell
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm0644 -t "$pkgdir/usr/share/licenses/$pkgname/" LICENSE
+}

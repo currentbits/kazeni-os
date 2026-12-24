@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Studio
+Comment=Edit project files and review agent work
+Exec=kazeni-mission --open studio
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;IDE;

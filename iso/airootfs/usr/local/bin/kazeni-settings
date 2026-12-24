@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python -I /usr/share/kazeni/system_ui.py "$@"

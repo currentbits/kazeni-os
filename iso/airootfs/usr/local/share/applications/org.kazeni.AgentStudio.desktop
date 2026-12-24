@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Agent Studio
+Comment=Project conversations, teams and live desktops
+Exec=kazeni-mission --open agent-studio
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Report actual Wayland and shell health to the VM's serial journal.
+set -eu
+exec > >(systemd-cat -t kazeni-check) 2>&1
+# Without this line the host would wait minutes for an agent that never starts.
+# After a crash of the accelerated desktop, a second one starts with its own check.
+report() {
+    local lock="${XDG_RUNTIME_DIR:-}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-}/hyprland.lock" pid=
+    [[ $1 == 0 ]] && return
+    if [[ -f $lock ]] && read -r pid <"$lock" && [[ $pid =~ ^[0-9]+$ && ! -d /proc/$pid ]]; then
+        echo "The checked desktop has ended"
+    else
+        echo KAZENI_DESKTOP_FAILED
+    fi
+}
+trap 'report $?' EXIT
+trap 'trap - EXIT; exit 143' HUP INT TERM
+for attempt in {1..60}; do
+    # During a busy boot Hyprland can start the hook before its control
+    # socket accepts queries. Wait for valid replies before checking layers.
+    if errors=$(timeout 3 hyprctl -j configerrors) &&
+       jq -e 'type == "array"' <<<"$errors" >/dev/null; then
+        if ! jq -e 'all(.[]; . == "")' <<<"$errors" >/dev/null; then
+            echo "$errors"
+            exit 1
+        fi
+    else
+        sleep 1
+        continue
+    fi
+    if timeout 3 hyprctl -j layers | jq -e '
+        [.. | objects | .namespace? | strings] |
+        (index("kazeni-bar") != null and index("kazeni-wallpaper") != null and index("kazeni-kitsu") != null)
+    ' >/dev/null; then
+        sleep 5
+        if [[ -b /dev/kazeni-task ]]; then touch "$XDG_RUNTIME_DIR/kazeni-ready"; fi
+        echo KAZENI_DESKTOP_READY
+        exit 0
+    fi
+    sleep 1
+done
+hyprctl layers
+exit 1

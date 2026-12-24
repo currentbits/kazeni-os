@@ -1,0 +1,54 @@
+# A library with no third-party dependencies. Everything here can be imported.
+name: Python checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: 1
+  PYTHONWARNINGS: error
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [parser, storage]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Test ${{ matrix.suite }}
+        run: python -m unittest discover -s tests -p "test_${{ matrix.suite }}.py" -v 2>&1 | tee result.txt
+      - name: Show the environment
+        if: failure()
+        run: python -m sysconfig
+      - uses: actions/upload-artifact@v5
+        with:
+          name: result-${{ matrix.suite }}.txt
+          path: result.txt
+          if-no-files-found: error
+  report:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Record the commit
+        run: |
+          echo "commit ${{ github.sha }}"
+          echo "runner $RUNNER_OS"
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: result-*
+          path: results
+      - name: Summarise
+        working-directory: ./results
+        shell: python
+        run: |
+          import pathlib
+          for item in sorted(pathlib.Path().rglob("*.txt")):
+              print(item, item.stat().st_size)

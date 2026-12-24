@@ -1,0 +1,57 @@
+name: Hardware report
+description: Tell us how Kazeni OS runs on a physical computer
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Few physical computers have been tested, so reports about things that work are as useful as problems.
+
+        Use a computer without data that you need. The live desktop writes nothing to disk, but the installer erases a whole disk.
+  - type: input
+    id: model
+    attributes:
+      label: Computer
+      description: Maker and model, without the serial number
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: What you ran
+      options:
+        - Live desktop from a USB drive or DVD
+        - Installed system
+        - Tools from the source on another Linux system
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Results
+      description: Delete what you did not try, and write works, partly or fails after the rest.
+      value: |
+        - Boot and desktop:
+        - Graphics and displays:
+        - Keyboard and pointer:
+        - Wi-Fi or Ethernet:
+        - Bluetooth:
+        - Sound:
+        - Installation:
+        - Sleep and wake:
+        - Agents or CI:
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: The output of kazeni-hardware --qualification on Kazeni OS, or of python3 -m kazeni doctor --json from the source. Read it before you paste it.
+      render: json
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The image version, and its SHA-256 or commit if you have it
+    validations:
+      required: true

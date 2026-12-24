@@ -1,0 +1,19 @@
+/* Dialogs and transient surfaces across Mission Control, Setup, Store and Settings. */
+QDialog, QMessageBox, QFileDialog { background: #131a1c; color: #f7f2e7; }
+QMenu, QToolTip, QComboBox QAbstractItemView {
+    background: #1c2729; color: #f7f2e7; border: 1px solid #405155;
+    selection-background-color: #36514e; selection-color: #fff9ed;
+}
+QMenu { padding: 5px; }
+QMenu::item { padding: 7px 24px 7px 14px; border-radius: 6px; }
+QMenu::item:selected { background: #36514e; color: #fff9ed; }
+QMenu::item:disabled { color: #879797; }
+QMenu::separator { height: 1px; background: #405155; margin: 4px; }
+QToolTip { padding: 5px 8px; }
+QFileDialog QAbstractItemView, QCalendarWidget QAbstractItemView {
+    background: #172124; alternate-background-color: #1c2729;
+    color: #f7f2e7; selection-background-color: #36514e; selection-color: #fff9ed;
+}
+QFileDialog QHeaderView::section, QCalendarWidget QWidget#qt_calendar_navigationbar {
+    background: #253134; color: #d5e0dc; border: none; padding: 5px;
+}

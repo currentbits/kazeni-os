@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Run the Kazeni coding protocol inside the live guest."""
+import base64
+import errno
+import fcntl
+import json
+import os
+from pathlib import Path, PurePosixPath
+import pty
+import re
+import select
+import selectors
+import signal
+import struct
+import subprocess
+import tarfile
+import tempfile
+import termios
+import time
+
+ARCHIVE = Path("/dev/kazeni-task")
+PORT = Path("/dev/virtio-ports/org.kazeni.agent")
+SCRATCH = Path("/dev/kazeni-scratch")
+SCRATCH_READY = Path("/run/kazeni-scratch")
+SCRATCH_WORK = "/scratch/work"
+OUTPUT_LIMIT = 32 * 1024
+PATCH_LIMIT = 512 * 1024
+REQUEST_LIMIT = 128 * 1024
+TERMINAL_INPUT_LIMIT = 16 * 1024
+TERMINAL_OUTPUT_LIMIT = 32 * 1024
+TERMINAL_SESSION_IDLE = 60
+TIMEOUT = 20
+
+
+def printable(value, limit=240):
+    return "".join(char if char.isprintable() else " " for char in value[:limit])
+
+
+def run_bounded(args, cwd, limit, *, env=None, combine=True, timeout=None):
+    """Drain the pipe without holding more than limit bytes in memory."""
+    timeout = TIMEOUT if timeout is None else timeout
+    deadline = time.monotonic() + timeout
+    output = bytearray()
+    truncated = False
+    timed_out = False
+    with subprocess.Popen(
+        args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT if combine else subprocess.DEVNULL,
+        start_new_session=True,
+    ) as process, selectors.DefaultSelector() as selector:
+        selector.register(process.stdout, selectors.EVENT_READ)
+        try:
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not selector.select(remaining):
+                    raise subprocess.TimeoutExpired(args, timeout)
+                chunk = os.read(process.stdout.fileno(), 8192)
+                if not chunk:
+                    break
+                available = limit - len(output)
+                output.extend(chunk[:available])
+                truncated |= len(chunk) > available
+            code = process.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            code = 124
+        finally:
+            # Commands may leave descendants running even after bash exits.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    return bytes(output), code, truncated, timed_out
+
+
+def extract_snapshot(archive, checkout):
+    with archive.open("rb") as source:
+        result = subprocess.run(
+            ["git", "get-tar-commit-id"], stdin=source, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, check=True, timeout=TIMEOUT,
+        )
+    commit = result.stdout.decode("ascii").strip()
+    if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", commit):
+        raise ValueError("Invalid snapshot commit")
+
+    def snapshot_filter(member, destination):
+        path = PurePosixPath(member.name)
+        if path.is_absolute() or any(
+            part == ".." or part.casefold() == ".git" for part in path.parts
+        ):
+            raise ValueError("Unsafe path in task snapshot")
+        if not (member.isfile() or member.isdir() or member.issym()):
+            raise ValueError("Unsupported entry in task snapshot")
+        # No regular archive member may write through an existing symlink.
+        target = Path(destination).joinpath(*path.parts)
+        if any(parent.is_symlink() for parent in (target, *target.parents)
+               if parent != checkout and checkout in parent.parents):
+            raise ValueError("Archive entry follows a symlink")
+        return tarfile.data_filter(member, destination)
+
+    with tarfile.open(archive, mode="r|") as snapshot:
+        snapshot.extractall(checkout, filter=snapshot_filter)
+    return commit
+
+
+def size_terminal(fd, rows, cols):
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+
+
+class Terminal:
+    def __init__(self, checkout):
+        self.checkout = checkout
+        self.master = None
+        self.pid = None
+        self.input = bytearray()
+        self.output = bytearray()
+
+    def open(self, rows, cols):
+        if self.master is not None:
+            size_terminal(self.master, rows, cols)
+            return
+        if self.pid is not None:
+            raise ValueError("Closing the terminal. Try again.")
+        env = dict(os.environ, TERM="xterm-256color", HISTFILE="/dev/null", PS1=r"\w\$ ")
+        master, slave = pty.openpty()
+        try:
+            size_terminal(slave, rows, cols)
+            os.set_blocking(master, False)
+            pid = os.fork()
+        except OSError:
+            os.close(master)
+            os.close(slave)
+            raise
+        if pid == 0:
+            try:
+                os.close(master)
+                os.login_tty(slave)
+                os.chdir(self.checkout)
+                os.execve("/usr/bin/bash", ["bash", "--noprofile", "--norc", "-i"], env)
+            except OSError as error:
+                os.write(2, f"Could not start Bash: {error}\r\n".encode())
+            finally:
+                os._exit(126)
+        os.close(slave)
+        self.master, self.pid = master, pid
+        self.output.clear()
+
+    def drain(self):
+        if self.master is None:
+            return
+        for _ in range(TERMINAL_OUTPUT_LIMIT // 4096):
+            try:
+                data = os.read(self.master, 4096)
+            except BlockingIOError:
+                return
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                data = b""
+            if not data:
+                self.close()
+                return
+            self.output.extend(data)
+            if len(self.output) > TERMINAL_OUTPUT_LIMIT:
+                del self.output[:-TERMINAL_OUTPUT_LIMIT]
+
+    def flush(self):
+        if self.master is None or not self.input:
+            return
+        try:
+            count = os.write(self.master, self.input)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            if error.errno != errno.EIO:
+                raise
+            self.close()
+        else:
+            del self.input[:count]
+
+    def reap(self):
+        if self.pid is None:
+            return
+        # Keep the session leader's PID reserved until its remaining jobs
+        # have been stopped, even if they still hold the PTY open.
+        if os.waitid(os.P_PID, self.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+            self.drain()
+            self.close()
+            os.waitpid(self.pid, 0)
+            self.pid = None
+
+    def close(self):
+        if self.master is None:
+            return
+        os.close(self.master)
+        self.master = None
+        self.input.clear()
+        try:
+            os.kill(self.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        # Bash job control gives each pipeline a different process group.
+        # Stop jobs in the terminal session, including stopped jobs.
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isascii() or not entry.name.isdecimal():
+                continue
+            pid = int(entry.name)
+            try:
+                if pid == self.pid or os.getsid(pid) != self.pid:
+                    continue
+                fd = os.pidfd_open(pid)
+                try:
+                    if os.getsid(pid) == self.pid:
+                        signal.pidfd_send_signal(fd, signal.SIGKILL)
+                finally:
+                    os.close(fd)
+            except (ProcessLookupError, PermissionError):
+                continue
+
+    def exchange(self, request):
+        if request.keys() != {"op", "action", "data", "rows", "cols"}:
+            raise ValueError("Invalid terminal request")
+        action, data = request["action"], request["data"]
+        rows, cols = request["rows"], request["cols"]
+        if action not in ("open", "poll", "write", "resize", "close"):
+            raise ValueError("Unknown terminal action")
+        if any(type(size) is not int or not 1 <= size <= 500 for size in (rows, cols)):
+            raise ValueError("Terminal dimensions must be between 1 and 500")
+        if not isinstance(data, str) or len(data) > 4 * ((TERMINAL_INPUT_LIMIT + 2) // 3):
+            raise ValueError("Terminal write requires at most 16 KiB of input bytes")
+        raw = base64.b64decode(data, validate=True)
+        if len(raw) > TERMINAL_INPUT_LIMIT or (action != "write" and raw):
+            raise ValueError("Terminal write requires at most 16 KiB of input bytes")
+
+        self.reap()
+        self.drain()
+        if action == "open":
+            self.open(rows, cols)
+        elif action == "close":
+            self.close()
+        elif self.master is not None:
+            if action == "resize":
+                size_terminal(self.master, rows, cols)
+            elif action == "write":
+                self.flush()
+                if len(self.input) + len(raw) > TERMINAL_INPUT_LIMIT:
+                    raise ValueError("Terminal input buffer is full. Try again.")
+                if self.master is not None:
+                    self.input.extend(raw)
+                    self.flush()
+        output = base64.b64encode(self.output).decode("ascii")
+        self.output.clear()
+        return dict(output=output, running=self.master is not None)
+
+
+class Agent:
+    def __init__(self, checkout, runtime):
+        self.checkout = checkout
+        self.runtime = runtime
+        self.commit = ""
+        self.baseline = ""
+        self.commands = 0
+        self.message = "Opening task snapshot"
+        self.terminal = Terminal(checkout)
+        self.browser_terminal = Terminal(checkout)
+        self.terminal_session = None
+        self.terminal_deadline = 0
+        self.env = {
+            "PATH": os.defpath,
+            "LC_ALL": "C",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+        }
+
+    def git(self, *args, limit=OUTPUT_LIMIT, index=None, timeout=None):
+        env = self.env.copy()
+        if index is not None:
+            env["GIT_INDEX_FILE"] = str(index)
+        output, code, truncated, _ = run_bounded(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            self.checkout, limit, env=env, combine=False, timeout=timeout,
+        )
+        if truncated:
+            raise ValueError("Patch exceeds the 512 KiB limit")
+        if code:
+            raise ValueError(f"Git {args[0]} failed (exit {code})")
+        return output
+
+    def initialize(self, archive):
+        self.commit = extract_snapshot(archive, self.checkout)
+        object_format = "sha256" if len(self.commit) == 64 else "sha1"
+        self.git("init", "--quiet", "--template=", f"--object-format={object_format}")
+        self.git("add", "--force", "--all", "--", ".")
+        self.git("-c", "user.name=Kazeni", "-c", "user.email=kazeni@guest.invalid",
+                 "commit", "--quiet", "--allow-empty", "-m", "Task snapshot")
+        self.baseline = self.git("rev-parse", "HEAD").decode("ascii").strip()
+
+    def status(self, state, message=None):
+        if message is not None:
+            self.message = printable(message)
+            print(f"  {self.message}", flush=True)
+        record = {"state": state, "message": self.message,
+                  "commit": self.commit, "commands": self.commands}
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=self.runtime, delete=False,
+        ) as file:
+            path = Path(file.name)
+            try:
+                json.dump(record, file)
+                file.flush()
+                path.replace(self.runtime / "kazeni-agent.json")
+            finally:
+                path.unlink(missing_ok=True)
+
+    def handle(self, request):
+        if not isinstance(request, dict):
+            raise ValueError("Expected a JSON object")
+        op = request.get("op")
+        paused = (self.runtime / "kazeni-pause").exists()
+        state = "paused" if paused else "running"
+        if op == "ping":
+            self.status(state)
+            return {"paused": paused}
+        if op == "notice":
+            message = request.get("message")
+            if not isinstance(message, str):
+                raise ValueError("Expected a notice message")
+            self.status(state, message)
+            return {}
+        if op not in ("exec", "finish", "checkpoint", "terminal", "terminal_session"):
+            raise ValueError("Unknown operation")
+        if paused:
+            self.status(state)
+            raise ValueError("Paused in Kitsu" if op in ("terminal", "terminal_session") else "Task is paused")
+        if op == "terminal":
+            return self.terminal.exchange(request)
+        if op == "terminal_session":
+            return self.exchange_terminal_session(request)
+        if op == "exec":
+            command = request.get("command")
+            if not isinstance(command, str) or not command or "\0" in command:
+                raise ValueError("Expected a nonempty shell command")
+            self.commands += 1
+            self.status("running", f"Command {self.commands}  ·  {command}")
+            output, code, truncated, timed_out = run_bounded(
+                ["bash", "-c", command], self.checkout, OUTPUT_LIMIT,
+            )
+            suffix = b"\n[Output truncated]" if truncated else b""
+            if timed_out:
+                suffix += b"\n[Command timed out]"
+            return {"output": (output[:OUTPUT_LIMIT - len(suffix)] + suffix).decode(
+                "utf-8", errors="replace"), "exit_code": code}
+
+        if op == "finish":
+            self.close_terminals()
+        # A periodic checkpoint must leave the session and the user's index intact.
+        timeout = 3 if op == "checkpoint" else TIMEOUT
+        with tempfile.TemporaryDirectory(dir=self.checkout.parent) as temp:
+            index = Path(temp) / "index"
+            self.git("read-tree", self.baseline, index=index, timeout=timeout)
+            self.git("add", "--force", "--all", "--", ".", index=index, timeout=timeout)
+            patch = self.git(
+                "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv",
+                "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+                self.baseline, "--", limit=PATCH_LIMIT, index=index, timeout=timeout,
+            )
+        if op == "checkpoint":
+            return {"checkpoint": base64.b64encode(patch).decode("ascii")}
+        self.status("finished", "Patch exported")
+        return {"patch": base64.b64encode(patch).decode("ascii")}
+
+    def exchange_terminal_session(self, request):
+        self.expire_terminal_session()
+        token = request.get("session")
+        action = request.get("action")
+        if (not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{48}", token)
+                or action not in ("open", "poll", "write", "close")):
+            raise ValueError("Invalid terminal session request")
+        if self.terminal_session != token and (action != "open" or self.terminal_session is not None):
+            raise ValueError("Guest terminal session is unavailable")
+        result = self.browser_terminal.exchange({key: value for key, value in request.items() if key != "session"})
+        self.terminal_session = token if result["running"] else None
+        self.terminal_deadline = time.monotonic() + TERMINAL_SESSION_IDLE
+        return result
+
+    def expire_terminal_session(self):
+        if self.terminal_session is not None and time.monotonic() >= self.terminal_deadline:
+            self.browser_terminal.close()
+            self.terminal_session = None
+
+    def close_terminals(self):
+        try:
+            self.terminal.close()
+        finally:
+            self.browser_terminal.close()
+
+
+def receive(wire, agent):
+    pending = bytearray()
+    terminals = (agent.terminal, agent.browser_terminal)
+    while True:
+        agent.expire_terminal_session()
+        for terminal in terminals:
+            terminal.reap()
+        masters = {terminal.master: terminal for terminal in terminals if terminal.master is not None}
+        writers = [master for master, terminal in masters.items() if terminal.input]
+        active = any(terminal.pid for terminal in terminals) or agent.terminal_session is not None
+        readable, writable, _ = select.select([wire, *masters], writers, [], 0.2 if active else None)
+        for master, terminal in masters.items():
+            if master in readable:
+                terminal.drain()
+            if master in writable:
+                terminal.flush()
+        if wire not in readable:
+            continue
+        chunk = wire.read(65536)
+        if not chunk:
+            return
+        pending.extend(chunk)
+        while (end := pending.find(b"\n")) != -1:
+            line = bytes(pending[:end])
+            del pending[:end + 1]
+            yield line
+        if len(pending) > REQUEST_LIMIT:
+            raise ValueError("Request exceeds protocol limit")
+
+
+def send(wire, record):
+    pending = memoryview((json.dumps(record, separators=(",", ":")) + "\n").encode())
+    while pending:
+        written = wire.write(pending)
+        if not written:
+            raise OSError("Agent port write failed")
+        pending = pending[written:]
+
+
+def serve(wire, agent, archive):
+    try:
+        agent.status("running", "Opening task snapshot")
+        agent.initialize(archive)
+        agent.status("running", f"Ready  ·  {agent.commit[:12]}")
+    except (OSError, ValueError, tarfile.TarError, subprocess.SubprocessError) as error:
+        message = printable(str(error))
+        send(wire, {"error": message})
+        agent.status("failed", message)
+        return
+    send(wire, {"ready": True, "commit": agent.commit})
+    try:
+        for line in receive(wire, agent):
+            try:
+                if len(line) > REQUEST_LIMIT:
+                    raise ValueError("Request exceeds protocol limit")
+                result = agent.handle(json.loads(line))
+            except (OSError, ValueError) as error:
+                send(wire, {"ok": False, "error": printable(str(error))})
+                continue
+            send(wire, {"ok": True, **result})
+            if "patch" in result:
+                return
+    except (OSError, ValueError) as error:
+        if isinstance(error, ValueError):
+            send(wire, {"ok": False, "error": printable(str(error))})
+        agent.status("failed", printable(str(error)))
+        return
+    finally:
+        agent.close_terminals()
+    agent.status("failed", "Task controller disconnected")
+
+
+def workspace(timeout=60):
+    """The directory for the checkout: a CI job's own disk, or None for the RAM-backed default."""
+    if not SCRATCH.exists():
+        return None
+    deadline = time.monotonic() + timeout
+    while not SCRATCH_READY.exists():
+        if time.monotonic() >= deadline:
+            raise OSError("The job disk was not mounted")
+        time.sleep(0.1)
+    return SCRATCH_WORK
+
+
+def main():
+    os.umask(0o077)
+    with PORT.open("r+b", buffering=0) as wire:
+        try:
+            parent = workspace()
+        except OSError as error:
+            send(wire, {"error": printable(str(error))})
+            raise
+        if parent is None:  # An agent's patch includes ignored files, so Python must not leave caches there.
+            os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+        with tempfile.TemporaryDirectory(prefix="kazeni-coding-", dir=parent) as temp:
+            checkout = Path(temp) / "checkout"
+            checkout.mkdir()
+            print("\n  Kazeni  /  Coding task\n", flush=True)
+            serve(wire, Agent(checkout, Path(os.environ["XDG_RUNTIME_DIR"])), ARCHIVE)
+
+
+if __name__ == "__main__":
+    main()

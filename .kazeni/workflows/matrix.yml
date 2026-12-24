@@ -1,0 +1,15 @@
+version: 1
+name: Kazeni offline test matrix
+triggers: [manual]
+jobs:
+  suite:
+    runs_on: linux-x64
+    matrix:
+      module: [scheduler, task_agent]
+    steps:
+      - name: "Test ${{ matrix.module }}"
+        run: |
+          python3 -m unittest discover -s tests -p test_${{ matrix.module }}.py -v 2>&1 | tee results.txt
+    artifacts:
+      - name: "${{ matrix.module }}.txt"
+        path: results.txt

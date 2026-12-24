@@ -1,0 +1,26 @@
+/* Native controls shared by Setup and System settings. */
+QWidget { color: #f7f2e7; font-family: "Manrope"; font-size: 15px; font-weight: 500; }
+QScrollArea { border: none; }
+QLabel#brand, QLabel#step { color: #92d8bd; font-size: 13px; font-weight: 750; }
+QLabel#muted, QLabel#detail { color: #acb8b8; }
+QPushButton, QLineEdit, QComboBox, QPlainTextEdit, QRadioButton {
+    background: #1c2729; border: 1px solid #405155; border-radius: 9px;
+    padding: 9px 13px; min-height: 20px;
+}
+QPushButton { font-weight: 600; }
+QPushButton:hover, QRadioButton:hover, QComboBox:hover { background: #273639; border-color: #627376; }
+QPushButton#primary { background: #ffb17a; border-color: #ffb17a; color: #271d19; font-weight: 750; }
+QPushButton#primary:hover { background: #ffbf96; }
+QPushButton:disabled, QPushButton#primary:disabled, QPushButton#destructive:disabled, QComboBox:disabled {
+    color: #90a0a1; background: #1b2325; border-color: #293437;
+}
+QPushButton:focus, QLineEdit:focus, QComboBox:focus, QRadioButton:focus, QCheckBox:focus {
+    border-color: #ffb17a;
+}
+QPushButton#primary:focus, QPushButton#destructive:focus { border-color: #fff3e1; }
+QCheckBox { spacing: 9px; padding: 4px; border-radius: 6px; border: 1px solid transparent; }
+QComboBox QAbstractItemView { background: #1c2729; selection-background-color: #345049; }
+QScrollBar:vertical { background: transparent; width: 9px; }
+QScrollBar::handle:vertical { background: #405155; border-radius: 4px; min-height: 36px; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }

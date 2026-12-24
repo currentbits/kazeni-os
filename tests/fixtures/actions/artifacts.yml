@@ -1,0 +1,48 @@
+name: Build once, test twice
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: 1.0.0
+    steps:
+      - uses: actions/checkout@v5
+      - run: python tools/build.py --output build/app.pyz
+      - run: sha256sum build/app.pyz > build/app.sha256
+      - uses: actions/upload-artifact@v5
+        with:
+          name: app
+          path: build/app.pyz
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: checksum
+          path: ${{ github.workspace }}/build/app.sha256
+  linux:
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          name: app
+          path: build
+      - uses: actions/download-artifact@v6
+        with:
+          name: checksum
+          path: build
+      - run: sha256sum -c build/app.sha256
+      - run: python build/app.pyz --self-test
+        continue-on-error: true
+  sign-off:
+    needs: linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with:
+          path: downloads
+      - shell: bash
+        run: ls -l downloads/app/app.pyz

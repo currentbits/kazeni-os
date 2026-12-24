@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fca65f">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d2233">
+<link rel="canonical" href="{{origin}}{{path}}">
+<link rel="preload" href="/assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kazeni OS">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{origin}}{{path}}">
+<meta property="og:image" content="{{origin}}/assets/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pine trees, a snow-capped mountain and a low red sun, with the words: Your agents run here.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body class="{{kind}}">
+<a class="skip" href="#main">Skip to the content</a>
+<header class="top">
+  <a class="brand" href="/"><svg viewBox="0 0 96 96" width="34" height="34" aria-hidden="true"><path d="M8 88V29C8 14 17 7 30 6v41C43 35 50 6 79 6h12C61 23 50 77 8 88Z"/><path d="M38 74C46 68 52 61 57 54c15 4 17 26 35 32-29 9-37-15-54-12Z"/></svg><span>Kazeni OS</span></a>
+  <nav aria-label="Main">
+    <a class="wide" href="/#task">How it works</a>
+    <a class="wide" href="/#status">Status</a>
+    <a href="/get-started/">Get started</a>
+    <a href="{{repository}}">Source</a>
+  </nav>
+</header>
+<main id="main">
+{{body}}
+</main>
+<footer class="foot">
+  <div class="wrap">
+    <p>Copyright © 2026 Grumpy Heron Studio. Kazeni OS is free software under the <a href="/legal/#licence">GNU GPL, version 3 or later</a>.</p>
+    <p>An independent project based on Arch Linux. Not affiliated with Arch Linux, Microsoft or any other project named here, and not connected to the Kazeni data service at kazeni.eu.</p>
+    <nav aria-label="Footer">
+      <a href="/get-started/">Get started</a>
+      <a href="{{file docs/README.md}}">Documentation</a>
+      <a href="{{repository}}">Source</a>
+      <a href="/legal/">Privacy and legal</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
