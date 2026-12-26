@@ -65,7 +65,8 @@ def redis(**changes):
 
 
 def job(steps, services=None, **changes):
-    spec = dict(runs_on="linux-x64", timeout_minutes=10, steps=steps, **changes)
+    # The limit counts the wait for a machine, which can be long on a busy computer.
+    spec = dict(runs_on="linux-x64", timeout_minutes=45, steps=steps, **changes)
     return dict(spec, services=services) if services else spec
 
 
@@ -102,8 +103,8 @@ def workflows():
         "exits": job(never, dict(cache=redis(command=["sh", "-c", "echo giving up; exit 3"]))),
         "wrong-port": job([dict(name="Use", run=PING + "6381")],
                           dict(cache=redis(ports=["6381:6380"]))),
-        "slow": job(never, dict(cache=redis(health=dict(command="exit 1", start_seconds=300))))}
-    failing["slow"]["timeout_minutes"] = 2
+        "slow": job(never, dict(cache=redis(health=dict(command="exit 1", start_seconds=600))))}
+    failing["slow"]["timeout_minutes"] = 10  # Ends while the service may still start.
     patched = dict(check=job([dict(name="Use", run="grep -qx fixed note\n" + PING + "6380")], dict(cache=redis())))
     base = dict(version=1, triggers=["manual"])
     # JSON is also YAML, so no value needs quoting by hand.

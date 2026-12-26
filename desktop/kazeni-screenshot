@@ -1,0 +1,197 @@
+#!/usr/bin/python3 -I
+"""Take a screenshot, save it below Pictures/Screenshots and copy it to the clipboard."""
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+
+class ScreenshotError(Exception):
+    pass
+
+
+def run(*command, **options):
+    try:
+        return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, **options)
+    except OSError as exc:
+        raise ScreenshotError(f'Could not start {command[0]}: {exc.strerror}.') from exc
+
+
+def hyprland(query):
+    try:
+        return json.loads(run('hyprctl', '-j', query, timeout=5).stdout)
+    except (ValueError, subprocess.TimeoutExpired) as exc:
+        raise ScreenshotError('Hyprland did not answer.') from exc
+
+
+def box(window):
+    (x, y), (width, height) = window['at'], window['size']
+    return f'{x},{y} {width}x{height}'
+
+
+def monitor_box(monitor):
+    width, height = (round(monitor[side] / monitor['scale']) for side in ('width', 'height'))
+    if monitor['transform'] % 2:  # turned by 90 or 270 degrees
+        width, height = height, width
+    return f"{monitor['x']},{monitor['y']} {width}x{height}"
+
+
+def choose_area():
+    """Let the user draw an area, or click a window or the desktop. None means that they pressed Escape."""
+    monitors = hyprland('monitors')
+    visible = {monitor['activeWorkspace']['id'] for monitor in monitors}
+    # A click takes the smallest box below the pointer: a window, or the whole monitor.
+    boxes = [monitor_box(monitor) for monitor in monitors]
+    boxes += [box(window) for window in hyprland('clients')
+              if window['mapped'] and not window['hidden'] and window['workspace']['id'] in visible]
+    result = run('slurp', '-b', '10131e66', '-c', 'ffb17aff', '-s', '00000000', '-B', '00000000', '-w', '2',
+                 input='\n'.join(boxes).encode())
+    return result.stdout.decode().strip() if result.returncode == 0 else None
+
+
+@contextmanager
+def hidden_pointer():
+    """Kazeni draws the pointer into the picture of the screen, so it has to go for a moment."""
+    try:
+        position = json.loads(run('hyprctl', '-j', 'cursorpos', timeout=5).stdout)
+        x, y = int(position['x']), int(position['y'])
+    except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        yield
+        return
+
+    def pointer(invisible, x):
+        # The setting applies after its own call. Then a move by one pixel draws the place again.
+        run('hyprctl', 'eval', f'hl.config({{ cursor = {{ invisible = {invisible} }} }})')
+        run('hyprctl', 'dispatch', f'hl.dsp.cursor.move({{ x = {x}, y = {y} }})')
+    try:
+        pointer('true', x + 1 if x < 1 else x - 1)
+        time.sleep(0.15)
+        yield
+    finally:
+        pointer('false', x)
+
+
+def capture(mode):
+    if mode == 'area':
+        area = choose_area()
+        if not area:
+            return None
+        target = ['-g', area]
+    elif mode == 'window':
+        window = hyprland('activewindow')
+        if not window:
+            raise ScreenshotError('No window is active.')
+        target = ['-g', box(window)]
+    else:
+        monitor = next((monitor['name'] for monitor in hyprland('monitors') if monitor['focused']), None)
+        if not monitor:
+            raise ScreenshotError('No monitor is active.')
+        target = ['-o', monitor]
+    with hidden_pointer():
+        result = run('grim', *target, '-')
+    if result.returncode or not result.stdout:
+        raise ScreenshotError(result.stderr.decode(errors='replace').strip()[:200] or 'The picture is empty.')
+    return result.stdout
+
+
+def pictures():
+    try:
+        path = Path(run('xdg-user-dir', 'PICTURES').stdout.decode().strip())
+    except (ScreenshotError, UnicodeDecodeError):
+        path = Path()
+    # Without a Pictures folder xdg-user-dir answers with the home directory.
+    return path if path.is_absolute() and path != Path.home() else Path.home() / 'Pictures'
+
+
+def save(picture, folder, now):
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f'Screenshot {now:%Y-%m-%d %H.%M.%S}'
+    for number in range(1, 100):
+        path = folder / (f'{name}.png' if number == 1 else f'{name} ({number}).png')
+        try:
+            with path.open('xb') as file:
+                file.write(picture)
+            return path
+        except FileExistsError:
+            continue
+        except OSError:
+            path.unlink(missing_ok=True)
+            raise
+    raise FileExistsError(17, 'Too many screenshots in one second')
+
+
+def copy(picture):
+    # wl-copy stays in the background and serves the picture until something else is copied.
+    try:
+        return subprocess.run(['wl-copy', '--type', 'image/png'], input=picture, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, check=False).returncode == 0
+    except OSError:
+        return False
+
+
+def notify(title, text, path=None):
+    command = ['notify-send', '--app-name=Screenshots', '--hint=boolean:x-kazeni-banner:true']
+    if path:
+        command += [f'--icon={path}', '--action=open=Open', '--action=folder=Show in folder',
+                    '--expire-time=600000']
+    # With actions, notify-send waits until the user chooses one or the notification closes.
+    answer = run(*command, '--', title, text).stdout.decode().strip()
+    if path and answer in ('open', 'folder'):
+        subprocess.Popen(['xdg-open', str(path if answer == 'open' else path.parent)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def take(mode):
+    picture = capture(mode)
+    if picture is None:
+        return None
+    copied = copy(picture)
+    try:
+        path = save(picture, pictures() / 'Screenshots', datetime.now())
+    except OSError as exc:
+        where = 'It is on the clipboard. ' if copied else ''
+        raise ScreenshotError(f'Could not save the picture. {where}{exc.strerror}.') from exc
+    return path, copied
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', choices=('area', 'window', 'screen'))
+    parser.add_argument('--delay', type=float, default=0, help='seconds to wait first, at most 60')
+    args = parser.parse_args()
+    if not 0 <= args.delay <= 60:
+        parser.error('--delay must be between 0 and 60')
+    time.sleep(args.delay)
+    # A second key press while an area is being drawn does nothing.
+    with open(Path(os.environ['XDG_RUNTIME_DIR']) / 'kazeni-screenshot.lock', 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        try:
+            result = take(args.mode)
+        except ScreenshotError as exc:
+            result, error = None, str(exc)
+        else:
+            error = ''
+    try:
+        if error:
+            print(error, file=sys.stderr)
+            notify('Screenshot failed', error)
+        elif result:
+            path, copied = result
+            notify('Screenshot saved' + (' and copied' if copied else ''), path.name, path)
+    except ScreenshotError as exc:  # The message could not be shown. The picture is saved.
+        print(exc, file=sys.stderr)
+    return 1 if error else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

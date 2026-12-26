@@ -18,6 +18,10 @@ Singleton {
     property alias theme: adapter.theme
     property alias showKitsu: adapter.showKitsu
     property alias reduceMotion: adapter.reduceMotion
+    property alias nightLight: adapter.nightLight
+    property alias nightSchedule: adapter.nightSchedule
+    // The day or night that the schedule has already applied.
+    property alias nightPeriod: adapter.nightPeriod
 
     function asset(name) {
         return "file://" + assets + "/" + name;
@@ -42,6 +46,9 @@ Singleton {
             property string theme: "Wind"
             property bool showKitsu: true
             property bool reduceMotion: false
+            property bool nightLight: false
+            property bool nightSchedule: false
+            property string nightPeriod: ""
         }
     }
 }

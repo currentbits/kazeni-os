@@ -135,6 +135,206 @@ class SettingsTests(unittest.TestCase):
                 self.assertTrue(window.qualification_button.isEnabled())
                 self.assertEqual(json.loads(path.read_text()), report)
 
+    def region_window(self, encrypted="/dev/disk/by-uuid/x", interrupted=False, **state):
+        self.state = dict(dict(keyboard="us", timezone="UTC", locale=""), **state)
+        for name, value in (("current", lambda: dict(self.state)), ("encrypted_volume", lambda: encrypted),
+                            ("interrupted", lambda: interrupted), ("missing", lambda _: "^`"),
+                            ("desktop_accepts", lambda _, text: text.isascii())):
+            patcher = patch.object(system_ui.region, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        with patch.object(system_ui.Settings, "query"):
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+            window.nav.setCurrentRow(5)
+        return window
+
+    def test_keyboard_is_tried_at_once_and_undone_without_apply(self):
+        window = self.region_window()
+        self.assertFalse(window.region_apply.isEnabled())
+        # Looking for something that does not exist must not choose anything.
+        formats = window.pickers["locale"]
+        for text in ("no such place", "afar", ""):
+            formats.search.setText(text)
+        formats.commit()
+        self.assertEqual((formats.value(), formats.committed), ("", ""))
+        with patch.object(system_ui, "switch_layout", return_value="") as switch:
+            window.pickers["keyboard"].search.setText("french azerty")
+            window.pickers["keyboard"].commit()
+            switch.assert_called_once_with("fr:azerty")
+            self.assertTrue(window.region_apply.isEnabled())
+            with patch.object(window, "query"):
+                window.nav.setCurrentRow(0)
+            switch.assert_called_with("us")
+
+    def test_new_keyboard_needs_the_disk_passphrase_on_standard_input(self):
+        window = self.region_window()
+        with patch.object(system_ui, "switch_layout", return_value=""), \
+                patch.object(system_ui, "QProcess") as process:
+            window.pickers["keyboard"].select("de")
+            window.pickers["keyboard"].committed = "de"
+            window.describe_region()
+            self.assertFalse(window.disk_key.isHidden())
+            window.region_apply.click()
+            window.disk_key.setText("a secret disk key")
+            window.region_apply.click()
+            process.assert_not_called()
+            window.account_key.setText("a secret account key")
+            window.region_apply.click()
+            started = process.return_value
+            command = started.start.call_args.args
+            self.assertEqual((command[0], command[1][-2:]), (system_ui.SUDO, [system_ui.REGION, "apply"]))
+            self.assertNotIn("secret", str(command))
+            started.readAllStandardError.return_value = system_ui.SUDO_PROMPT.encode()
+            window.region_prompted()
+            started.write.assert_called_once_with(b"a secret account key\n")
+            started.readAllStandardOutput.return_value = b"ready\n"
+            window.region_ready()
+            self.assertEqual(json.loads(started.write.call_args.args[0]),
+                             dict(keyboard="de", passphrase="a secret disk key"))
+            started.readAllStandardError.return_value = b""
+            self.state["keyboard"] = "de"
+            window.region_applied(True)
+        self.assertEqual((window.region["keyboard"], window.region_status.text()), ("de", "Saved."))
+        self.assertFalse(window.disk_key.text() + window.account_key.text())
+
+    def test_time_zone_alone_needs_no_disk_passphrase(self):
+        window = self.region_window()
+        window.pickers["timezone"].search.setText("tokyo")
+        window.pickers["timezone"].commit()
+        self.assertTrue(window.disk_key.isHidden())
+        with patch.object(system_ui, "QProcess") as process:
+            started = process.return_value
+            for errors, message in (((b"first\nNot allowed\n",), "Not allowed Not changed: time zone."),
+                                    ((b"finch is not in the sudoers file.\n",),
+                                     "finch is not in the sudoers file. Nothing was changed."),
+                                    ((b"The account is locked due to 3 failed logins.\n(10 minutes left to unlock)\n"
+                                      + system_ui.SUDO_PROMPT.encode() + b"sudo: 1 incorrect password attempt\n",),
+                                     "The account is locked due to 3 failed logins. (10 minutes left to unlock) "
+                                     "Nothing was changed."),
+                                    ((b"sudo: 1 incorrect password attempt\n",),
+                                     "That is not your account password. Nothing was changed. "
+                                     "Three mistakes lock your account for ten minutes."),
+                                    ((b"Sorry, try again.\n" + system_ui.SUDO_PROMPT.encode(), b""),
+                                     "That is not your account password. Nothing was changed. "
+                                     "Three mistakes lock your account for ten minutes.")):
+                window.account_key.setText("a secret account key")
+                started.reset_mock()
+                window.region_apply.click()
+                started.readAllStandardError.return_value = system_ui.SUDO_PROMPT.encode()
+                window.region_prompted()
+                started.readAllStandardError.side_effect = errors
+                if message.startswith("Not allowed"):
+                    started.readAllStandardOutput.return_value = b"ready\n"
+                    window.region_ready()
+                if len(errors) > 1:
+                    # The request must never answer a second password question.
+                    window.region_prompted()
+                    started.readAllStandardOutput.return_value = b"ready\n"
+                    window.region_ready()
+                    started.write.assert_called_once_with(b"a secret account key\n")
+                    started.closeWriteChannel.assert_called_once_with()
+                window.region_applied(False)
+                started.readAllStandardError.side_effect = None
+                self.assertEqual(window.region_status.text(), message)
+
+    def choose_keyboard(self, window, name, error=""):
+        with patch.object(system_ui, "switch_layout", return_value=error):
+            window.pickers["keyboard"].search.setText(name)
+            window.pickers["keyboard"].commit()
+
+    def test_secrets_never_outlive_the_layout_that_typed_them(self):
+        window = self.region_window()
+        for name, error in (("french azerty", ""), ("german", "No desktop")):
+            for field in (window.attempt, window.disk_key, window.account_key):
+                field.setText("typed before")
+            self.choose_keyboard(window, name, error)
+            self.assertEqual(window.attempt.text() + window.disk_key.text() + window.account_key.text(), "")
+
+    def test_a_password_that_the_layout_cannot_type_is_refused(self):
+        window = self.region_window()
+        self.choose_keyboard(window, "french azerty")
+        window.disk_key.setText("a secret disk key")
+        window.account_key.setText("a sécret account key")
+        with patch.object(system_ui, "QProcess") as process:
+            window.region_apply.click()
+            process.assert_not_called()
+        self.assertIn("run passwd in Terminal", window.region_status.text())
+        self.assertNotIn("é", window.region_status.text())
+
+    def test_recovery_key_warns_before_it_applies(self):
+        window = self.region_window()
+        self.choose_keyboard(window, "french azerty")
+        key = "-".join(["01234"] * 8)
+        window.disk_key.setText(key)
+        window.account_key.setText("a secret account key")
+        with patch.object(system_ui, "QProcess") as process:
+            window.region_apply.click()
+            process.assert_not_called()
+            self.assertIn("cannot check your disk passphrase", window.region_status.text())
+            self.assertIn("cannot type ^ `", window.region_status.text())
+            # Another layout needs its own warning.
+            self.choose_keyboard(window, "german austria")
+            window.disk_key.setText(key)
+            window.account_key.setText("a secret account key")
+            window.region_apply.click()
+            process.assert_not_called()
+            window.region_apply.click()
+            process.return_value.start.assert_called_once()
+
+    def test_values_outside_the_lists_stay_until_another_one_is_chosen(self):
+        window = self.region_window(keyboard="de:neo", timezone="US/Eastern", locale="de_DE")
+        self.assertEqual(window.region_changes(), {})
+        self.assertFalse(window.region_apply.isEnabled())
+        for note, value in ((window.keyboard_note, "de:neo"), (window.zone_note, "US/Eastern"),
+                            (window.formats_note, "de_DE")):
+            self.assertIn(f"In use now: {value}.", note.text())
+        window.pickers["timezone"].search.setText("tokyo")
+        window.pickers["timezone"].commit()
+        self.assertEqual(window.region_changes(), dict(timezone="Asia/Tokyo"))
+        self.choose_keyboard(window, "french azerty")
+        with patch("setup_region.subprocess.run") as run:
+            run.return_value.returncode, run.return_value.stdout = 0, "ok"
+            window.undo_keyboard()
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/hyprctl", "reload"])
+        self.assertEqual(window.session_keyboard, "de:neo")
+
+    def test_a_partly_failed_change_shows_what_changed(self):
+        window = self.region_window()
+        self.choose_keyboard(window, "french azerty")
+        for name, text in (("timezone", "tokyo"), ("locale", "japanese")):
+            window.pickers[name].search.setText(text)
+            window.pickers[name].commit()
+        window.disk_key.setText("a secret disk key")
+        window.account_key.setText("a secret account key")
+        with patch.object(system_ui, "QProcess") as process:
+            window.region_apply.click()
+            window.region_started = True
+            self.state["timezone"] = "Asia/Tokyo"
+            process.return_value.readAllStandardError.return_value = b"The system could not prepare these formats.\n"
+            window.region_applied(False)
+        self.assertEqual(window.region_status.text(), "The system could not prepare these formats. "
+                         "Changed: time zone. Not changed: keyboard, formats.")
+        self.assertEqual(sorted(window.region_changes()), ["keyboard", "locale"])
+        self.assertTrue(window.region_apply.isEnabled())
+
+    def test_an_interrupted_change_can_be_put_right(self):
+        window = self.region_window(interrupted=True)
+        self.assertIn("was cut off", window.keyboard_note.text())
+        self.assertTrue(window.region_apply.isEnabled() and window.account_key.isEnabled())
+        self.assertTrue(window.disk_key.isHidden())
+        window.account_key.setText("a secret account key")
+        with patch.object(system_ui, "QProcess") as process, \
+                patch.object(system_ui, "switch_layout", return_value="") as switch:
+            window.region_apply.click()
+            self.assertEqual(window.region_secrets[-1], b"{}\n")
+            process.return_value.readAllStandardError.return_value = b""
+            self.state["keyboard"] = "fr"
+            window.region_applied(True)
+            switch.assert_called_once_with("fr")
+        self.assertEqual(window.pickers["keyboard"].committed, "fr")
+        self.assertEqual(window.region_status.text(), "The interrupted change is put right.")
+
     def test_recovery_controls_are_guarded(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()

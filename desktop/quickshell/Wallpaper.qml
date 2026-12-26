@@ -8,6 +8,9 @@ PanelWindow {
     id: win
 
     required property var modelData
+    // The pictures are 3840 pixels wide. Decode only what the screen needs, which saves memory in small guests.
+    readonly property size pixels: Qt.size(Math.ceil(modelData.width * modelData.devicePixelRatio),
+        Math.ceil(modelData.height * modelData.devicePixelRatio))
     readonly property string target: Settings.asset(Settings.wallpaper === "Theme"
         ? Theme.wallpaper : Theme.wallpaperOf(Settings.wallpaper))
 
@@ -21,7 +24,8 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Background
     WlrLayershell.namespace: "kazeni-wallpaper"
-    color: Theme.canvas
+    // Dark like the sign-in screen, so that nothing flashes before the picture is there.
+    color: Theme.base
     // Click-through: the desktop surface takes no input.
     mask: Region {}
 
@@ -38,6 +42,7 @@ PanelWindow {
     Image {
         id: back
         anchors.fill: parent
+        sourceSize: win.pixels
         fillMode: Image.PreserveAspectCrop
         smooth: true
         cache: false
@@ -46,18 +51,15 @@ PanelWindow {
     Image {
         id: front
         anchors.fill: parent
+        sourceSize: win.pixels
         fillMode: Image.PreserveAspectCrop
         smooth: true
         asynchronous: true
         cache: false
         opacity: 0
         onStatusChanged: {
-            if (status === Image.Ready) {
+            if (status === Image.Ready)
                 fade.restart();
-            } else if (status === Image.Error && String(source).endsWith(".webp")) {
-                // WebP needs qt6-imageformats; try a PNG of the same name.
-                source = String(source).replace(/\.webp$/, ".png");
-            }
         }
     }
 

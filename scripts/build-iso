@@ -1,15 +1,36 @@
 #!/usr/bin/env bash
+# Build the ISO from the working tree. Only run this on a trusted Linux build machine.
+# Usage: scripts/build-iso [--source DIRECTORY --key KEY]
+# --source names what scripts/build-repository made, and --key the key that signed it. Its public part must be in
+# your own GnuPG keyring. A Quickshell for the same Qt is taken from there, so that the image has the same package as
+# the source. If the signature is missing or wrong, Quickshell is built again.
 set -euo pipefail
+directory='' key='' previous=()
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        --source) [[ -d ${2:-} ]] || { echo "--source needs a directory." >&2; exit 2; }
+            directory=$(cd "$2" && pwd); shift ;;
+        --key) [[ -n ${2:-} && $2 != -* ]] || { echo "--key needs a key." >&2; exit 2; }
+            key=$2; shift ;;
+        *) sed -n '3,6s/^# //p' "$0" >&2; exit 2 ;;
+    esac
+    shift
+done
+[[ -n $directory && -n $key || -z $directory$key ]] || { echo "--source and --key belong together." >&2; exit 2; }
 cd "$(dirname "$0")/.."
+if [[ -n $directory ]]; then
+    checked=$(mktemp -d /var/tmp/kazeni-previous.XXXXXX)
+    trap 'rm -rf --one-file-system "$checked"' EXIT
+    scripts/signed-quickshell "$key" "$directory" "$checked"
+    previous=(--mount "type=bind,src=$checked,dst=/previous,readonly")
+fi
 image=archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
 mkdir -p out
-# archiso needs mounts and loop devices. Only run on a trusted Linux build machine.
+# archiso needs mounts and loop devices.
 docker run --rm --privileged --mount "type=bind,src=$PWD,dst=/src,readonly" \
-    --mount "type=bind,src=$PWD/out,dst=/out" "$image" bash -euc '
+    --mount "type=bind,src=$PWD/out,dst=/out" "${previous[@]}" "$image" bash -euc '
     echo "Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
-    pacman -Syu --noconfirm --needed archiso base-devel quickshell cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols
-    install -d -o nobody /var/tmp/quick
-    cd /var/tmp/quick
-    cp /src/packaging/quickshell/PKGBUILD .
-    runuser -u nobody -- env HOME="$PWD" makepkg --noconfirm
+    pacman -Syu --noconfirm --needed archiso base-devel
+    mkdir -p /var/tmp/quick /previous
+    /src/scripts/build-quickshell /src /var/tmp/quick /previous
     exec /src/scripts/build-in-container'

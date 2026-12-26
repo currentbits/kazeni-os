@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Build Kazeni's packages from a source tree, as an unprivileged user. Run it only in the Arch builder.
+# Usage: build-packages SOURCE OUTPUT PACKAGE... The live package needs OFFLINE, a directory for the image.
+set -euo pipefail
+[[ -f /.dockerenv || -f /run/.containerenv ]] && [[ $EUID == 0 && $# -ge 3 ]]
+source=$1 output=$2
+shift 2
+work=$(mktemp -d /var/tmp/kazeni-packages.XXXXXX)
+trap 'rm -rf --one-file-system "$work"' EXIT
+cd "$source"
+mkdir "$work/tree"
+cp -R --parents -t "$work/tree" LICENSE kazeni desktop design/assets packaging \
+    scripts/{kazeni-mcp,windows-image.py,windows-tools.json,windows-js}
+if [[ " $* " == *" kazeni-live "* ]]; then
+    # These files belong to the package. The rest of airootfs configures the live system.
+    mkdir "$work/tree/live"
+    (cd iso/airootfs && cp -R --parents -t "$work/tree/live" usr \
+        etc/{mkinitcpio.conf.d,profile.d,sudoers.d,systemd,udev})
+    install -d "$work/tree/live/usr/local/share/kazeni"
+    cp -R "$OFFLINE" "$work/tree/live/usr/local/share/kazeni/offline"
+fi
+find "$work/tree" \( -name __pycache__ -o -name node_modules -o -name .gitkeep \) -prune -exec rm -rf {} +
+cp packaging/PKGBUILD "$work/"
+install -d "$work/built"
+chmod 755 "$work"
+chown -R nobody "$work"
+cd "$work"
+runuser -u nobody -- env HOME="$work" PKGDEST="$work/built" KAZENI_PACKAGES="$*" \
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}" PACKAGER='Kazeni OS <https://kazenios.org>' \
+    makepkg --nodeps --noconfirm
+install -m644 -t "$output" "$work"/built/*.pkg.tar.zst

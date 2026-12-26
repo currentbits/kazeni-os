@@ -4,9 +4,29 @@
 
 Each entry records one development image of Kazeni OS: its checksum, what was tried with it and what was not. The images were not offered for download, so the checksums are a record and not something you can compare your own build with. A later build contains newer Arch packages. Build your own image with the [live image guide](live.md).
 
-**Devices without checked firmware.** Every build from 0.26 to 0.50.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
+**Devices without checked firmware.** Every build from 0.26 to 0.51.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
+
+## 0.51.0 development image, 25 December 2026
+
+The x86-64 preview has SHA-256 `ded8c4c8be8242ad73dca490c003500daf702d3369a41a98fa19009d7d3d6901`. The [release check](licensing.md#check-a-release) of the source, its history and this image found no problems.
+
+These trials passed on this image:
+
+- the headless desktop boot, three times
+- a complete practice installation with the recovery key, a checkpoint rollback and the automatic lock
+- an [update of Kazeni itself](package-source.md) to a pretend next version from a package source made for the trial, the refusal of bad sources, and a start from the recovery entry
+- an update stopped with Ctrl+C while the boot image was made, and its [repair](recovery.md#if-an-update-is-interrupted)
+- a destroyed system, replaced by its [recovery system](recovery.md#make-a-recovery-system-the-main-one)
+- the [first start](session.md#first-start) with Firefox installed over the network
+- a task with a virtual machine and a scripted coding session
+- CI jobs on Linux and Windows with values, conditions, options and files passed between jobs, shared caches, service containers, jobs in a container, and workflow imports
+- a scripted repair that was checked in a new virtual machine, recovery of an interrupted session, dispatch to two loopback workers on one host, and an objective with a Windows check and one repair
+
+The container trial found a fault that 0.50 has as well: a job could fail with "Invalid cache helper response" after its last step. The source code of 0.51 has the correction. This image was built just before it. The trial passed when it was repeated with the corrected code and this image as the virtual machine. Other CI trials first ran out of time or disk space on the busy test computer and passed when they were repeated.
+
+Not tried: physical hardware, a real power cut, a coding model of a provider, and a restore on a disk without encryption.
 
 ## 0.50.0 development image, 24 December 2026
 

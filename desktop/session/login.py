@@ -6,7 +6,7 @@ import pwd
 import struct
 import sys
 
-from PySide6.QtCore import QDateTime, QProcess, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QDateTime, QEvent, QProcess, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter,
                            QPainterPath, QPixmap)
 from PySide6.QtNetwork import QLocalSocket
@@ -15,7 +15,11 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWid
 
 ASSETS = Path("/usr/share/kazeni/assets")
 START = "/usr/share/kazeni/session/start"
+SYSTEMCTL = "/usr/bin/systemctl"
 HEADER = struct.Struct("=I")
+# The greeter script starts Cage again with the other keyboard layout first.
+OTHER_LAYOUT = 10
+NEXT_GROUP = 0xfe08  # The XKB symbol ISO_Next_Group, which Alt+Shift gives
 PEACH = "#ffb78d"
 ICONS = {
     "arrow": "M4 12h16m-7-7 7 7-7 7",
@@ -23,6 +27,7 @@ ICONS = {
     "switch": "M4 8h16l-4-4 M20 16H4l4 4",
     "restart": "M4 10a8.5 8.5 0 1 1 1.8 7 M4 4v6h6",
     "power": "M12 2v10 M6.5 5.5a9 9 0 1 0 11 0",
+    "keyboard": "M4 6h16q2 0 2 2v8q0 2-2 2H4q-2 0-2-2V8q0-2 2-2 M6 10h0 M10 10h0 M14 10h0 M18 10h0 M8 14h8",
     "user": "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 7 0 0 1 16 0",
 }
 
@@ -42,17 +47,35 @@ def render(svg, size):
     return pix
 
 
+def layout_names(environment=os.environ):
+    """Names of the layouts that Cage uses, in the order of Alt+Shift."""
+    layouts = environment.get("XKB_DEFAULT_LAYOUT", "us").split(",")
+    variants = environment.get("XKB_DEFAULT_VARIANT", "").split(",")
+    keys = [":".join(filter(None, pair)) for pair in zip(layouts, variants + [""] * len(layouts))]
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from setup_region import region
+        known = dict(region.keyboards())
+    except Exception:  # A name is only a help. Nothing about it may stop the sign-in.
+        known = {}
+    return [known.get(key, key) for key in keys]
+
+
 class Greeter(QWidget):
     authenticated = Signal()
+    other_layout = Signal()
 
-    def __init__(self, account, assets=ASSETS):
+    def __init__(self, account, assets=ASSETS, layouts=("English (US)",)):
         super().__init__()
+        self.layouts = list(layouts)
+        self.layout_index = 0
         self.setWindowTitle("Kazeni")
         self.setStyleSheet("""
             QWidget { color: #fffaf3; background: transparent; font-family: Manrope; }
             QPushButton { border: 1px solid transparent; border-radius: 12px; }
             QPushButton:hover { background: rgba(255,255,255,28); }
             QPushButton:focus { border-color: #ffb78d; }
+            QPushButton#layout { text-align: right; padding-right: 9px; }
             QLineEdit { background: rgba(21,27,45,218); border: 1px solid #83889a;
                         border-radius: 17px; color: #fffaf3; placeholder-text-color: #c1c5d3; selection-background-color: #795644; }
             QLineEdit:focus { border: 2px solid #ffc198; }
@@ -61,7 +84,8 @@ class Greeter(QWidget):
             QPushButton#go:focus { border: 2px solid white; }
             QPushButton#go:disabled { background: #c19b88; }
         """)
-        self.background = QPixmap(str(assets / "orbit.png"))
+        self.background = QPixmap(str(assets / "orbit.webp"))
+        self.fitted = QPixmap()
         self.mark = render((assets / "kazeni.svg").read_bytes().replace(b"#11594d", PEACH.encode()), 128)
         sheet = QPixmap(str(assets / "fox.webp"))
         self.fox = sheet.copy(0, 0, sheet.width() // 2, sheet.height() // 2)
@@ -79,6 +103,11 @@ class Greeter(QWidget):
         self.go.setObjectName("go")
         self.go.setIcon(QIcon(icon("arrow", "#211a21")))
         self.switch = self.button("Switch user", "switch", self.change_account)
+        self.keyboard = self.button("Keyboard", "keyboard", self.change_layout)
+        self.keyboard.setObjectName("layout")
+        # One layout is only a label.
+        self.keyboard.setAttribute(Qt.WA_TransparentForMouseEvents, len(self.layouts) < 2)
+        self.keyboard.setFocusPolicy(Qt.StrongFocus if len(self.layouts) > 1 else Qt.NoFocus)
         self.restart = self.button("Restart", "restart", lambda: self.power("reboot"))
         self.off = self.button("Shut down", "power", lambda: self.power("poweroff"))
         self.feedback = QLabel(self)
@@ -97,6 +126,31 @@ class Greeter(QWidget):
         self.pending = None
         self.action = None
         self.reset()
+        QApplication.instance().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        # Cage does not tell which layout is active, so follow the keys. The window sees each key once.
+        if event.type() == QEvent.KeyPress and len(self.layouts) > 1 and watched is self.windowHandle():
+            if event.nativeVirtualKey() == NEXT_GROUP:
+                self.show_layout((self.layout_index + 1) % len(self.layouts))
+            elif event.text().isalpha():
+                # In the pairs that Kazeni offers, only US English types Latin letters.
+                english = [name in ("English (US)", "us") for name in self.layouts]
+                if sorted(english) == [False, True]:
+                    self.show_layout(english.index(event.text().isascii()))
+        return super().eventFilter(watched, event)
+
+    def show_layout(self, index):
+        self.layout_index = index
+        name = self.layouts[index]
+        room = self.keyboard.width() - self.keyboard.iconSize().width() - round(30 * self.scale)
+        self.keyboard.setText("  " + self.keyboard.fontMetrics().elidedText(name, Qt.ElideRight, room))
+        self.keyboard.setAccessibleName(f"Keyboard layout: {name}")
+        self.keyboard.setToolTip(name + ("\nAlt+Shift or a click changes it" if len(self.layouts) > 1 else ""))
+
+    def change_layout(self):
+        if len(self.layouts) > 1 and not self.request and not self.accepted:
+            self.other_layout.emit()
 
     def button(self, title, symbol, slot, parent=None, text=True):
         button = QPushButton("  " + title if text else "", parent or self)
@@ -123,12 +177,15 @@ class Greeter(QWidget):
         self.feedback.setGeometry(x, y+round(150*s), width, round(53*s))
         self.feedback.setFont(self.font_at(15))
         self.switch.setGeometry(x-9, y+round(198*s), round(142*s), round(40*s))
+        side = self.switch.geometry().right() + 1
+        self.keyboard.setGeometry(side, self.switch.y(), x+width+9-side, self.switch.height())
         pad = round(min(w, h)*.053)
         self.off.setGeometry(w-pad-round(130*s), h-pad-round(42*s), round(130*s), round(42*s))
         self.restart.setGeometry(self.off.x()-round(114*s), self.off.y(), round(112*s), round(42*s))
-        for button in (self.off, self.restart, self.switch):
+        for button in (self.off, self.restart, self.switch, self.keyboard):
             button.setFont(self.font_at(15, 550))
             button.setIconSize(QSize(round(18*s), round(18*s)))
+        self.show_layout(self.layout_index)
 
     def font_at(self, px, weight=500):
         font = QFont("Manrope")
@@ -143,9 +200,13 @@ class Greeter(QWidget):
             p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
             p.fillRect(self.rect(), QColor("#090f21"))
             if not self.background.isNull():
-                factor = max(w/self.background.width(), h/self.background.height())
-                bw, bh = self.background.width()*factor, self.background.height()*factor
-                p.drawPixmap(QRectF((w-bw)/2, (h-bh)/2, bw, bh), self.background, QRectF(self.background.rect()))
+                # Scale the large picture once for each window size, not on every key press.
+                ratio = self.devicePixelRatioF()
+                size = self.background.size().scaled(self.size() * ratio, Qt.KeepAspectRatioByExpanding)
+                if self.fitted.size() != size:
+                    self.fitted = self.background.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+                bw, bh = size.width()/ratio, size.height()/ratio
+                p.drawPixmap(QRectF((w-bw)/2, (h-bh)/2, bw, bh), self.fitted, QRectF(self.fitted.rect()))
             shade = QLinearGradient(0, 0, w, 0)
             for pos, alpha in ((0, 210), (.26, 160), (.64, 15), (1, 0)):
                 shade.setColorAt(pos, QColor(5, 10, 26, alpha))
@@ -228,7 +289,15 @@ class Greeter(QWidget):
             QTimer.singleShot(5000, self, self.clear_power)
         else:
             self.clear_power()
-            QProcess.startDetached("/usr/bin/systemctl", [action])
+            command = QProcess(self)
+            command.finished.connect(self.power_answer)
+            command.finished.connect(command.deleteLater)
+            command.start(SYSTEMCTL, [action])
+
+    def power_answer(self, code, *_):
+        # An update goes on after its owner signed out, and it holds off a shutdown until the computer can start again.
+        if code:
+            self.feedback.setText("This computer is still busy, for example with an update. Try again in a few minutes.")
 
     def clear_power(self):
         if self.action:
@@ -327,7 +396,8 @@ def main():
         account = pwd.getpwuid(1000).pw_name
     except KeyError:
         account = ""
-    window = Greeter(account)
+    window = Greeter(account, layouts=layout_names())
+    window.other_layout.connect(lambda: app.exit(OTHER_LAYOUT))
     window.authenticated.connect(app.quit)
     window.channel.connectToServer(os.environ["GREETD_SOCK"])
     window.showFullScreen()

@@ -125,14 +125,15 @@ class Doctor(Report):
         self.source = (self.root / "scripts/build-iso").is_file()  # An installed system has no build scripts.
         self.modules = {}
         if sys.version_info >= PYTHON:
-            for name in ("controller", "vm", "confine", "scheduler", "host_pressure"):
+            for name in ("controller", "vm", "confine", "scheduler", "host_pressure", "guest_image"):
                 self.modules[name] = importlib.import_module("kazeni." + name)
         self.image = self.modules["controller"].IMAGE if self.modules else None
         self.yaml = importlib.util.find_spec("yaml") is not None
 
     def everything(self):
         for check in (self.system, self.python, self.tools, self.processor, self.kvm, self.qemu, self.firmware,
-                      self.sandbox, self.memory, self.disk, self.docker, self.mission, self.windows):
+                      self.sandbox, self.memory, self.disk, self.docker, self.guest_image,
+                      self.mission, self.windows):
             check()
         return self
 
@@ -420,6 +421,19 @@ class Doctor(Report):
             if not find_library("xcb-cursor"):
                 self.add("xcb", "Qt on X11", "problem", "Qt needs the xcb-cursor library on X11.", goals,
                          "Install the package.", "xcb")
+
+    def guest_image(self):
+        if not self.modules or not (self.image and self.image.is_file()):
+            return  # The summary says whether an image was built.
+        try:
+            image = self.modules["guest_image"].check(self.image)
+        except (OSError, ValueError) as exc:
+            self.add("guest-image", "Guest image", "problem", str(exc), ("agents", "ci"),
+                     "Build an image with make iso." if self.source else
+                     "Build an ISO on a computer that you trust, then run sudo kazeni-update guest-image ISO.")
+            return
+        self.add("guest-image", "Guest image", "ok", "Kazeni {version}, built {built}, guest protocol {protocol}".format(**image),
+                 ("agents", "ci"))
 
     def windows(self):
         goals = ("windows",)

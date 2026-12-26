@@ -1,0 +1,6 @@
+# Folders that a new account gets. See user-dirs.defaults(5).
+DOCUMENTS=Documents
+DOWNLOAD=Downloads
+MUSIC=Music
+PICTURES=Pictures
+VIDEOS=Videos

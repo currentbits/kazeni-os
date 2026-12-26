@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = kazeni
+
+[Action]
+Description = Finishing the Kazeni update...
+When = PostTransaction
+Exec = /usr/local/bin/kazeni-migrate system

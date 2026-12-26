@@ -1,0 +1,628 @@
+#!/usr/bin/python3 -I
+"""Keyboard, time zone and formats: the lists to choose from, the checks and the guarded writer."""
+
+import contextlib
+import ctypes
+import fcntl
+import gzip
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import unicodedata
+
+VCONSOLE = Path('/etc/vconsole.conf')
+# The previous keyboard, kept only while a change is in progress. If it is still there later, the
+# change was cut off, and `kazeni-region repair` finishes or undoes it.
+PREVIOUS = Path('/etc/vconsole.conf.kazeni-old')
+LOCALTIME = Path('/etc/localtime')
+LOCALE = Path('/etc/locale.conf')
+LOCALE_GEN = Path('/etc/locale.gen')
+LAYOUTS = Path('/usr/share/X11/xkb/rules/evdev.lst')
+ZONES = Path('/usr/share/zoneinfo')
+I18N = Path('/usr/share/i18n')
+CONSOLE_KEYMAPS = Path('/usr/share/kbd/keymaps')
+IMAGE = Path('/boot/initramfs-linux.img')
+UPDATE_LOCK = Path('/run/kazeni-update.lock')
+FIELDS = ('keyboard', 'timezone', 'locale')
+# LANG and LC_MESSAGES stay as they are: the interface is English.
+FORMATS = ('LC_NUMERIC', 'LC_TIME', 'LC_MONETARY', 'LC_PAPER', 'LC_NAME', 'LC_ADDRESS',
+           'LC_TELEPHONE', 'LC_MEASUREMENT')
+
+# The desktop uses XKB layouts, while the disk unlock prompt and the text consoles use console
+# keymaps. Each line pairs an XKB layout with the console keymap whose keys agree with it best,
+# followed by variants. `kazeni-region verify` proves that letters, digits and the dash agree.
+LATIN = '''
+al sk-qwertz
+at de-latin1 nodeadkeys=de-latin1-nodeadkeys
+au us
+ba croat
+be be-latin1 nodeadkeys=be-latin1 oss=be-latin1
+br br-abnt2 nodeadkeys=br-abnt2 thinkpad=br-abnt2
+ca cf multix=ca eng=us fr-dvorak=dvorak-ca-fr
+ch sg-latin1 de_nodeadkeys=sg de_mac=sg-mac fr=fr_CH-latin1 fr_nodeadkeys=fr_CH
+cn us
+cz cz-us-qwertz bksl=cz-us-qwertz winkeys=cz-us-qwertz dvorak-ucw=dvorak
+de de-latin1 nodeadkeys=de-latin1-nodeadkeys deadacute=de-latin1-nodeadkeys e1=de-latin1 mac=de us=us dvorak=dvorak-de
+dk dk-latin1 nodeadkeys=dk winkeys=dk-latin1 mac=dk-latin1
+ee et nodeadkeys=et-nodeadkeys us=us
+es es nodeadkeys=es deadtilde=es winkeys=es cat=es dvorak=dvorak-es
+fi fi classic=fi nodeadkeys=fi winkeys=fi mac=fi
+fo dk-latin1 nodeadkeys=dk
+fr fr nodeadkeys=fr oss=fr oss_nodeadkeys=fr latin9=fr azerty=fr afnor=fr-afnor bepo=fr-bepo bepo_afnor=fr-bepo us=us
+gb uk extd=uk intl=uk mac=us dvorak=dvorak-uk colemak=colemak colemak_dh=mod-dh-iso-uk
+hr croat us=us
+hu hu nodeadkeys=hu qwerty=hu101
+id us
+ie ie
+is is-latin1 mac=is-latin1
+it it nodeadkeys=it winkeys=it ibm=it-ibm us=us
+jp jp106 OADG109A=jp106
+kr us
+latam la-latin1 nodeadkeys=la-latin1 deadtilde=la-latin1 dvorak=dvorak-la
+lt:us us
+lv lv apostrophe=lv tilde=lv-tilde
+md us
+me croat
+mt uk alt-us=us
+nl nl us=us mac=us
+no no nodeadkeys=no winkeys=no colemak_dh=mod-dh-iso-us dvorak=dvorak-no
+nz us
+ph us
+pl pl2 legacy=us dvorak=dvorak
+pt pt-latin1 nodeadkeys=pt-latin1
+ro us std=ro_std
+rs:latin slovene
+se sv-latin1 nodeadkeys=sv-latin1 mac=sv-latin1 us=us dvorak=dvorak-sv-a1 svdvorak=dvorak-no
+si slovene
+sk cz-us-qwertz bksl=cz-us-qwertz
+tr trq f=trf alt=us
+tw us
+us us intl=us altgr-intl=us mac=us dvorak=dvorak dvorak-intl=dvorak dvorak-l=dvorak-l dvorak-r=dvorak-r dvp=dvorak-programmer colemak=colemak colemak_dh_iso=mod-dh-iso-us
+za us
+'''
+# Layouts without the Latin letters follow US English and are reached with Alt+Shift. The unlock
+# prompt and the text consoles stay on US English, so names and passwords can always be typed.
+PAIRED = '''
+af af:ps am am:phonetic ara ara:azerty az bd bd:probhat bg bg:phonetic bg:bas_phonetic bt by eg et
+ge gr gr:polytonic il il:phonetic in in:ben in:guj in:guru in:hin-kagapa in:kan in:mal in:marathi
+in:ori in:tamilnet in:tel in:urd-phonetic iq ir kg kh kz la lk lk:tam_unicode lt ma me:cyrillic mk mm mn
+mv np pk rs ru ru:phonetic ru:phonetic_winkeys ru:mac ru:tt sy th th:pat tj ua ua:phonetic ua:winkeys
+uz vn
+'''
+# The zone to suggest first in countries whose list does not start with the largest one.
+MAIN_ZONES = ('America/New_York', 'America/Sao_Paulo', 'America/Toronto', 'Asia/Tashkent',
+              'Australia/Sydney', 'Europe/Kyiv', 'Europe/Moscow')
+# Dead keys by their XKB symbol: the accent that they add, and what they type without a letter to join.
+DEAD = {0xfe50: '\u0300`', 0xfe51: "\u0301'´", 0xfe52: '\u0302^', 0xfe53: '\u0303~', 0xfe54: '\u0304¯',
+        0xfe55: '\u0306˘', 0xfe56: '\u0307˙', 0xfe57: '\u0308"¨', 0xfe58: '\u030a°', 0xfe59: '\u030b˝',
+        0xfe5a: '\u030cˇ', 0xfe5b: '\u0327¸', 0xfe5c: '\u0328˛', 0xfe60: '\u0323', 0xfe61: '\u0309',
+        0xfe62: '\u031b', 0xfe63: '\u0338/đĐħĦłŁøØŧŦ', 0xfe6e: '\u0326'}
+REQUIRED = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-')
+SHIFT, ALTGR, CAPS = 42, 100, 58
+KEYS = (*range(2, 14), *range(16, 28), *range(30, 42), *range(43, 54), 57, 86, 89, 124)
+
+
+class RegionError(Exception):
+    pass
+
+
+def table():
+    keymaps = {name: 'us' for name in PAIRED.split()}
+    for line in LATIN.split('\n'):
+        if line:
+            (name, keymap), *variants = line.split()[:2], *line.split()[2:]
+            keymaps[name] = keymap
+            for item in variants:
+                variant, keymap = item.split('=')
+                keymaps[f'{name}:{variant}'] = keymap
+    return keymaps
+
+
+KEYMAPS = table()
+SECOND = frozenset(PAIRED.split())
+
+
+def layout(keyboard):
+    """XKB layout, variant and options of one of the keyboards above."""
+    if keyboard not in KEYMAPS:
+        raise RegionError('Choose a keyboard from the list.')
+    name, _, variant = keyboard.partition(':')
+    if keyboard in SECOND:
+        return f'us,{name}', f',{variant}' if variant else '', 'grp:alt_shift_toggle'
+    return name, variant, ''
+
+
+def hyprland(keyboard):
+    """The command that switches the running desktop. Every value comes from the table."""
+    name, variant, options = layout(keyboard)
+    return ['/usr/bin/hyprctl', 'eval',
+            f'hl.config({{ input = {{ kb_layout = "{name}", kb_variant = "{variant}", '
+            f'kb_options = "{options}" }} }})']
+
+
+# Lists of the system ------------------------------------------------------------
+
+
+def keyboards():
+    names = {}
+    section = ''
+    for line in LAYOUTS.read_text(encoding='utf-8').splitlines():
+        if line.startswith('!'):
+            section = line[1:].strip()
+        elif line.strip() and section in ('layout', 'variant'):
+            name, text = line.split(None, 1)
+            if section == 'variant':
+                parent, text = text.split(':', 1)
+                name = f'{parent.strip()}:{name}'
+            names[name] = text.strip()
+    return sorted(((key, names[key]) for key in KEYMAPS if key in names), key=lambda item: item[1])
+
+
+def tab(name):
+    for line in (ZONES / name).read_text(encoding='utf-8').splitlines():
+        if line and not line.startswith('#'):
+            yield line.split('\t')
+
+
+def timezones():
+    countries = dict(tab('iso3166.tab'))
+    result = [('UTC', 'UTC')]
+    for code, _, zone, *comment in tab('zone.tab'):
+        if (ZONES / zone).is_file():
+            city = zone.rsplit('/', 1)[1].replace('_', ' ')
+            result.append((zone, f'{city}, {countries.get(code, code)}'
+                           + (f' ({comment[0]})' if comment else '')))
+    return sorted(result, key=lambda item: item[1])
+
+
+def supported():
+    """UTF-8 locales of the C library with the character set that locale-gen wants."""
+    lines = (I18N / 'SUPPORTED').read_text(encoding='utf-8').splitlines()
+    rows = (line.split() for line in lines)
+    return {row[0] for row in rows if len(row) == 2 and row[1] == 'UTF-8' and not row[0].startswith('C.')}
+
+
+def locales():
+    result = []
+    for name in supported():
+        try:
+            with (I18N / 'locales' / name.replace('.UTF-8', '')).open(encoding='utf-8') as source:
+                head = source.read(4096)
+        except OSError:
+            continue
+        found = [re.search(rf'^{key}\s+"([^"]+)"', head, re.MULTILINE) for key in ('language', 'territory')]
+        text = ', '.join(match[1] for match in found if match)
+        text = re.sub(r'<U([0-9A-F]{4,8})>', lambda match: chr(int(match[1], 16)), text)
+        modifier = name.partition('@')[2]
+        result.append((name, (text or name) + (f' ({modifier})' if modifier else '')))
+    return sorted(result, key=lambda item: item[1])
+
+
+def suggest(keyboard, names, formats):
+    """A likely time zone and format for a keyboard. The person still confirms both."""
+    code = keyboard.partition(':')[0].upper()
+    zones = [row[2] for row in tab('zone.tab') if row[0] == code] or ['UTC']
+    language = dict(names).get(keyboard, '').split(' ')[0]
+    local = [item for item in formats if re.search(rf'_{code}\b', item[0])]
+    named = [item for item in local if language and language in item[1].split(', ')[0]]
+    usual = [item for item in local if item[0].startswith((f'{code.lower()}_', 'en_'))]
+    return (next((zone for zone in zones if zone in MAIN_ZONES), zones[0]),
+            (named or usual or local or [('en_US.UTF-8', '')])[0][0])
+
+
+# Characters that each layout can type ---------------------------------------------
+
+
+class Names(ctypes.Structure):
+    _fields_ = [(key, ctypes.c_char_p) for key in ('rules', 'model', 'layout', 'variant', 'options')]
+
+
+def pressed(names, states=4):
+    """Every (key, modifiers, text, symbol) of an XKB layout. The third modifier is Caps Lock."""
+    xkb = ctypes.CDLL('libxkbcommon.so.0')
+    pointer = ctypes.c_void_p
+    for name, arguments in (('xkb_context_new', [ctypes.c_int]),
+                            ('xkb_keymap_new_from_names', [pointer, pointer, ctypes.c_int]),
+                            ('xkb_state_new', [pointer])):
+        function = getattr(xkb, name)
+        function.restype, function.argtypes = pointer, arguments
+    for name in ('xkb_context_unref', 'xkb_keymap_unref', 'xkb_state_unref'):
+        getattr(xkb, name).argtypes = [pointer]
+    xkb.xkb_state_update_key.argtypes = [pointer, ctypes.c_uint32, ctypes.c_int]
+    xkb.xkb_state_key_get_utf8.argtypes = [pointer, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t]
+    xkb.xkb_state_key_get_one_sym.argtypes = [pointer, ctypes.c_uint32]
+    context = xkb.xkb_context_new(0)
+    fields = [value.encode() for value in names]
+    keymap = xkb.xkb_keymap_new_from_names(
+        context, ctypes.byref(Names(b'evdev', b'pc105', *fields)), 0) if context else None
+    if not keymap:
+        raise RegionError('The keyboard layout is not available on this system.')
+    result = []
+    for modifiers in range(states):
+        state = xkb.xkb_state_new(keymap)
+        if modifiers & 4:
+            for down in (1, 0):
+                xkb.xkb_state_update_key(state, CAPS + 8, down)
+        for bit, key in ((1, SHIFT), (2, ALTGR)):
+            if modifiers & bit:
+                xkb.xkb_state_update_key(state, key + 8, 1)
+        for key in KEYS:
+            text = ctypes.create_string_buffer(16)
+            xkb.xkb_state_key_get_utf8(state, key + 8, text, 16)
+            result.append((key, modifiers, text.value.decode('utf-8', 'ignore'),
+                           xkb.xkb_state_key_get_one_sym(state, key + 8)))
+        xkb.xkb_state_unref(state)
+    xkb.xkb_keymap_unref(keymap)
+    xkb.xkb_context_unref(context)
+    return result
+
+
+def desktop_keys(keyboard):
+    """Map each ASCII character to the (key, modifiers) that type it on the desktop."""
+    keys = {}
+    for key, modifiers, text, _ in pressed(layout(keyboard)):
+        if len(text) == 1 and ' ' <= text <= '~':
+            keys.setdefault(text, set()).add((key, modifiers))
+    return keys
+
+
+def desktop_accepts(keyboard, text):
+    """Whether the desktop can type a text with this layout, also with accents on their own keys."""
+    name, variant, _ = layout(keyboard)
+    # Alt+Shift reaches both layouts of a pair.
+    pairs = zip(name.split(','), variant.split(',') if variant else ('', ''))
+    keys = [item for part in pairs for item in pressed((*part, ''), 8)]
+    known = {item[2] for item in keys if item[2]}
+    dead = {DEAD[item[3]] for item in keys if item[3] in DEAD}
+    known |= {letter for mark in dead for letter in mark[1:]}
+    marks = {mark[0] for mark in dead}
+
+    def typed(character):
+        base, *accents = unicodedata.normalize('NFD', character)
+        return character in known or bool(accents) and base in known and marks.issuperset(accents)
+    return all(map(typed, text))
+
+
+def keymap_files(name):
+    """The files that the boot image receives for a console keymap: mkinitcpio does not follow links."""
+    wanted = re.compile(re.escape(name) + r'(\.map|\.inc)?(\.gz|\.bz2|\.zst)?')
+    found = [path for folder, _, files in os.walk(CONSOLE_KEYMAPS) for path in
+             (Path(folder, file) for file in files if wanted.fullmatch(file)) if not path.is_symlink()]
+    if not found:
+        raise RegionError(f'The boot image cannot contain the console keymap {name}.')
+    for path in found:
+        with gzip.open(path) if path.suffix == '.gz' else path.open('rb') as source:
+            for match in re.finditer(rb'^\s*include\s+"([^"/]+)"', source.read(), re.MULTILINE):
+                keymap_files(match[1].decode())
+    return found
+
+
+def compiled(keymap, root=None):
+    """A console keymap in the binary form of loadkeys, from this system or from an unpacked boot image."""
+    command = ['/usr/bin/loadkeys', '-q', '-u', '-b', keymap]
+    result = subprocess.run(['/usr/bin/chroot', str(root), *command] if root else command,
+                            capture_output=True, check=False)
+    return b'' if result.returncode or result.stdout[:7] != b'bkeymap' else result.stdout
+
+
+def console_keys(keymap):
+    """The same for a console keymap that the boot image can contain."""
+    keymap_files(keymap)
+    data = compiled(keymap)
+    if len(data) < 263:
+        raise RegionError(f'The console keymap {keymap} is not available on this system.')
+    tables = {}
+    offset = 263
+    for index in range(256):
+        if data[7 + index]:
+            tables[index] = struct.unpack_from('<128H', data, offset)
+            offset += 256
+    # 0x700 and 0x701 are the kernel's Shift and AltGr.
+    if 0 not in tables or tables[0][SHIFT] != 0x700:
+        return {}
+    keys = {}
+    for modifiers in range(4 if tables[0][ALTGR] == 0x701 else 2):
+        for key in KEYS if modifiers in tables else ():
+            kind, value = divmod(tables[modifiers][key], 256)
+            if kind in (0, 11) and 32 <= value < 127:
+                keys.setdefault(chr(value), set()).add((key, modifiers))
+    return keys
+
+
+def typable(keyboard):
+    """ASCII characters that the same key presses give on the desktop and at the unlock prompt."""
+    desktop, console = desktop_keys(keyboard), console_keys(KEYMAPS[keyboard])
+    result = set()
+    for character, places in desktop.items():
+        # AltGr repeats some characters. People use the plain key, so that one has to agree.
+        places = {place for place in places if place[1] < 2} or places
+        places = {(key, held) for key, held in places
+                  if not any((key, less) in places for less in range(held) if less & held == less)}
+        if places <= console.get(character, set()):
+            result.add(character)
+    if not REQUIRED <= result:
+        raise RegionError('The unlock prompt has no matching keymap for this keyboard.')
+    return frozenset(result)
+
+
+def digits_need_shift(keyboard):
+    return all(held for _, held in desktop_keys(keyboard).get('1', ()))
+
+
+def missing(keyboard):
+    """ASCII characters that the unlock prompt cannot type with this keyboard."""
+    return ''.join(sorted(set(map(chr, range(33, 127))) - typable(keyboard)))
+
+
+def untypable(keyboard, phrase):
+    return ''.join(sorted(set(phrase) - typable(keyboard)))
+
+
+# Reading and writing the choice ----------------------------------------------------
+
+
+def settings(path):
+    try:
+        lines = path.read_text(encoding='utf-8').splitlines()
+    except (OSError, UnicodeDecodeError):
+        return {}
+    pairs = (line.split('=', 1) for line in lines if '=' in line and not line.lstrip().startswith('#'))
+    return {key.strip(): value.strip().strip('"\'') for key, value in pairs}
+
+
+def interrupted():
+    return PREVIOUS.is_file()
+
+
+def current():
+    # The unlock prompt still has the previous keyboard until a change is complete.
+    console, formats = settings(PREVIOUS if interrupted() else VCONSOLE), settings(LOCALE)
+    name = console.get('XKBLAYOUT', 'us')
+    variant = console.get('XKBVARIANT', '')
+    if name.startswith('us,'):
+        name, variant = name[3:], variant.removeprefix(',')
+    try:
+        zone = str(LOCALTIME.resolve(strict=True).relative_to(ZONES))
+    except (OSError, ValueError):
+        zone = 'UTC'
+    return {'keyboard': f'{name}:{variant}' if variant else name, 'timezone': zone,
+            'locale': formats.get('LC_TIME', '')}
+
+
+def validate(request, required=FIELDS):
+    if (not isinstance(request, dict) or not set(required) <= request.keys() <= {*FIELDS, 'passphrase'}
+            or not all(isinstance(value, str) for value in request.values())):
+        raise RegionError('Invalid region request.')
+    if 'keyboard' in request:
+        typable(request['keyboard'])
+        if untypable(request['keyboard'], request.get('passphrase', '')):
+            raise RegionError('The disk passphrase has characters that this keyboard cannot type at startup.')
+    if 'timezone' in request and request['timezone'] not in dict(timezones()):
+        raise RegionError('Choose a time zone from the list.')
+    if 'locale' in request and request['locale'] not in supported():
+        raise RegionError('Choose formats from the list.')
+    return request
+
+
+def replace(path, text):
+    temporary = path.with_name(path.name + '.kazeni')
+    temporary.write_text(text, encoding='utf-8')
+    temporary.chmod(0o644)
+    temporary.replace(path)
+
+
+def merge(path, changes):
+    # Shells source these files, so keep other settings only if they need no quoting.
+    values = {**settings(path), **changes}
+    replace(path, ''.join(f'{key}={value}\n' for key, value in values.items()
+                          if re.fullmatch(r'[A-Z_]+', key) and re.fullmatch(r'[\w.,:@/+-]*', value)))
+
+
+def write_keyboard(keyboard):
+    name, variant, options = layout(keyboard)
+    merge(VCONSOLE, {'KEYMAP': KEYMAPS[keyboard], 'XKBLAYOUT': name, 'XKBMODEL': 'pc105',
+                     'XKBVARIANT': variant, 'XKBOPTIONS': options})
+
+
+def write_timezone(zone):
+    temporary = LOCALTIME.with_name('localtime.kazeni')
+    temporary.unlink(missing_ok=True)
+    temporary.symlink_to(f'../usr/share/zoneinfo/{zone}')
+    temporary.replace(LOCALTIME)
+
+
+def write_locale(name):
+    wanted = f'{name} UTF-8'
+    before = LOCALE_GEN.read_text(encoding='utf-8') if LOCALE_GEN.is_file() else ''
+    lines = before.splitlines()
+    if wanted not in (line.strip() for line in lines):
+        replace(LOCALE_GEN, '\n'.join([*lines, wanted]) + '\n')
+    try:
+        subprocess.run(['/usr/bin/locale-gen'], check=True, stdout=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        replace(LOCALE_GEN, before)
+        raise RegionError('The system could not prepare these formats.') from exc
+    merge(LOCALE, {**({} if 'LANG' in settings(LOCALE) else {'LANG': 'C.UTF-8'}),
+                   **dict.fromkeys(FORMATS, name)})
+
+
+def install(request):
+    """Write all choices into a new system. Kazeni Setup runs this inside the target root."""
+    validate(request)
+    write_keyboard(request['keyboard'])
+    write_timezone(request['timezone'])
+    write_locale(request['locale'])
+
+
+def encrypted_volume():
+    match = re.search(r'(?:^|\s)rd\.luks\.name=([0-9a-fA-F-]{36})=', Path('/proc/cmdline').read_text())
+    return f'/dev/disk/by-uuid/{match[1]}' if match else None
+
+
+def installed_root():
+    if os.geteuid() != 0:
+        raise RegionError('This needs administrator rights.')
+    if (not Path('/etc/kazeni-installed').is_file() or Path('/run/archiso').exists()
+            or Path('/dev/kazeni-task').exists() or Path('/dev/virtio-ports/org.kazeni.agent').exists()):
+        raise RegionError('Region settings belong to an installed Kazeni system.')
+    root = subprocess.run(['/usr/bin/findmnt', '-nro', 'FSTYPE,FSROOT', '--mountpoint', '/'],
+                          capture_output=True, text=True, check=True).stdout.strip()
+    if root != 'btrfs /@':
+        raise RegionError('Start the main Kazeni system to change these settings.')
+
+
+@contextlib.contextmanager
+def update_lock():
+    installed_root()
+    # Only root may open it. Any program could hold the lock otherwise.
+    fd = os.open(UPDATE_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, 'r+') as lock:
+        os.fchmod(fd, 0o600)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RegionError('A Kazeni update is in progress. Try again when it finishes.') from exc
+        yield
+
+
+def apply(request):
+    """Change an installed system. A new keyboard also changes the unlock prompt in the boot image."""
+    installed_root()
+    validate(request, ())
+    with update_lock():
+        repair()
+        if 'keyboard' in request:
+            check_disk_key(request.get('passphrase', ''))
+        if 'timezone' in request:
+            write_timezone(request['timezone'])
+        if 'locale' in request:
+            write_locale(request['locale'])
+        # The keyboard comes last, so that a failure above cannot follow a changed unlock prompt.
+        if 'keyboard' in request:
+            change_keyboard(request['keyboard'])
+        os.sync()
+
+
+def check_disk_key(phrase):
+    """Only someone who can type a disk key with the new layout may change the unlock prompt."""
+    volume = encrypted_volume()
+    if volume and (not phrase or subprocess.run(
+            ['/usr/bin/cryptsetup', 'open', '--test-passphrase', '--key-file=-', volume],
+            input=phrase, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode):
+        raise RegionError('That is not the disk passphrase.')
+
+
+@contextlib.contextmanager
+def unpacked(image):
+    with tempfile.TemporaryDirectory(prefix='kazeni-region-') as folder:
+        try:
+            subprocess.run(['/usr/bin/lsinitcpio', '-x', str(image)], cwd=folder, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise RegionError('The boot image cannot be read.') from exc
+        yield Path(folder)
+
+
+def check_image(image):
+    """Load the keymap from inside a new boot image. mkinitcpio succeeds even if it left the keymap out."""
+    keymap = settings(VCONSOLE).get('KEYMAP', '')
+    with unpacked(image) as root:
+        if settings(root / 'etc/vconsole.conf').get('KEYMAP') != keymap or not keymap \
+                or not compiled(keymap) or compiled(keymap, root) != compiled(keymap):
+            raise RegionError(f'The new boot image cannot load the console keymap {keymap or "(none)"}.')
+
+
+def restore_keyboard():
+    text = PREVIOUS.read_text(encoding='utf-8')
+    replace(VCONSOLE, text) if text else VCONSOLE.unlink(missing_ok=True)
+    end_change()
+
+
+def end_change():
+    os.sync()
+    PREVIOUS.unlink()
+    os.sync()
+
+
+def show_keyboard():
+    # Text consoles follow at once. The desktop is switched by System settings.
+    subprocess.run(['/usr/bin/systemctl', 'restart', 'systemd-vconsole-setup.service'], check=False)
+
+
+def change_keyboard(keyboard):
+    image = IMAGE.with_name(IMAGE.name + '.kazeni')
+    replace(PREVIOUS, VCONSOLE.read_text(encoding='utf-8') if VCONSOLE.is_file() else '')
+    os.sync()
+    try:
+        write_keyboard(keyboard)
+        subprocess.run(['/usr/bin/mkinitcpio', '-k', '/boot/vmlinuz-linux', '-g', str(image)],
+                       check=True, stdout=subprocess.DEVNULL)
+        check_image(image)
+        os.sync()
+        image.replace(IMAGE)
+    except (OSError, RegionError, subprocess.CalledProcessError) as exc:
+        image.unlink(missing_ok=True)
+        restore_keyboard()
+        reason = f'{exc} ' if isinstance(exc, RegionError) else ''
+        raise RegionError(f'{reason}The boot image and the keyboard stay as they were.') from exc
+    end_change()
+    show_keyboard()
+
+
+def repair():
+    """Finish a keyboard change that was cut off if the boot image already has it. Undo it otherwise."""
+    if not interrupted():
+        return
+    IMAGE.with_name(IMAGE.name + '.kazeni').unlink(missing_ok=True)
+    with unpacked(IMAGE) as root:
+        finished = settings(root / 'etc/vconsole.conf') == settings(VCONSOLE)
+    end_change() if finished else restore_keyboard()
+    show_keyboard()
+
+
+def verify():
+    """Run while building an image: a package update must not make a keyboard unusable at startup."""
+    known = dict(keyboards())
+    problems = [f'{key}: missing from the XKB list' for key in KEYMAPS if key not in known]
+    for key in KEYMAPS:
+        try:
+            typable(key)
+        except RegionError as exc:
+            problems.append(f'{key}: {exc}')
+    if problems:
+        raise RegionError('\n'.join(problems))
+    print(f'{len(KEYMAPS)} keyboards, {len(timezones())} time zones, {len(locales())} formats')
+
+
+def main():
+    action = sys.argv[1] if len(sys.argv) == 2 else ''
+    try:
+        if action == 'verify':
+            verify()
+        elif action == 'image':
+            # Kazeni Setup runs this in the target root after it created the boot image.
+            check_image(IMAGE)
+        elif action == 'repair':
+            with update_lock():
+                repair()
+        elif action in ('check', 'install', 'apply'):
+            if action == 'apply':
+                # System settings sends the request only after sudo has accepted the password.
+                print('ready', flush=True)
+            request = json.loads(sys.stdin.buffer.readline(4096))
+            {'check': validate, 'install': install, 'apply': apply}[action](request)
+        else:
+            raise RegionError('Expected check, install, image, apply, repair or verify.')
+    except (OSError, ValueError, RegionError, subprocess.CalledProcessError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

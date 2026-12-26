@@ -3,8 +3,8 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 
-// Quick settings: theme and wallpaper, volume, Kitsu and motion, and
-// shortcuts to the terminal and file manager.
+// Quick settings: theme and wallpaper, volume, brightness, media, night light,
+// Kitsu and motion, and shortcuts to the terminal and file manager.
 Rectangle {
     id: root
 
@@ -17,11 +17,9 @@ Rectangle {
 
     property bool systemSettingsAvailable: false
     Process {
-        running: true
+        running: !Host.agentGuest
         command: ["/bin/sh", "-c",
-            "command -v kazeni-settings >/dev/null && [ -f /etc/kazeni-installed ] && "
-            + "[ ! -e /run/archiso ] && [ ! -e /dev/kazeni-task ] && "
-            + "[ ! -e /dev/virtio-ports/org.kazeni.agent ]"]
+            "command -v kazeni-settings >/dev/null && [ -f /etc/kazeni-installed ] && [ ! -e /run/archiso ]"]
         onExited: exitCode => root.systemSettingsAvailable = exitCode === 0
     }
 
@@ -165,6 +163,90 @@ Rectangle {
                 color: Theme.muted
                 text: "No audio output"
             }
+            BarButton {
+                visible: Volume.microphoneReady
+                label: Volume.microphoneMuted ? "Unmute the microphone" : "Mute the microphone"
+                onClicked: Volume.toggleMicrophone()
+
+                Icon {
+                    name: Volume.microphoneMuted ? "microphoneOff" : "microphone"
+                    size: 16
+                    color: Volume.microphoneMuted ? Theme.muted : Theme.text
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Brightness.ready
+            spacing: 10
+
+            Icon {
+                Layout.leftMargin: 7
+                Layout.rightMargin: 7
+                name: "brightness"
+                size: 16
+            }
+            KSlider {
+                Layout.fillWidth: true
+                label: "Brightness"
+                value: Brightness.level
+                onMoved: v => Brightness.set(v)
+            }
+            KText {
+                Layout.preferredWidth: 40
+                horizontalAlignment: Text.AlignRight
+                font.family: Theme.mono
+                text: Math.round(Brightness.level * 100) + "%"
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Media.player !== null
+            spacing: 6
+
+            KText {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                text: Media.title
+            }
+            Repeater {
+                model: [
+                    { icon: "previous", label: "Previous track", action: "previous", works: Media.player?.canGoPrevious },
+                    { icon: Media.playing ? "pause" : "play", label: Media.playing ? "Pause" : "Play", action: "toggle", works: true },
+                    { icon: "next", label: "Next track", action: "next", works: Media.player?.canGoNext }
+                ]
+
+                BarButton {
+                    id: mediaButton
+                    required property var modelData
+                    label: modelData.label
+                    onClicked: Media[modelData.action]()
+
+                    Icon {
+                        name: mediaButton.modelData.icon
+                        color: mediaButton.modelData.works ? Theme.text : Theme.muted
+                        size: 16
+                    }
+                }
+            }
+        }
+
+        KToggle {
+            Layout.fillWidth: true
+            visible: !Host.agentGuest
+            text: "Night light"
+            checked: Settings.nightLight
+            onToggled: Settings.nightLight = !Settings.nightLight
+        }
+
+        KToggle {
+            Layout.fillWidth: true
+            visible: !Host.agentGuest
+            text: `Automatic, ${NightLight.from}:00 to 0${NightLight.until}:00`
+            checked: Settings.nightSchedule
+            onToggled: NightLight.setSchedule(!Settings.nightSchedule)
         }
 
         KToggle {

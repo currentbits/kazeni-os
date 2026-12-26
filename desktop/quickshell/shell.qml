@@ -10,6 +10,10 @@ import Quickshell.Hyprland
 ShellRoot {
     id: shell
 
+    // An update replaces these files. The running desktop keeps the old ones until the next sign-in, because new
+    // interface code does not fit the programs that are still running.
+    settings.watchFiles: false
+
     Variants {
         model: Quickshell.screens
         delegate: Component {
@@ -45,6 +49,16 @@ ShellRoot {
         }
     }
 
+    Variants {
+        model: Quickshell.screens
+        delegate: Component {
+            OsdWindow {}
+        }
+    }
+
+    // These services work while no panel is open.
+    readonly property var services: [Clipboard, NightLight, Brightness, Media, Volume]
+
     // qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni <function> [arg]
     IpcHandler {
         target: "kazeni"
@@ -66,6 +80,13 @@ ShellRoot {
         }
         function notifications(): void {
             Kazeni.toggle("notifications", "");
+        }
+        function clipboard(): void {
+            if (!Host.agentGuest)
+                Kazeni.toggle("clipboard", "");
+        }
+        function shortcuts(): void {
+            Kazeni.toggle("shortcuts", "");
         }
         function close(): void {
             Kazeni.close();
@@ -99,6 +120,8 @@ ShellRoot {
                 Settings.wallpaper = "Theme";
                 Settings.showKitsu = true;
                 Settings.reduceMotion = false;
+                Settings.nightSchedule = false;
+                Settings.nightLight = false;
             } else {
                 return "";
             }
@@ -125,29 +148,78 @@ ShellRoot {
         }
     }
 
-    // Faster alternative to IPC: bind = SUPER, SPACE, global, kazeni:launcher
-    GlobalShortcut {
+    // The keys of hyprland.lua. Hyprland sends them without starting a process.
+    component Key: GlobalShortcut {
         appid: "kazeni"
+    }
+    // A key opens its panel, or closes it if it is open.
+    component PanelKey: Key {
+        onPressed: Kazeni.toggle(name, "")
+    }
+    PanelKey {
         name: "launcher"
-        description: "Toggle the Kazeni launcher"
-        onPressed: Kazeni.toggle("launcher", "")
     }
-    GlobalShortcut {
-        appid: "kazeni"
+    PanelKey {
+        name: "agents"
+    }
+    PanelKey {
+        name: "overview"
+    }
+    PanelKey {
         name: "settings"
-        description: "Toggle the Kazeni control centre"
-        onPressed: Kazeni.toggle("settings", "")
     }
-    GlobalShortcut {
-        appid: "kazeni"
+    PanelKey {
         name: "kitsu"
-        description: "Toggle the Kitsu panel"
-        onPressed: Kazeni.toggle("kitsu", "")
     }
-    GlobalShortcut {
-        appid: "kazeni"
-        name: "close"
-        description: "Close Kazeni panels"
-        onPressed: Kazeni.close()
+    PanelKey {
+        name: "notifications"
+    }
+    PanelKey {
+        name: "shortcuts"
+    }
+    Key {
+        name: "clipboard"
+        onPressed: {
+            if (!Host.agentGuest)
+                Kazeni.toggle(name, "");
+        }
+    }
+
+    // These also work while the screen is locked.
+    Key {
+        name: "volumeUp"
+        onPressed: Volume.keyStep(0.05)
+    }
+    Key {
+        name: "volumeDown"
+        onPressed: Volume.keyStep(-0.05)
+    }
+    Key {
+        name: "volumeMute"
+        onPressed: Volume.keyMute()
+    }
+    Key {
+        name: "microphoneMute"
+        onPressed: Volume.keyMicrophone()
+    }
+    Key {
+        name: "brightnessUp"
+        onPressed: Brightness.keyStep(true)
+    }
+    Key {
+        name: "brightnessDown"
+        onPressed: Brightness.keyStep(false)
+    }
+    Key {
+        name: "mediaPlay"
+        onPressed: Media.key("toggle")
+    }
+    Key {
+        name: "mediaNext"
+        onPressed: Media.key("next")
+    }
+    Key {
+        name: "mediaPrevious"
+        onPressed: Media.key("previous")
     }
 }

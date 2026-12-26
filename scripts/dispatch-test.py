@@ -22,6 +22,7 @@ triggers: [manual]
 jobs:
   build:
     runs_on: linux-x64
+    timeout_minutes: 45
     steps:
       - run: |
           echo dispatch-ok
@@ -34,6 +35,7 @@ jobs:
         with workflow.open("a") as stream:
             stream.write("""  lint:
     runs_on: linux-x64
+    timeout_minutes: 45
     steps:
       - run: echo lint-ok
 """)

@@ -2,10 +2,34 @@
 # Cage owns tty1 until greetd starts the authenticated session.
 export PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8
 export QT_QPA_PLATFORM=wayland QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+# The keyboard chosen during installation. Cage reads these through libxkbcommon.
+# Read only the known names: a damaged file must never stop the sign-in.
+export XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT= XKB_DEFAULT_OPTIONS=
+if [ -r /etc/vconsole.conf ]; then
+    while IFS='=' read -r name value || [ -n "$name" ]; do
+        value=${value#[\"\']}
+        value=${value%[\"\']}
+        case $value in *[!A-Za-z0-9_,:-]*) continue ;; esac
+        case $name in
+            XKBLAYOUT) XKB_DEFAULT_LAYOUT=${value:-us} ;;
+            XKBVARIANT) XKB_DEFAULT_VARIANT=$value ;;
+            XKBOPTIONS) XKB_DEFAULT_OPTIONS=$value ;;
+        esac
+    done < /etc/vconsole.conf
+fi
 ulimit -c 0
 run_greeter() {
-    /usr/bin/dbus-run-session /usr/bin/cage -s -m last -- \
-        /usr/bin/python -I /usr/share/kazeni/session/login.py
+    while :; do
+        /usr/bin/dbus-run-session /usr/bin/cage -s -m last -- \
+            /usr/bin/python -I /usr/share/kazeni/session/login.py
+        status=$?
+        # Cage has no command to change the layout, so a click on it starts Cage with the other one first.
+        case $status,$XKB_DEFAULT_LAYOUT in 10,*,*) ;; *) return $status ;; esac
+        XKB_DEFAULT_LAYOUT=${XKB_DEFAULT_LAYOUT#*,},${XKB_DEFAULT_LAYOUT%%,*}
+        case $XKB_DEFAULT_VARIANT in
+            *,*) XKB_DEFAULT_VARIANT=${XKB_DEFAULT_VARIANT#*,},${XKB_DEFAULT_VARIANT%%,*} ;;
+        esac
+    done
 }
 if [ "$(/usr/local/bin/kazeni-hardware --graphics)" = accelerated ]; then
     run_greeter && exit 0

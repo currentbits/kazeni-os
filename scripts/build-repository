@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Build a signed package repository with Kazeni's own packages and its Quickshell from this source.
+# Usage: scripts/build-repository --key KEY DIRECTORY
+# KEY names one secret key in your own GnuPG keyring, best by its fingerprint. Only this program signs, on
+# this computer. The container that builds the packages never sees the key.
+set -euo pipefail
+usage() { sed -n '2,3s/^# //p' "$0" >&2; exit 2; }
+[[ $# == 3 && $1 == --key && -n $2 && $2 != -* && $3 != -* ]] || usage
+name=$2
+mkdir -p "$3"
+target=$(cd "$3" && pwd)
+cd "$(dirname "$0")/.."
+image=$(sed -n 's/^image=//p' scripts/build-iso)
+
+mapfile -t keys < <(gpg --batch --with-colons --list-secret-keys -- "$name" 2>/dev/null |
+    awk -F: '$1=="sec" { primary=1 } $1=="fpr" && primary { print $10; primary=0 }')
+[[ ${#keys[@]} == 1 ]] || { echo "Name exactly one secret key. ${#keys[@]} match $name." >&2; exit 1; }
+key=${keys[0]}
+
+work=$(mktemp -d "$target/.build.XXXXXX")
+previous=$(mktemp -d /var/tmp/kazeni-previous.XXXXXX)
+trap 'rm -rf --one-file-system "$work" "$previous"' EXIT
+scripts/signed-quickshell "$key" "$target" "$previous"
+engine=$(command -v docker || command -v podman) || { echo "Install Docker or Podman." >&2; exit 1; }
+"$engine" run --rm --mount "type=bind,src=$PWD,dst=/src,readonly" --mount "type=bind,src=$work,dst=/out" \
+    --mount "type=bind,src=$previous,dst=/previous,readonly" \
+    --env "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct 2>/dev/null || date +%s)" --env "OWNER=$(id -u):$(id -g)" \
+    "$image" bash -euc '
+    echo "Server = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+    pacman -Syu --noconfirm --needed fakeroot debugedit python >/dev/null
+    python -I /src/desktop/kazeni-update source builtin --check /src/packaging/source.conf
+    /src/scripts/build-quickshell /src /out /previous
+    /src/scripts/build-packages /src /out kazeni kazeni-desktop
+    cd /out
+    repo-add --quiet kazeni.db.tar.zst ./*.pkg.tar.zst
+    for kind in db files; do rm "kazeni.$kind"; mv "kazeni.$kind.tar.zst" "kazeni.$kind"; done
+    [[ $(stat -c %u .) == 0 ]] || chown "$OWNER" ./*'
+
+for package in "$work"/*.pkg.tar.zst; do
+    # Computers compare only the version, so they would never notice other contents under the same one.
+    [[ ${package##*/} != quickshell-* || -e $previous/${package##*/} ]] || continue  # Its signature was not good.
+    [[ ! -e $target/${package##*/} ]] || cmp -s "$package" "$target/${package##*/}" ||
+        { echo "${package##*/} is already there. Raise the version first." >&2; exit 1; }
+done
+for file in "$work"/*.pkg.tar.zst "$work"/kazeni.{db,files}; do
+    gpg --batch --yes --local-user "$key" --detach-sign -- "$file"
+    gpg --batch --verify -- "$file.sig" "$file" 2>/dev/null
+done
+gpg --batch --armor --export-options export-minimal --export "$key" > "$work/kazeni.asc"
+chmod 644 "$work"/*
+# The lists come last, so a computer that asks in between gets the previous version.
+mv -f "$work"/*.pkg.tar.zst{,.sig} "$work"/quickshell-*.tar.gz "$work/kazeni.asc" "$target/"
+mv -f "$work"/kazeni.files{,.sig} "$work"/kazeni.db{,.sig} "$target/"
+echo "The repository in $target is signed by this key. Compare the fingerprint when you add the source:"
+echo
+echo "    $key"

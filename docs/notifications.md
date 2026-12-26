@@ -10,7 +10,7 @@ The card stays inside Mission Control and shows generic event text. Workflow nam
 
 ## Desktop notification centre
 
-Click the bell in the top bar or press **Super+N** to open recent desktop notifications. A brief banner signals new arrivals and the number beside the bell counts unread notifications. Opening the centre marks them read. Use **Dismiss** on an individual item or **Clear all** to empty the centre. Press **Esc** or click outside to close it.
+Click the bell in the top bar or press **Super+N** to open recent desktop notifications. A brief banner signals new arrivals without their text. Kazeni's own messages, such as those about screenshots, show their title and buttons there. They ask for this with the hint `x-kazeni-banner`. Any other program can send the same hint, so a title in the banner is no proof that the message comes from Kazeni. The number beside the bell counts unread notifications. Opening the centre marks them read. Use **Dismiss** on an individual item or **Clear all** to empty the centre. Press **Esc** or click outside to close it.
 
 **Do not disturb** hides banners. Notifications still arrive in the centre and update the unread count. The shell keeps up to 50 entries in memory and shows notification text as plain text. Apps can attach actions, which appear while the notification is active. Expired and closed notifications stay in history. Transient notifications disappear when they close. History and Do not disturb reset when you restart the shell.
 

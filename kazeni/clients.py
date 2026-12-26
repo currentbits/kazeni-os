@@ -134,7 +134,7 @@ def _inspect_server(name, spec, task_id, timeout):
 
         try:
             send("initialize", 1, protocolVersion=mcp.PROTOCOL_VERSIONS[0], capabilities={},
-                 clientInfo={"name": "Kazeni Mission Control", "version": "0.50.0"})
+                 clientInfo={"name": "Kazeni Mission Control", "version": "0.51.0"})
             initialized = reply(1)
             info = initialized.get("serverInfo")
             if (initialized.get("protocolVersion") != mcp.PROTOCOL_VERSIONS[0]

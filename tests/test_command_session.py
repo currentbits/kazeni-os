@@ -333,14 +333,17 @@ class SessionPanelTests(unittest.TestCase):
         for width, height, direction in ((800, 545, W.QBoxLayout.LeftToRight),
                                          (630, 460, W.QBoxLayout.TopToBottom)):
             self.window.resize(width, height)
-            QTest.qWait(30)
+            # Both scroll bars can show for a few milliseconds before the layout settles.
+            stacked = direction == W.QBoxLayout.TopToBottom
+            self.settle(lambda: self.panel.scroll.verticalScrollBar().isVisible() == stacked
+                        and not self.panel.scroll.horizontalScrollBar().isVisible(), 10)
             self.assertEqual(self.panel.split.direction(), direction)
             self.assertLessEqual(self.panel.body.minimumSizeHint().width(), width)
             self.assertFalse(self.panel.scroll.horizontalScrollBar().isVisible())
         self.assertGreater(self.panel.body.minimumSizeHint().height(), 460)
         self.assertTrue(self.panel.scroll.verticalScrollBar().isVisible())
         self.window.resize(800, 545)
-        QTest.qWait(30)
+        self.settle(lambda: self.panel.body.minimumSizeHint().height() <= 545, 10)
         self.assertLessEqual(self.panel.body.minimumSizeHint().height(), 545)
         self.settle()
 

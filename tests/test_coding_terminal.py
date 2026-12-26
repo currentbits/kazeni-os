@@ -158,6 +158,19 @@ with os.fdopen(int(fd), "r+b", buffering=0) as wire:
         self.assertIsNotNone(match, output[-1000:])
         return match
 
+    def wait_for_command(self, arguments, folder):
+        """Ctrl+C reaches a command only after the shell has started it."""
+        until = time.monotonic() + 4
+        while time.monotonic() < until:
+            for process in Path("/proc").glob("[0-9]*"):
+                try:
+                    if (process / "cmdline").read_bytes() == arguments and (process / "cwd").samefile(folder):
+                        return
+                except OSError:
+                    continue  # It ended, or belongs to another user.
+            time.sleep(0.01)
+        self.fail(f"{arguments!r} did not start")
+
     def test_persistent_interactive_session(self):
         start = self.terminal("open")
         self.assertTrue(start["running"])
@@ -175,6 +188,7 @@ with os.fdopen(int(fd), "r+b", buffering=0) as wire:
 
         wait = self.terminal("write", b"printf 'WAITING\\n'; sleep 60\r")
         self.reachable_output(rb"WAITING\r\n", wait)
+        self.wait_for_command(b"sleep\x0060\x00", self.checkout / "sub")
         interrupt = self.terminal("write", b"\x03")
         self.reachable_output(rb"/sub\$ ", interrupt)
         self.reachable_output(rb"STATUS:130\r\n",
@@ -236,7 +250,7 @@ with os.fdopen(int(fd), "r+b", buffering=0) as wire:
         def alive():
             try:
                 return status.read_text().split(") ", 1)[1][0] != "Z"
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return False
 
         until = time.monotonic() + 4

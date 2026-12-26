@@ -33,6 +33,7 @@ FOOT = "/usr/bin/foot"
 SUDO = "/usr/bin/sudo"
 SYNC = Path("/var/lib/pacman/sync")
 OFFICIAL = ("core", "extra")
+OURS = {"kazeni", "kazeni-desktop"}
 STALE_DAYS = 14
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -234,6 +235,15 @@ def parse_fields(raw):
 def parse_upgrades(raw):
     return {line.split()[0] for line in raw.splitlines()
             if line.strip() and not line.rstrip().endswith("[ignored]")}
+
+
+def kazeni_texts(raw):
+    """Read what `kazeni-update status --json` says about Kazeni itself."""
+    try:
+        texts = json.loads(raw)["texts"]
+        return texts["state"], texts["problem"] or texts["origin"]
+    except (KeyError, TypeError, ValueError):
+        return "The version of Kazeni is unknown.", "Run kazeni-update status in Terminal to see why."
 
 
 def search_terms(text):
@@ -1151,6 +1161,7 @@ class Store(QWidget):
         self.descriptions = {}
         self.foreign = set()
         self.upgrades = set()
+        self.kazeni = kazeni_texts("")
         self.main_root = False
         self.loaded = False
         self.busy = False
@@ -1293,15 +1304,21 @@ class Store(QWidget):
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
-        layout.addWidget(label("System packages", "brand"))
+        layout.addWidget(label("Kazeni OS", "brand"))
+        self.kazeni_state = label("Reading package state…")
+        self.kazeni_state.setAccessibleName("Kazeni update status")
+        layout.addWidget(self.kazeni_state)
+        self.kazeni_note = label("", "muted")
+        layout.addWidget(self.kazeni_note)
+        layout.addWidget(label("Packages from Arch Linux", "brand"))
         self.update_state = label("Reading package state…")
         self.update_state.setAccessibleName("Update status")
         layout.addWidget(self.update_state)
         self.list_state = label("", "muted")
         layout.addWidget(self.list_state)
         layout.addWidget(label(
-            "Install updates refreshes the package lists, saves a bootable checkpoint and runs a full "
-            "upgrade in Terminal. The store never refreshes lists on its own, because installing from "
+            "Install updates refreshes the package lists and, if something is waiting, saves a bootable checkpoint "
+            "and upgrades Kazeni and Arch together in Terminal. The store never refreshes lists on its own, because installing from "
             "half-updated lists is a partial upgrade that Arch does not support.", "muted"))
         row = QHBoxLayout()
         self.update_button = QPushButton("Install updates…")
@@ -1436,6 +1453,7 @@ class Store(QWidget):
             "explicit": [PACMAN, "-Qei"],
             "foreign": [PACMAN, "-Qmq"],
             "upgrades": [PACMAN, "-Qu"],
+            "kazeni": [UPDATE, "status", "--json"],
             "root": ["/usr/bin/findmnt", "-nro", "FSTYPE,FSROOT", "--mountpoint", "/"],
         }
         self.loading = {name: None for name in jobs}
@@ -1463,6 +1481,8 @@ class Store(QWidget):
         self.foreign = set(out.split()) if code in (0, 1) else set()
         code, out, _ = results["upgrades"]
         self.upgrades = parse_upgrades(out) if code in (0, 1) else set()
+        code, out, _ = results["kazeni"]
+        self.kazeni = kazeni_texts(out if code == 0 else "")
         code, out, _ = results["root"]
         self.main_root = code == 0 and out.strip() == "btrfs /@"
         self.loaded = True
@@ -1488,6 +1508,9 @@ class Store(QWidget):
         if not self.loaded:
             return ("Checking…", "locked"), None, ""
         if package["installed"]:
+            if name in OURS:
+                return (("Update waiting", "attention") if name in self.upgrades else ("Kazeni core", "locked"),
+                        None, "Part of Kazeni itself. The Kazeni updater keeps it current.")
             if name in self.foreign:
                 return ("External", "locked"), None, "Installed outside the official repositories. Manage it in Terminal."
             if name in self.upgrades:
@@ -1589,7 +1612,9 @@ class Store(QWidget):
             if self.loaded else "Reading installed packages…")
 
     def fill_updates(self):
-        count = len(self.upgrades)
+        for widget, text in zip((self.kazeni_state, self.kazeni_note), self.kazeni):
+            widget.setText(text)
+        count = len(self.upgrades - OURS)
         self.update_state.setText(
             f"{count} update{'s are' if count != 1 else ' is'} waiting in the local lists." if count
             else "No updates in the local lists. Install updates to check the mirrors.")

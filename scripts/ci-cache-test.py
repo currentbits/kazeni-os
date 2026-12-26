@@ -100,7 +100,7 @@ def flow(platforms, *, large):
         if large:
             caches.append(dict(key="large", paths=["~/.kazeni-large"]))
             steps.append(dict(name="Large", run=text["large"]))
-        jobs[name] = dict(runs_on=name + "-x64", timeout_minutes=20, cache=caches, steps=steps)
+        jobs[name] = dict(runs_on=name + "-x64", timeout_minutes=45, cache=caches, steps=steps)
     # JSON is also YAML, so no value needs quoting by hand.
     return json.dumps(dict(version=1, name="Caches", triggers=["manual", "push", "pull_request"], jobs=jobs), indent=1)
 

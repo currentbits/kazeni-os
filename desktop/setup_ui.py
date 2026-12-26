@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
+import subprocess
 import sys
 import tempfile
 
-from PySide6.QtCore import QLockFile, QProcess, QRectF, Qt
+from PySide6.QtCore import QLockFile, QProcess, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout,
@@ -17,13 +19,23 @@ from PySide6.QtWidgets import (
     QScrollArea, QVBoxLayout, QWidget,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setup_region import (  # noqa: E402 - an isolated interpreter does not search this folder
+    FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
+)
+
 INSTALLED = Path("/etc/kazeni-installed")
 TASK = Path("/dev/kazeni-task")
 AGENT_PORT = Path("/dev/virtio-ports/org.kazeni.agent")
 ASSETS = Path(os.environ.get("KAZENI_ASSETS", "/usr/share/kazeni/assets"))
 INSTALLER = ["-n", "/usr/local/bin/kazeni-install"]
+STORE = "/usr/local/bin/kazeni-store-action"
+UPDATE = "/usr/local/bin/kazeni-update"
 NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,29}[a-z0-9])?")
 THEMES = ("Wind", "Orbit", "Porcelain")
+BROWSERS = (("firefox", "Firefox"), ("chromium", "Chromium"))
+WEB_TYPES = ("x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml")
+KEYPAD = "Use the number row. The keypad may not work at startup."
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text() + """
 QWidget#setup, QScrollArea, QWidget#form { background: #131a1c; }
@@ -35,6 +47,9 @@ QLabel#note { background: #1c2729; border: 1px solid #334043; border-radius: 12p
               padding: 13px; color: #ddede8; }
 QLabel#illustrationTitle { color: #fff5eb; font-size: 29px; font-weight: 800; }
 QLabel#illustrationText { color: #dde4d9; }
+QListWidget#picker { background: #1c2729; border: 1px solid #334043; border-radius: 10px; padding: 5px; outline: 0; }
+QListWidget#picker::item { padding: 4px 8px; border-radius: 6px; }
+QListWidget#picker::item:selected { background: #243d38; color: #92d8bd; }
 QRadioButton { padding: 8px 7px; }
 QRadioButton::indicator { width: 10px; height: 10px; border: 1px solid #9db5aa; border-radius: 6px; }
 QRadioButton::indicator:checked { background: #92d8bd; border-color: #92d8bd; }
@@ -86,6 +101,19 @@ def read_preferences():
         return {}
 
 
+def has_route(tables=Path("/proc/net")):
+    """NetworkManager can report a full connection on a computer without any network, so ask the kernel."""
+    for name, start, device in (("route", ["00000000"], 0), ("ipv6_route", ["0" * 32, "00"], -1)):
+        try:
+            rows = [line.split() for line in (tables / name).read_text(encoding="ascii").splitlines()]
+        except OSError:
+            continue
+        first = 1 if name == "route" else 0
+        if any(row[first:first + len(start)] == start and row[device] != "lo" for row in rows if row):
+            return True
+    return False
+
+
 def valid_password(value):
     return 12 <= len(value) <= 128 and ":" not in value and value.isprintable() and bool(value.strip())
 
@@ -105,12 +133,14 @@ class ArtPanel(QWidget):
         column.addStretch()
         column.addWidget(label("Meet Kitsu" if welcome else "Kazeni OS", "illustrationTitle"))
         column.addWidget(label(
-            "Your desktop companion." if welcome else "An Arch Linux desktop for working with AI agents.",
+            "Your desktop companion." if welcome else "A desktop for you, and for the agents you work with.",
             "illustrationText",
         ))
 
     def set_theme(self, theme):
-        self.wallpaper = QPixmap(str(ASSETS / f"{theme.lower()}.webp"))
+        # The picture is much larger than this panel, and the painter scales down well only by half.
+        self.wallpaper = QPixmap(str(ASSETS / f"{theme.lower()}.webp")).scaledToHeight(
+            1080, Qt.TransformationMode.SmoothTransformation)
         self.update()
 
     def paintEvent(self, event):
@@ -147,10 +177,13 @@ class SetupWindow(QWidget):
         self.output = bytearray()
         self.disks = []
         self.failure = ""
+        self.busy = False
         self.account = ("", "kazeni")
         self.keys = {}
+        self.region = {"keyboard": "us"}
+        self.typable = frozenset()
         self.page = "welcome" if welcome else "intro"
-        self.steps = {"intro": "Overview", "disk": "Destination", "account": "Account",
+        self.steps = {"intro": "Overview", "keyboard": "Keyboard", "region": "Region", "disk": "Destination", "account": "Account",
                       "storage": "Disk protection", "backup": "Recovery",
                       "review": "Confirmation", "progress": "Installation", "done": "Complete"}
         self.art = ArtPanel(welcome)
@@ -222,8 +255,84 @@ class SetupWindow(QWidget):
         self.body.addWidget(label("Setup offers only blank disks and erases the entire selected disk. "
                                   "LUKS2 encryption is selected by default."))
         self.body.addWidget(label("Keep this live media connected until installation completes.", "muted"))
-        self.actions(("Close", self.close), ("Find blank disks", self.scan))
+        self.actions(("Close", self.close), ("Get started", lambda: self.navigate("keyboard")))
         self.next.setFocus()
+
+    def show_keyboard(self):
+        self.heading("Choose your keyboard", "Your disk passphrase, your password and the desktop use this layout.")
+        self.keyboard = Picker("Keyboard layout", region.keyboards(), self.region["keyboard"],
+                               "Search, for example German")
+        self.body.addWidget(self.keyboard)
+        self.attempt = self.field("&Try it here")
+        self.attempt.setPlaceholderText("Type letters, digits and symbols")
+        self.notice = label("", "note")
+        self.body.addWidget(self.notice)
+        self.error = label("", "error")
+        self.body.addWidget(self.error)
+        self.actions(("Back", lambda: self.navigate("intro")), ("Continue", self.leave_keyboard))
+        self.keyboard.chosen.connect(self.use_keyboard)
+        self.describe_keyboard()
+        self.keyboard.setFocus()
+
+    def use_keyboard(self, keyboard):
+        # The installer itself follows at once, so everything typed from here on uses this layout.
+        self.error.setText(switch_layout(keyboard))
+        if self.error.text():
+            self.keyboard.select(self.region["keyboard"])
+            return
+        self.region = {"keyboard": keyboard}
+        self.attempt.clear()
+        self.describe_keyboard()
+
+    def describe_keyboard(self):
+        note = paired_note(self.region["keyboard"])
+        self.notice.setText(note)
+        self.notice.setVisible(bool(note))
+
+    def leave_keyboard(self):
+        self.error.clear()
+        self.keyboard.commit()
+        if self.error.text():
+            return
+        try:
+            self.typable = region.typable(self.region["keyboard"])
+        except (OSError, region.RegionError) as error:
+            self.error.setText(str(error))
+            return
+        self.navigate("region")
+
+    def show_region(self):
+        self.heading("Time zone and formats", FORMATS_NOTE)
+        formats = region.locales()
+        zone, locale = region.suggest(self.region["keyboard"], region.keyboards(), formats)
+        self.region = {"timezone": zone, "locale": locale, **self.region}
+        self.body.addWidget(label("Time zone", "field"))
+        self.zone = Picker("Time zone", region.timezones(), self.region["timezone"], "Search a city or country", 4)
+        self.body.addWidget(self.zone)
+        self.zone_note = label("", "muted")
+        self.body.addWidget(self.zone_note)
+        self.body.addWidget(label("Formats", "field"))
+        self.formats = Picker("Formats", formats, self.region["locale"], "Search a language or country", 4)
+        self.body.addWidget(self.formats)
+        self.formats_note = label("", "muted")
+        self.body.addWidget(self.formats_note)
+        self.zone.chosen.connect(self.use_region)
+        self.formats.chosen.connect(self.use_region)
+        self.use_region()
+        self.actions(("Back", lambda: self.navigate("keyboard")), ("Find blank disks", self.leave_region))
+        self.zone.setFocus()
+
+    def use_region(self):
+        self.region.update(timezone=self.zone.committed, locale=self.formats.committed)
+        self.zone_note.setText(zone_sample(self.region["timezone"]))
+        self.formats_note.setText(format_sample(self.region["locale"]))
+
+    def leave_region(self):
+        self.zone.commit()
+        self.formats.commit()
+        # Keep readable names for the review.
+        self.region_text = f"{self.zone.text()}\nFormats    {self.formats.text()}"
+        self.scan()
 
     def scan(self):
         if self.process is not None:
@@ -254,7 +363,7 @@ class SetupWindow(QWidget):
         self.body.addWidget(self.disk_status)
         self.retry = button("Scan again", self.scan)
         self.body.addWidget(self.retry, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.actions(("Back", lambda: self.navigate("intro")), ("Continue", self.select_disk))
+        self.actions(("Back", lambda: self.navigate("region")), ("Continue", self.select_disk))
         self.next.setEnabled(False)
         self.disk.currentIndexChanged.connect(lambda index: self.next.setEnabled(index > 0))
         self.disk.setEnabled(bool(self.disks))
@@ -270,12 +379,14 @@ class SetupWindow(QWidget):
         self.encrypt = QCheckBox("Encrypt the system and home directories with LUKS2")
         self.encrypt.setChecked(True)
         self.body.addWidget(self.encrypt)
-        self.phrase = self.field("Disk &passphrase", secret=True)
-        self.again = self.field("&Repeat disk passphrase", secret=True)
+        self.phrase = self.field("Disk &passphrase", disk=True)
+        self.again = self.field("&Repeat disk passphrase", disk=True)
         self.notice = label("", "note")
         self.body.addWidget(self.notice)
         self.error = label("", "error")
         self.body.addWidget(self.error)
+        for field in (self.phrase, self.again):
+            field.keypad.connect(lambda: self.error.setText(KEYPAD))
         self.actions(("Back", lambda: self.navigate("disk")), ("Continue", self.protect))
         self.encrypt.toggled.connect(self.encryption_mode)
         self.encryption_mode(True)
@@ -286,8 +397,11 @@ class SetupWindow(QWidget):
             field.clear()
             field.setEnabled(enabled)
         self.error.clear()
-        self.notice.setText("Use 16–128 printable ASCII characters on a US keyboard. The EFI partition "
-                            "and boot files remain unencrypted." if enabled else
+        missing = "".join(chr(code) for code in range(33, 127) if chr(code) not in self.typable)
+        self.notice.setText("Use 16–128 characters. You type them at startup with "
+                            + ("US English. " if self.region["keyboard"] in region.SECOND else "your keyboard layout. ")
+                            + (f"Not available there: {' '.join(missing)}\n" if missing else "")
+                            + "The EFI partition and boot files remain unencrypted." if enabled else
                             "Anyone with physical access could read an unencrypted disk, including your projects.")
 
     def protect(self):
@@ -295,7 +409,10 @@ class SetupWindow(QWidget):
             self.navigate("account")
             return
         phrase = self.phrase.text()
-        if not re.fullmatch(r"[ -~]{16,128}", phrase) or phrase.strip() != phrase:
+        missing = "".join(sorted(set(phrase) - self.typable))
+        if missing:
+            self.error.setText(f"These characters are not available at startup: {' '.join(missing)}")
+        elif not 16 <= len(phrase) <= 128 or phrase.strip() != phrase:
             self.error.setText("Check the length and remove any leading or trailing spaces.")
         elif self.again.text() != phrase:
             self.error.setText("The passphrases differ.")
@@ -309,6 +426,8 @@ class SetupWindow(QWidget):
     def show_backup(self):
         self.heading("Save your recovery key", "Write down all eight groups including the dashes.")
         self.body.addWidget(label(self.keys["recovery"], "note"))
+        shift = " Hold Shift for the digits." if region.digits_need_shift(self.region["keyboard"]) else ""
+        self.body.addWidget(label(f"To enter it at startup, use the number row, not the keypad.{shift}"))
         self.body.addWidget(label("Keep this key somewhere private away from the computer. It can unlock "
                                   "your disk without your passphrase. Kazeni will not show it again."))
         self.saved = QCheckBox("I saved the key separately")
@@ -318,8 +437,8 @@ class SetupWindow(QWidget):
         self.saved.toggled.connect(self.next.setEnabled)
         self.saved.setFocus()
 
-    def field(self, title, value="", *, secret=False):
-        line = QLineEdit(value)
+    def field(self, title, value="", *, secret=False, disk=False):
+        line = DiskKeyEdit() if disk else QLineEdit(value)
         line.setAccessibleName(title.replace("&", ""))
         caption = label(title, "field")
         caption.setBuddy(line)
@@ -351,6 +470,12 @@ class SetupWindow(QWidget):
         elif not valid_password(password):
             self.error.setText("Enter a password that meets the requirements.")
             self.password.setFocus()
+        elif self.region["keyboard"] in region.SECOND and not password.isascii():
+            self.error.setText("Type the password in US English. Sign-in starts with that layout.")
+            self.password.setFocus()
+        elif not region.desktop_accepts(self.region["keyboard"], password):
+            self.error.setText("Your keyboard layout cannot type this password. Choose other characters.")
+            self.password.setFocus()
         elif password in self.keys.values():
             self.error.setText("Choose a login password different from your disk keys.")
         elif password != self.repeat.text():
@@ -375,7 +500,9 @@ class SetupWindow(QWidget):
             f'Target    {path} · {self.target["size"] / 2**30:.1f} GiB\n'
             f"Serial    {self.target.get('serial', '')}\n"
             f"Account    {self.account[0]} on {self.account[1]}\n"
-            "Storage    " + ("LUKS2 encrypted system and home" if self.keys else "Unencrypted"), "note"
+            "Storage    " + ("LUKS2 encrypted system and home" if self.keys else "Unencrypted")
+            + f"\nKeyboard    {dict(region.keyboards()).get(self.region['keyboard'], '')}"
+            + f"\nTime zone    {self.region_text}", "note"
         ))
         self.body.addWidget(label(f"To confirm, type {self.expected} exactly."))
         self.confirmation = self.field("&Confirmation")
@@ -390,7 +517,7 @@ class SetupWindow(QWidget):
         if confirm != self.expected:
             return
         data = {"token": self.target["token"], "confirm": confirm, "username": self.account[0],
-                "password": self.secret, "hostname": self.account[1], **self.keys}
+                "password": self.secret, "hostname": self.account[1], **self.region, **self.keys}
         self.keys = {}
         self.secret = ""
         self.navigate("progress")
@@ -530,38 +657,177 @@ class SetupWindow(QWidget):
         self.error = label("", "error")
         self.body.addWidget(self.error)
         self.actions(("Skip setup", lambda: self.finish_welcome(False)),
-                     ("Save preferences", lambda: self.finish_welcome(True)))
+                     ("Continue", lambda: self.finish_welcome(True)))
         self.themes.checkedButton().setFocus()
 
-    def save_welcome(self, save):
+    def write_state(self, name, text):
         try:
-            state = state_directory()
-            if save:
-                preferences = read_preferences()
-                preferences.update(theme=self.themes.checkedButton().text(), showKitsu=self.kitsu.isChecked(),
-                                   reduceMotion=self.motion.isChecked())
-                atomic_write(state / "shell.json", json.dumps(preferences) + "\n")
-            atomic_write(state / "welcome-complete", "1\n")
+            atomic_write(state_directory() / name, text)
         except OSError as error:
             self.error.setText(f"Could not save desktop setup. {error.strerror or error}")
             return False
-        self.welcome_complete = True
         return True
 
+    def complete_welcome(self):
+        self.welcome_complete = self.write_state("welcome-complete", "1\n")
+        return self.welcome_complete
+
     def finish_welcome(self, save):
-        if self.save_welcome(save):
-            if save and self.first_agent.isChecked():
-                started, _ = QProcess.startDetached("/usr/local/bin/kazeni-mission", ["--open", "setup"])
-                if not started:
-                    self.error.setText("Could not start Mission Control. Use Super+A to open the guide.")
-                    self.first_agent.setChecked(False)
-                    return
+        if not save:
+            # Closing the window completes the setup.
             self.close()
+            return
+        preferences = read_preferences()
+        preferences.update(theme=self.themes.checkedButton().text(), showKitsu=self.kitsu.isChecked(),
+                           reduceMotion=self.motion.isChecked())
+        if self.write_state("shell.json", json.dumps(preferences) + "\n"):
+            self.guide = self.first_agent.isChecked()
+            # The setup is complete after the browser step. Until then it opens again at the next sign-in.
+            self.navigate("browser")
+
+    def show_browser(self):
+        self.heading("Add a browser", "It comes from the signed Arch packages and becomes the default.")
+        self.browsers = QButtonGroup(self.form.widget())
+        for package, name in (*BROWSERS, ("", "None for now")):
+            choice = QRadioButton(name)
+            choice.setProperty("package", package)
+            choice.setChecked(package == BROWSERS[0][0])
+            self.browsers.addButton(choice)
+            self.body.addWidget(choice)
+        self.network = label("Checking the network…", "note")
+        self.body.addWidget(self.network)
+        self.wifi = button("Open Wi-Fi settings", self.open_wifi)
+        self.body.addWidget(self.wifi, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.wifi.hide()
+        self.updates = button("Install system updates", self.install_updates)
+        self.body.addWidget(self.updates, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.updates.hide()
+        self.error = label("", "error")
+        self.body.addWidget(self.error)
+        self.actions(("Skip", self.finish_setup), ("Install", self.add_browser))
+        self.browsers.buttonToggled.connect(lambda *_: self.describe_browser())
+        self.online = None
+        self.busy = False
+        self.poll = QTimer(self.form.widget())
+        self.poll.timeout.connect(self.check_network)
+        self.poll.start(3000)
+        self.check_network()
+        self.describe_browser()
+        self.browsers.checkedButton().setFocus()
+
+    def browser(self):
+        choice = self.browsers.checkedButton()
+        return choice.property("package"), choice.text()
+
+    def check_network(self):
+        if self.busy:
+            return
+        process = QProcess(self.form.widget())
+        process.finished.connect(lambda *_: self.network_checked(
+            bytes(process.readAllStandardOutput()).decode(errors="replace").strip()))
+        process.finished.connect(process.deleteLater)
+        process.start("/usr/bin/nmcli", ["networking", "connectivity"])
+
+    def network_checked(self, state):
+        if self.page == "browser":
+            self.online = state != "none" and has_route()
+            self.limited = state in ("portal", "limited")
+            self.describe_browser()
+
+    def describe_browser(self):
+        package, name = self.browser()
+        present = package and shutil.which(package)
+        needs_network = bool(package and not present)
+        self.network.setText(
+            "You can add a browser later in Kazeni Store." if not package
+            else f"{name} is already installed." if present
+            else "Checking the network…" if self.online is None
+            else "You are offline. Connect to a network, or skip this step." if not self.online
+            else "The network does not reach the internet yet. It may want you to sign in." if self.limited
+            else "Terminal opens and asks for your password. Press Enter there to accept the list of packages.")
+        self.wifi.setVisible(needs_network and (self.online is False or bool(self.online and self.limited)))
+        self.next.setText("Finish" if not package else "Use as default" if present else "Install")
+        self.next.setEnabled(not self.busy and (not needs_network or bool(self.online)))
+
+    def open_wifi(self):
+        # System settings opens on its Wi-Fi page.
+        QProcess.startDetached("/usr/local/bin/kazeni-settings", [])
+
+    def add_browser(self):
+        package, name = self.browser()
+        if not package:
+            self.finish_setup()
+        elif shutil.which(package):
+            self.use_browser(package, name)
+        else:
+            self.updates.hide()
+            self.run_terminal("Kazeni browser", [STORE, "install", "--", package],
+                              f"Installing {name} in Terminal…", lambda _: self.browser_added(package, name))
+
+    def browser_added(self, package, name):
+        if shutil.which(package):
+            self.use_browser(package, name)
+            return
+        self.error.setText(f"{name} was not installed. If the download failed, install the system updates "
+                           "first and try again.")
+        self.updates.show()
+
+    def install_updates(self):
+        self.run_terminal("Kazeni updates", [UPDATE], "Installing updates in Terminal…", lambda code: (
+            self.error.setText("" if code == 0 else "The updates were not installed. Try again or skip this step."),
+            self.updates.setVisible(code != 0)))
+
+    def run_terminal(self, title, command, status, done):
+        """Run one of the guarded package tools, with its own password prompt and progress."""
+        self.busy = True
+        self.error.clear()
+        self.network.setText(status)
+        controls = (*self.browsers.buttons(), self.next, self.back, self.updates)
+        for control in controls:
+            control.setEnabled(False)
+        process = QProcess(self)
+
+        def finished(code):
+            process.deleteLater()
+            self.busy = False
+            for control in controls:
+                control.setEnabled(True)
+            self.describe_browser()
+            done(code)
+            self.next.setFocus()
+
+        process.finished.connect(lambda code, _: finished(code))
+        process.errorOccurred.connect(
+            lambda error: finished(-1) if error == QProcess.ProcessError.FailedToStart else None)
+        process.start("/usr/bin/foot", ["--title", title, "--", "/usr/bin/sudo", *command])
+
+    def use_browser(self, package, name):
+        try:
+            subprocess.run(["/usr/bin/xdg-mime", "default", f"{package}.desktop", *WEB_TYPES],
+                           check=True, capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            self.error.setText(f"{name} is installed, but could not become the default browser.")
+            return
+        self.finish_setup()
+
+    def finish_setup(self):
+        if not self.complete_welcome():
+            return
+        if self.guide:
+            started, _ = QProcess.startDetached("/usr/local/bin/kazeni-mission", ["--open", "setup"])
+            if not started:
+                self.error.setText("Could not start Mission Control. Use Super+A to open the guide.")
+                self.guide = False
+                return
+        self.close()
 
     def closeEvent(self, event):
-        if self.process is not None and self.operation == "apply":
+        if self.busy:
+            self.error.setText("Finish in Terminal first.")
             event.ignore()
-        elif self.welcome and not self.welcome_complete and not self.save_welcome(False):
+        elif self.process is not None and self.operation == "apply":
+            event.ignore()
+        elif self.page == "welcome" and not self.welcome_complete and not self.complete_welcome():
             event.ignore()
         else:
             super().closeEvent(event)

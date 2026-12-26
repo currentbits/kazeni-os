@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import guest_iso
 from kazeni import ci, ci_guest, repair_verify
 from kazeni.controller import Controller, acquire, atomic, record
 from kazeni.mission import Mission
@@ -49,7 +50,7 @@ class RepairVerification(unittest.TestCase):
         self.git("init", "-q")
         state = root / "state"
         self.image = root / "iso"
-        self.image.touch()
+        guest_iso.write(self.image)
         self.mission = Mission(self.repo, image=self.image, state_dir=state)
         self.engine = ci.CI(self.repo, image=self.image, state_dir=state)
         self.owner = self.engine.owner

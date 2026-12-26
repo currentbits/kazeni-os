@@ -1,6 +1,6 @@
 .PHONY: test iso boot-test live task-test coding-test
 
-ISO = out/kazeni-0.50.0-x86_64.iso
+ISO = out/kazeni-0.51.0-x86_64.iso
 
 # Check what this computer can build and run. It changes nothing.
 .PHONY: doctor
@@ -111,9 +111,15 @@ studio-live-test:
 remote-live-test:
 	out/mission-venv/bin/python scripts/remote-test.py
 
-.PHONY: install-live-test dispatch-live-test
+.PHONY: install-live-test update-container-test update-live-test dispatch-live-test
 install-live-test:
 	python3 scripts/install-test.py $(ISO) --output out/installation-$$(date +%s)
+
+update-container-test:
+	python3 scripts/update-container-test.py
+
+update-live-test:
+	python3 scripts/update-test.py $(ISO) --output out/update-$$(date +%s)
 
 dispatch-live-test:
 	out/mission-venv/bin/python scripts/dispatch-test.py

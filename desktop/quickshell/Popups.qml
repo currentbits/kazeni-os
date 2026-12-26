@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Per-screen host for the launcher, control centre and Kitsu panel.
+// Per-screen host for the search lists, control centre and other panels.
 // Sits on the overlay layer below the bar (it respects the bar's exclusive
 // zone), dims the desktop and closes on an outside click or Escape.
 PanelWindow {
@@ -12,11 +12,12 @@ PanelWindow {
     required property var modelData
     readonly property bool shown: Kazeni.panel !== "" && Kazeni.screenName === modelData.name
     readonly property string panel: shown ? Kazeni.panel : ""
+    readonly property bool searching: ["launcher", "agents", "clipboard", "shortcuts"].includes(panel)
     property bool ownerDesktop: false
 
     Process {
-        running: true
-        command: ["/bin/sh", "-c", "test ! -e /dev/kazeni-task && test ! -e /dev/virtio-ports/org.kazeni.agent && test -x /usr/local/bin/kazeni-mission"]
+        running: !Host.agentGuest
+        command: ["test", "-x", "/usr/local/bin/kazeni-mission"]
         onExited: (code, status) => win.ownerDesktop = code === 0 && status === 0
     }
 
@@ -66,7 +67,7 @@ PanelWindow {
 
         Rectangle {
             anchors.fill: parent
-            color: (win.panel === "launcher" || win.panel === "agents") ? "#47030b10" : "#1f030b10"
+            color: win.searching ? "#47030b10" : "#1f030b10"
         }
 
         MouseArea {
@@ -75,7 +76,7 @@ PanelWindow {
         }
 
         PopupLoader {
-            active: (win.panel === "launcher" || win.panel === "agents")
+            active: win.searching
             focus: active
             anchors.horizontalCenter: parent.horizontalCenter
             y: Math.round(parent.height * 0.14)
@@ -85,7 +86,7 @@ PanelWindow {
                 height: launcher.height
                 Launcher {
                     id: launcher
-                    agentsOnly: win.panel === "agents"
+                    view: win.panel
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
             }

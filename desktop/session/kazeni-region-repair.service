@@ -1,0 +1,10 @@
+[Unit]
+Description=Finish or undo an interrupted keyboard change
+ConditionPathExists=/etc/kazeni-installed
+ConditionPathExists=/etc/vconsole.conf.kazeni-old
+RequiresMountsFor=/boot
+Before=greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-region repair

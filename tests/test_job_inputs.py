@@ -14,6 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+import guest_iso
 from kazeni import ci, ci_cli, ci_guest, ci_retention, job_inputs, worker
 from kazeni.controller import read, record
 from test_ci import Project
@@ -177,10 +178,10 @@ class Runs(Project):
         with (patch.object(ci.ci_deps, "prepare", return_value={"tool": "a" * 64}),
               self.assertRaisesRegex(ValueError, "Dependency pins changed")):
             self.execute(retry_of=first["id"], failed_only=True)
-        self.image.write_bytes(b"new image")
+        guest_iso.write(self.image, date="2026122500000000")
         with self.assertRaisesRegex(ValueError, "runner image changed"):
             self.execute(retry_of=first["id"], failed_only=True)
-        self.image.write_bytes(b"test")
+        guest_iso.write(self.image)
         with self.assertRaisesRegex(ValueError, "Choose a run"):
             self.execute(failed_only=True)
         self.assertEqual(len(self.engine.list()), runs)

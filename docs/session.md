@@ -2,9 +2,21 @@
 
 Kazeni opens on the Orbit landscape with Kitsu beside your account name. Type your password and press **Enter** or choose the arrow. To use a different local account, select **Switch user**, enter its name, then enter its password. **Esc** clears the field and returns to the original account. **Restart** and **Shut down** require a second click within five seconds. The first successful desktop login opens Kitsu setup.
 
-The unprivileged greeter runs under Cage on tty1 and uses the [greetd protocol](https://man.archlinux.org/man/greetd-ipc.7.en). The only session command it requests is the installed Kazeni Hyprland session. The account field never supplies a shell command. The disk unlock prompt still appears separately before graphical login when encryption is enabled.
+## First start
 
-Press **Super+L** to lock the session. The desktop also locks after five minutes of inactivity unless an application has requested an idle inhibitor. The session requests the lock before suspend. Type your account password and press **Enter** to resume. Both sign-in and unlock use the system PAM configuration. The live installer and disposable agent desktops still start automatically.
+Kitsu setup has two short steps. Choose a theme, whether Kitsu shows, and motion. Then add **Firefox**, **Chromium** or no browser. The browser comes from the signed Arch packages through the same guarded helper as the [Store](store.md). Terminal opens, asks for your password, shows the list of packages and the download progress. When it finishes, the browser becomes the default for web links.
+
+Without a network the step says so and offers the Wi-Fi settings. You can skip it and use the Store later. If the image is older than the packages on the mirror, the download fails. The step then offers to install the system updates first.
+
+The setup is complete when you finish or skip the browser step. If you close it before that, for example to connect to a network, it opens again at the next sign-in.
+
+New and existing accounts get the folders Documents, Downloads, Music, Pictures and Videos. They are recorded with [xdg-user-dirs](https://www.freedesktop.org/wiki/Software/xdg-user-dirs/), so applications agree on them.
+
+## Sign-in
+
+The unprivileged greeter runs under Cage on tty1 and uses the [greetd protocol](https://man.archlinux.org/man/greetd-ipc.7.en). The only session command it requests is the installed Kazeni Hyprland session. The account field never supplies a shell command. The active keyboard layout is shown below the password field. With two layouts, **Alt+Shift** or a click on the name changes it. A click restarts the sign-in screen, so the password field is empty afterwards. The disk unlock prompt still appears separately before graphical login when encryption is enabled.
+
+Press **Super+L** to lock the session. The desktop also locks after five minutes of inactivity unless an application has requested an idle inhibitor. The session requests the lock before suspend. Type your account password and press **Enter** to resume. The lock screen shows the active keyboard layout below the field. Both sign-in and unlock use the system PAM configuration. The live installer and disposable agent desktops still start automatically.
 
 ## Recovery
 

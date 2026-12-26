@@ -1,0 +1,11 @@
+[Unit]
+Description=Say that a Kazeni update step failed
+# Without this line, systemd would first start basic.target again, and with it the step that has just failed.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-migrate notice
+TimeoutStartSec=5min

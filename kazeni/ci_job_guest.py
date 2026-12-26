@@ -5,6 +5,7 @@ Podman runs as the guest's own user without rights over the guest. The container
 a home directory, an empty directory for step files and the program that keeps it alive.
 """
 import contextlib
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -77,13 +78,26 @@ def moved(work):
     return work + "-container"
 
 
+def swap(work):
+    """Exchange the checkout and the empty directory in one step.
+
+    A command from the host can start at any moment. It must always find its directory, and Bash prints a warning
+    into the reply if the directory is removed while it starts. So the empty directory is never removed.
+    """
+    here, exchange = -100, 2  # AT_FDCWD and RENAME_EXCHANGE
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(here, os.fsencode(work), here, os.fsencode(moved(work)), exchange):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), work)
+
+
 def start(spec):
     init = next((os.path.realpath(path) for path in INITS if os.access(path, os.X_OK)), None)
     if not init:
         raise Refused("This runner image cannot run job containers. Build the current Kazeni image")
     root, work, home = Path(spec["root"]), os.getcwd(), Path.home() / spec["home"]
-    os.rename(work, moved(work))
-    os.mkdir(work, 0o700)
+    os.mkdir(moved(work), 0o700)
+    swap(work)
     work = moved(work)
     home.mkdir(exist_ok=True)
     control = root / "control"
@@ -217,8 +231,7 @@ def finish(spec):
     checked("Its files could not be collected", "unshare", "chown", "-hR", "0:0", "--", moved(work),
             str(Path.home() / spec["home"]))
     os.chmod(moved(work), 0o755)
-    os.rmdir(work)
-    os.rename(moved(work), work)
+    swap(work)
     return {}
 
 

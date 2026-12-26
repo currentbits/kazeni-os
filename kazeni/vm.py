@@ -9,7 +9,7 @@ import socket
 import subprocess
 import tempfile
 
-from . import ci_disks, confine
+from . import ci_disks, confine, guest_image
 
 MEMORY_GIB = 3
 # Serial output, firmware variables and screenshots. Snapshots leave through a pipe instead.
@@ -67,6 +67,7 @@ def _die_with_worker(parent):
 def launch(work, image, window, *, coding=False, restore=False, disks=()):
     code, template = find_firmware()
     image = Path(image).resolve()
+    guest_image.check(image)
     if not restore:
         (work / "vars.fd").write_bytes(template.read_bytes())
     args = [

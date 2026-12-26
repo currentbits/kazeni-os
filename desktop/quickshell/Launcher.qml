@@ -3,13 +3,18 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import "search.js" as Search
 
 // Keyboard launcher: type to filter, arrows to select, Enter to run,
 // Escape to dismiss. Kazeni actions first, then installed applications.
+// The same list shows agent commands, the clipboard history and all shortcuts.
 Rectangle {
     id: root
 
-    property bool agentsOnly: false
+    // "launcher" | "agents" | "clipboard" | "shortcuts"
+    property string view: "launcher"
+    readonly property bool agentsOnly: view === "agents"
+    readonly property bool appList: view === "launcher"
     property string query: ""
     property var commands: []
     property bool checking: true
@@ -18,9 +23,8 @@ Rectangle {
     // files or pass search text to an executable.
     Process {
         running: root.agentsOnly
-        command: ["/bin/sh", "-c",
-            "[ ! -e /dev/kazeni-task ] && [ ! -e /dev/virtio-ports/org.kazeni.agent ] && "
-            + "[ -x /usr/local/bin/kazeni-mission ] && cat /opt/kazeni/kazeni/commands.json"]
+        command: Host.agentGuest ? ["true"] : ["/bin/sh", "-c",
+            "[ -x /usr/local/bin/kazeni-mission ] && cat /opt/kazeni/kazeni/commands.json"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -68,15 +72,14 @@ Rectangle {
     property int current: 0
     readonly property string needle: query.trim().toLowerCase()
     readonly property int rowHeight: agentsOnly ? 44 : 40
-    readonly property int visibleRows: agentsOnly ? Math.max(3, Math.min(10, Math.floor((Screen.height * 0.8 - 155) / rowHeight))) : 9
+    readonly property int visibleRows: appList ? 9 : Math.max(3, Math.min(view === "shortcuts" ? 14 : 10, Math.floor((Screen.height * 0.8 - 155) / rowHeight)))
 
     // Detect installation mode before surfacing either setup action.
     property string setupMode: ""
     Process {
-        running: !root.agentsOnly
+        running: root.appList && !Host.agentGuest
         command: ["/bin/sh", "-c",
-            "command -v kazeni-setup >/dev/null && [ ! -e /dev/kazeni-task ] && "
-            + "[ ! -e /dev/virtio-ports/org.kazeni.agent ] || exit 1; "
+            "command -v kazeni-setup >/dev/null || exit 1; "
             + "if [ -f /etc/kazeni-installed ]; then echo welcome; else echo install; fi"]
         stdout: SplitParser {
             onRead: data => root.setupMode = data.trim()
@@ -85,18 +88,16 @@ Rectangle {
 
     property bool systemSettingsAvailable: false
     Process {
-        running: !root.agentsOnly
+        running: root.appList && !Host.agentGuest
         command: ["/bin/sh", "-c",
-            "command -v kazeni-settings >/dev/null && [ -f /etc/kazeni-installed ] && "
-            + "[ ! -e /run/archiso ] && [ ! -e /dev/kazeni-task ] && "
-            + "[ ! -e /dev/virtio-ports/org.kazeni.agent ]"]
+            "command -v kazeni-settings >/dev/null && [ -f /etc/kazeni-installed ] && [ ! -e /run/archiso ]"]
         onExited: exitCode => root.systemSettingsAvailable = exitCode === 0
     }
 
     // Built-in actions. Closures only reference singletons, because the
     // launcher is destroyed as soon as it closes.
     readonly property var builtins: {
-        if (agentsOnly)
+        if (!appList)
             return [];
         const list = [
             {
@@ -134,6 +135,32 @@ Rectangle {
             keywords: "windows workspaces switch",
             run: () => Kazeni.reopen("overview")
         });
+        if (!Host.agentGuest)
+            list.push({
+                title: "Clipboard history",
+                sub: "Super+Shift+V",
+                glyph: "clipboard",
+                keywords: "copy paste copied text clear",
+                run: () => Kazeni.reopen("clipboard")
+            });
+        list.push({
+            title: "Keyboard shortcuts",
+            sub: "Super+F1",
+            glyph: "keyboard",
+            keywords: "keys bindings hotkeys help cheat sheet",
+            run: () => Kazeni.reopen("shortcuts")
+        });
+        for (const [mode, title, keys] of [["area", "Screenshot of an area or window", "Print Screen"],
+                ["window", "Screenshot of the active window", "Super+Print Screen"],
+                ["screen", "Screenshot of the whole screen", "Shift+Print Screen"]])
+            list.push({
+                title: title,
+                sub: keys,
+                glyph: "image",
+                keywords: "capture print picture snip region",
+                hidden: mode !== "area",
+                run: () => Kazeni.screenshot(mode)
+            });
         if (root.systemSettingsAvailable)
             list.push({
                 title: "System settings",
@@ -196,13 +223,38 @@ Rectangle {
             hidden: true,
             run: () => Settings.reduceMotion = !Settings.reduceMotion
         }, {
+            title: Volume.muted ? "Unmute" : "Mute",
+            sub: "Sound",
+            glyph: Volume.muted ? "volume" : "mute",
+            keywords: "volume audio silence",
+            hidden: true,
+            run: () => Volume.keyMute()
+        }, {
+            title: Volume.microphoneMuted ? "Unmute the microphone" : "Mute the microphone",
+            sub: "Sound",
+            glyph: Volume.microphoneMuted ? "microphone" : "microphoneOff",
+            keywords: "audio input",
+            hidden: true,
+            run: () => Volume.keyMicrophone()
+        }, {
             title: "Reload Hyprland configuration",
             sub: "hyprctl reload",
             glyph: "refresh",
-            keywords: "hyprland config reload",
+            keywords: "hyprland config reload own personal shortcuts",
             hidden: true,
             run: () => Quickshell.execDetached(["hyprctl", "reload"])
-        }, {
+        });
+        if (root.systemSettingsAvailable)
+            list.push({
+                title: "Lock the screen",
+                sub: "Super+L",
+                glyph: "lock",
+                keywords: "session secure away",
+                hidden: true,
+                run: () => Quickshell.execDetached(["/usr/share/kazeni/session/lock"])
+            });
+        // After the lock, so that "lo" and Enter end no session.
+        list.push({
             title: "Log out",
             sub: "Exit the Hyprland session",
             glyph: "logout",
@@ -210,6 +262,24 @@ Rectangle {
             hidden: true,
             run: () => Hyprland.dispatch("hl.dsp.exit()")
         });
+        if (!Host.agentGuest)
+            list.push({
+                title: Settings.nightLight ? "Turn night light off" : "Turn night light on",
+                sub: "Warmer colours",
+                glyph: "moon",
+                keywords: "blue evening warm display",
+                hidden: true,
+                run: () => Settings.nightLight = !Settings.nightLight
+            });
+        if (Quickshell.screens.length > 1)
+            list.push({
+                title: "Move the window to the next monitor",
+                sub: "Super+Alt+arrow",
+                glyph: "desktop",
+                keywords: "display screen",
+                hidden: true,
+                run: () => Hyprland.dispatch('hl.dsp.window.move({ monitor = "+1" })')
+            });
         if (Agent.canControl)
             list.splice(list.findIndex(it => it.title === "Kitsu") + 1, 0, {
                 title: Agent.pauseRequested || Agent.phase === "paused" ? "Resume agent" : "Pause agent",
@@ -226,7 +296,7 @@ Rectangle {
     // Installed applications (freedesktop entries), sorted by name.
     // foot and Thunar are already covered by the built-in actions.
     readonly property var apps: {
-        if (agentsOnly)
+        if (!appList)
             return [];
         const skip = ["foot", "footclient", "foot-server", "thunar", "Thunar", "org.xfce.thunar"];
         const out = [];
@@ -248,32 +318,57 @@ Rectangle {
         return out;
     }
 
-    function score(it, q) {
-        if (q === "")
-            return it.hidden ? -1 : 1;
-        const t = it.title.toLowerCase();
-        if (t === q)
-            return 120;
-        if (t.startsWith(q))
-            return 100;
-        const words = t.split(/[\s:·\-_.]+/);
-        for (const w of words)
-            if (w.startsWith(q))
-                return 80;
-        if (t.indexOf(q) >= 0)
-            return 60;
-        const hay = ((it.sub || "") + " " + (it.keywords || "")).toLowerCase();
-        if (hay.indexOf(q) >= 0)
-            return 30;
-        return -1;
+    // Recently copied text, newest first. Enter copies it again.
+    readonly property var clips: view !== "clipboard" ? [] : Clipboard.history.map(entry => {
+        const lines = entry.text.trim().split("\n");
+        const text = entry.text;
+        return {
+            title: lines[0].trim().slice(0, 300),
+            sub: "",
+            detail: (lines.length > 1 ? lines.length + " lines  " : "") + Qt.formatDateTime(entry.time, "HH:mm"),
+            glyph: "clipboard",
+            keywords: text,
+            run: () => Clipboard.copy(text)
+        };
+    })
+
+    // The bindings that Hyprland uses now, including the user's own.
+    property var bindings: []
+    Process {
+        running: root.view === "shortcuts"
+        command: ["hyprctl", "-j", "binds"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.bindings = Search.shortcuts(JSON.parse(text));
+                } catch (e) {
+                    root.bindings = [];
+                }
+                root.checking = false;
+            }
+        }
     }
+    readonly property var shortcuts: bindings.map(entry => {
+        const action = entry.action;
+        return {
+            title: entry.title,
+            sub: entry.group,
+            detail: entry.keys,
+            glyph: "keyboard",
+            keywords: entry.keys.replace(/\+/g, " "),
+            // Hyprland reads this as a Lua string, so only plain text may pass.
+            run: /^[\w ,.:'-]+$/.test(action)
+                ? () => Hyprland.dispatch(`kazeni_shortcut("${action}")`) : null
+        };
+    })
 
     readonly property var results: {
         const q = needle;
-        const all = agentsOnly ? agentActions : builtins.concat(apps);
+        const all = view === "agents" ? agentActions : view === "clipboard" ? clips
+            : view === "shortcuts" ? shortcuts : builtins.concat(apps);
         const scored = [];
         for (let i = 0; i < all.length; i++) {
-            const s = score(all[i], q);
+            const s = q !== "" ? Search.score(all[i], q) : all[i].hidden ? -1 : 1;
             if (s >= 0)
                 scored.push({
                     s: s + (all[i].builtin ? 5 : 0),
@@ -282,7 +377,7 @@ Rectangle {
                 });
         }
         scored.sort((a, b) => (b.s - a.s) || (a.i - b.i));
-        return scored.slice(0, 60).map(x => x.it);
+        return scored.slice(0, 80).map(x => x.it);
     }
 
     function move(delta) {
@@ -294,20 +389,33 @@ Rectangle {
 
     function activate(index) {
         const it = results[index];
-        if (!it)
+        if (!it || !it.run)
             return;
         const run = it.run;
         Kazeni.close();
         run();
     }
 
+    // A pointer that rests where the list opens or changes must not select anything, or Enter
+    // would run whatever happens to be below it.
+    property point pointer: Qt.point(-1, -1)
+
+    function pointAt(index, at) {
+        const moved = pointer.x >= 0 && Math.abs(at.x - pointer.x) + Math.abs(at.y - pointer.y) > 2;
+        if (moved)
+            current = index;
+        if (moved || pointer.x < 0)
+            pointer = at;
+    }
+
     onNeedleChanged: current = 0
-    onAgentsOnlyChanged: {
+    onViewChanged: {
         input.clear();
+        checking = true;
         current = 0;
     }
 
-    width: Math.min(agentsOnly ? 628 : 580, parent.width - 32)
+    width: Math.min(view === "shortcuts" ? 760 : agentsOnly ? 628 : 580, parent.width - 32)
     height: column.implicitHeight
     radius: Theme.panelRadius
     color: Theme.surface
@@ -383,7 +491,8 @@ Rectangle {
                     onTextChanged: root.query = text
 
                     Accessible.role: Accessible.EditableText
-                    Accessible.name: root.agentsOnly ? "Search agent commands" : "Search Kazeni"
+                    Accessible.name: root.agentsOnly ? "Search agent commands" : root.view === "clipboard" ? "Search the clipboard history"
+                        : root.view === "shortcuts" ? "Search keyboard shortcuts" : "Search Kazeni"
 
                     Keys.onPressed: event => {
                         switch (event.key) {
@@ -422,7 +531,8 @@ Rectangle {
                 KText {
                     anchors.fill: parent
                     visible: input.text.length === 0
-                    text: root.agentsOnly ? "Find a command" : "Search apps, settings and actions"
+                    text: root.agentsOnly ? "Find a command" : root.view === "clipboard" ? "Search copied text"
+                        : root.view === "shortcuts" ? "Search shortcuts, for example window" : "Search apps, settings and actions"
                     color: Theme.muted
                     font.pixelSize: 16
                     font.weight: Font.Medium
@@ -536,7 +646,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         text: row.modelData.title
                         color: row.selected ? Theme.accent : Theme.text
-                        Layout.maximumWidth: parent.width * 0.55
+                        Layout.maximumWidth: parent.width * (root.view === "clipboard" ? 0.75 : 0.55)
                     }
 
                     KText {
@@ -547,6 +657,14 @@ Rectangle {
                         font.weight: Font.Medium
                         font.pixelSize: 12
                     }
+
+                    KText {
+                        visible: text !== ""
+                        textFormat: Text.PlainText
+                        text: row.modelData.detail || ""
+                        color: root.view === "shortcuts" ? Theme.accent : Theme.muted
+                        font.pixelSize: 12
+                    }
                 }
 
                 MouseArea {
@@ -554,7 +672,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onPositionChanged: root.current = row.index
+                    onPositionChanged: mouse => root.pointAt(row.index, mapToItem(null, mouse.x, mouse.y))
                     onClicked: root.activate(row.index)
                 }
             }
@@ -562,28 +680,45 @@ Rectangle {
             KText {
                 anchors.centerIn: parent
                 visible: root.results.length === 0
-                text: root.agentsOnly && root.checking ? "Loading commands…" : "No matches"
+                text: root.view === "clipboard" && Clipboard.history.length === 0 ? "Text that you copy appears here"
+                    : !root.appList && root.view !== "clipboard" && root.checking ? "Loading…" : "No matches"
                 color: Theme.muted
             }
         }
 
         RowLayout {
-            visible: root.agentsOnly
+            visible: !root.appList
             Layout.fillWidth: true
             Layout.leftMargin: 20
             Layout.rightMargin: 20
             Layout.bottomMargin: 14
             Layout.topMargin: 6
+            spacing: 14
             KText {
                 Layout.fillWidth: true
-                text: root.commands.length ? "Choose a project when prompted" : "Local desktop controls"
+                text: root.view === "clipboard" ? "Kept in memory until you sign out"
+                    : root.view === "shortcuts" ? "Your own shortcuts: ~/.config/kazeni/hyprland.lua"
+                    : root.commands.length ? "Choose a project when prompted" : "Local desktop controls"
                 color: Theme.muted
                 font.pixelSize: 12
             }
             KText {
-                text: "↑ ↓  Select      Enter  Open"
+                // Groups of keys and the user's own shortcuts cannot run from the list.
+                readonly property bool runs: root.view !== "shortcuts" || !!root.results[root.current]?.run
+                text: "↑ ↓  Select" + (!runs ? "" : "      Enter  "
+                    + (root.view === "clipboard" ? "Copy" : root.view === "shortcuts" ? "Run" : "Open"))
                 color: Theme.muted
                 font.pixelSize: 12
+            }
+            KButton {
+                visible: root.view === "clipboard"
+                enabled: Clipboard.history.length > 0
+                opacity: enabled ? 1 : 0.45
+                text: "Clear"
+                onClicked: {
+                    Clipboard.clear();
+                    input.forceActiveFocus();
+                }
             }
         }
     }

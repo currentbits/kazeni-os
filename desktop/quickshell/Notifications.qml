@@ -21,6 +21,8 @@ Singleton {
             summary: notification.summary.slice(0, 240),
             body: notification.body.slice(0, 4000),
             time: new Date(),
+            // Kazeni's own tools set this to show their title and buttons in the banner.
+            open: notification.hints["x-kazeni-banner"] === true,
             unread: announce && Kazeni.panel !== "notifications"
         };
         const evicted = previous.length >= 50 ? previous.pop() : null;
@@ -34,6 +36,7 @@ Singleton {
         }
         if (entry.unread && !quiet) {
             bannerId = entry.id;
+            bannerTimer.interval = !entry.open ? 4500 : notification.expireTimeout === 0 ? 30000 : 8000;
             bannerTimer.restart();
         }
     }
@@ -75,7 +78,6 @@ Singleton {
 
     Timer {
         id: bannerTimer
-        interval: 4500
         onTriggered: root.bannerId = 0
     }
 

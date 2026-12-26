@@ -8,53 +8,37 @@ repo=/var/lib/kazeni/repo
 dest=/var/tmp/artifacts
 mkdir -p "$repo" "$dest"
 install -d -m700 "$GNUPGHOME"
+chmod 755 "$root"  # Pacman downloads as another user.
 trap 'gpgconf --kill gpg-agent || true' EXIT
-cp -R /src/iso "$root/profile"
-app="$root/profile/airootfs/opt/kazeni"
-mkdir -p "$app"/{scripts,desktop,design/assets,out}
-cp -R /src/kazeni "$app/"
-find "$root/profile" -type d -name __pycache__ -prune -exec rm -rf {} +
-cp -R /src/desktop/{windows,Manrope.ttf,native.qss} "$app/desktop/"
-install -m644 /src/LICENSE "$app/"
-cp /src/design/assets/{kazeni.svg,fox.webp,manrope.woff2} "$app/design/assets/"
-install -m755 /src/scripts/kazeni-mcp "$app/scripts/"
-# The builder for ci images setup. It contains no Windows files.
-install -m644 -t "$app/scripts" /src/scripts/windows-image.py /src/scripts/windows-tools.json
-install -Dm644 -t "$app/scripts/windows-js" /src/scripts/windows-js/package{,-lock}.json
-cp -R /src/desktop "$root/pkg"
-find "$root/pkg" -type d -name __pycache__ -prune -exec rm -rf {} +
-install -m644 /src/design/assets/Manrope-OFL.txt /src/LICENSE "$root/pkg/"
-install -Dm644 -t "$root/pkg/assets" /src/design/assets/{wind.webp,orbit.png,orbit.webp,porcelain.webp,fox.webp,kazeni.svg}
-install -m644 /src/packaging/PKGBUILD "$root/pkg/"
-chmod 755 "$root"
-chown -R nobody "$root/pkg"
-cd "$root/pkg"
-runuser -u nobody -- env HOME="$root/pkg" makepkg --nodeps --noconfirm
-# Only accept the local build from this disposable builder.
-cmp /src/packaging/quickshell/PKGBUILD /var/tmp/quick/PKGBUILD
-cp ./*.pkg.tar.zst /var/tmp/quick/quickshell-*.pkg.tar.zst "$repo/"
-# The image needs several GiB. Drop the compile tree and installed packages first.
+python -I /src/desktop/kazeni-update source builtin --check /src/packaging/source.conf
+cp /var/tmp/quick/quickshell-*.pkg.tar.zst "$repo/"
+# The image needs several GiB. Drop the installed packages first.
 rm -rf /var/tmp/quick
 find /var/cache/pacman/pkg -mindepth 1 -delete
+# Verify signed Arch packages during the trusted build, then bind these two
+# offline installers to this image. Neither package is installed at boot.
+export OFFLINE="$root/offline"
+mkdir -p "$OFFLINE" "$root/download"
+# Archiso removes pacman's sync data. Preserve the builder's official indexes
+# separately so the installed Store can search before its first full upgrade.
+install -m644 -t "$OFFLINE" /var/lib/pacman/sync/{core,extra}.db
+pacman -Sw --noconfirm --cachedir "$root/download" tree ripgrep
+for tool in tree ripgrep; do
+    file=("$root/download/$tool"-[0-9]*.pkg.tar.zst)
+    install -m644 "${file[0]}" "$OFFLINE/$tool.pkg.tar.zst"
+    sha256sum "${file[0]}" | cut -d' ' -f1 > "$OFFLINE/$tool.sha256"
+done
+# An installed system gets the same packages later from scripts/build-repository.
+/src/scripts/build-packages /src "$repo" kazeni kazeni-desktop kazeni-live
+# Those packages already contain these files.
+cp -R /src/iso "$root/profile"
+rm -r "$root/profile/airootfs/usr" "$root/profile/airootfs/etc/"{mkinitcpio.conf.d,profile.d,sudoers.d,systemd,udev}
 cd "$repo"
 # Trust this ephemeral key only in the disposable builder. No private keys go in the ISO.
 gpg --batch --passphrase '' --quick-generate-key 'Kazeni ephemeral image build' ed25519 sign 1d
 key=$(gpg --list-keys --with-colons | awk -F: '$1=="fpr" { print $10; exit }')
 gpg --armor --export "$key" > "$dest/build-key.asc"
 pacman-key --init
-# Verify signed Arch packages during the trusted build, then bind these two
-# offline installers to this image. Neither package is installed at boot.
-cache="$root/profile/airootfs/usr/local/share/kazeni/offline"
-mkdir -p "$cache" "$root/download"
-# Archiso removes pacman's sync data. Preserve the builder's official indexes
-# separately so the installed Store can search before its first full upgrade.
-install -m644 -t "$cache" /var/lib/pacman/sync/{core,extra}.db
-pacman -Sw --noconfirm --cachedir "$root/download" tree ripgrep
-for tool in tree ripgrep; do
-    file=("$root/download/$tool"-[0-9]*.pkg.tar.zst)
-    install -m644 "${file[0]}" "$cache/$tool.pkg.tar.zst"
-    sha256sum "${file[0]}" | cut -d' ' -f1 > "$cache/$tool.sha256"
-done
 pacman-key --add "$dest/build-key.asc"
 pacman-key --lsign-key "$key"
 for package in ./*.pkg.tar.zst; do
@@ -66,10 +50,14 @@ cp "$root/work/iso/kazeni/pkglist.x86_64.txt" "$dest/packages.txt"
 # Arch splits the guest video device into loadable modules. Exercise the
 # installed binary so the build fails if it cannot load its display backend.
 chroot "$root/work/x86_64/airootfs" /usr/bin/qemu-system-x86_64 -device virtio-vga,help >/dev/null
-# A mirror update during the build must not silently break Qt private APIs.
+# Console keymaps and XKB layouts come from separate packages. Every offered
+# keyboard must still type the same letters and digits at the unlock prompt.
+chroot "$root/work/x86_64/airootfs" /usr/local/bin/kazeni-region verify
+# Quickshell uses private parts of Qt, so the image must have the Qt that it was built with.
 for qt in qt6-base qt6-declarative; do
-    grep -Fxq "$(pacman -Q "$qt")" "$dest/packages.txt" || {
-        echo "$qt changed during the build. Rebuild Quickshell with the image packages." >&2
+    version=$(LC_ALL=C pacman -Si "extra/$qt" | sed -n 's/^Version *: //p')  # What build-quickshell used too.
+    grep -Fxq "$qt $version" "$dest/packages.txt" || {
+        echo "The image has another $qt than $version, which Quickshell was built with." >&2
         exit 1
     }
 done
@@ -80,3 +68,5 @@ gpg --batch --yes --detach-sign SHA256SUMS
 rm -rf --one-file-system "$root/work"
 mkdir -p /out
 cp -f --remove-destination kazeni-*.iso packages.txt build-key.asc SHA256SUMS{,.sig} /out/
+echo "The image is signed by this temporary key. Compare the fingerprint if you use the image on an installed system:"
+echo "    $key"

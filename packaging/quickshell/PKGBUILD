@@ -1,8 +1,14 @@
-# Rebuild the Arch Quickshell source with the same Qt used in this image.
-# Source digest from Arch's quickshell 0.3.2-1 packaging.
+# Rebuild the Arch Quickshell source with the Qt that Arch offers now, because Quickshell uses private parts of Qt.
+# The commit is the tag v0.3.2. Its files are the same as in the archive that Arch's quickshell 0.3.2-1 is built from. The
+# archives that the server makes are not used, because their packing and so their checksums can change at any time.
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.1
+# The number of Arch's package, then the version of Qt, such as 61201 for 6.12.1, and a digit for a rebuild with the
+# same Qt. It is higher than Arch's build of the same source and lower than the next one of Arch, so a computer
+# that follows Arch itself moves on to that.
+_rebuild=1
+IFS=. read -r _major _minor _patch <<< "${QT_VERSION:-$(pacman -Q qt6-base | sed 's/.* \(.*\)-.*/\1/')}"
+pkgrel=1.$(printf '%d%02d%02d%d' "$_major" "$_minor" "$_patch" "$_rebuild")
 pkgdesc='Quickshell desktop runtime for Kazeni'
 arch=(x86_64)
 url=https://git.outfoxxed.me/quickshell/quickshell
@@ -10,9 +16,10 @@ license=(LGPL-3.0-only)
 depends=(cpptrace glibc hicolor-icon-theme jemalloc libdrm libgcc libglvnd
          libpipewire libstdc++ libxcb mesa pam polkit qt6-base qt6-declarative
          qt6-svg qt6-wayland wayland)
-makedepends=(cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
-source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+makedepends=(cli11 cmake git ninja qt6-shadertools spirv-tools vulkan-headers wayland-protocols)
+_commit=4f508be500dea6e5732cc3d50382a0048b17e7b1
+source=("git+$url.git#commit=$_commit")
+sha256sums=('eeef0482d592600f02d62b92f06656022ec8f1d86cfadd575fc76d222b93f4e8')
 options=(!debug !lto)
 
 build() {

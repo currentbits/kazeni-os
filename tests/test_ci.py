@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
+import guest_iso
 from kazeni import ci, ci_guest, ci_cli, worker
 from kazeni.controller import record
 
@@ -53,7 +54,7 @@ class Project(unittest.TestCase):
         self.manifest = ci.plan(self.repo)
         self.commit = self.manifest["commit"]
         self.image = self.root / "image"
-        self.image.write_bytes(b"test")
+        guest_iso.write(self.image)
         self.engine = ci.CI(self.repo, image=self.image, state_dir=self.root / "private")
         self.owner = self.engine.owner
 

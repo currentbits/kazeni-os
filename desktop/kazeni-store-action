@@ -3,16 +3,19 @@
 
 import argparse
 import fcntl
+from importlib.machinery import SourceFileLoader
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+from types import ModuleType
 
 
 PACMAN = '/usr/bin/pacman'
 UPDATE = '/usr/local/bin/kazeni-update'
+UNFINISHED = Path('/var/lib/kazeni/unfinished')
 OFFICIAL = ('core', 'extra')
 MAX_PACKAGES = 16
 NAME = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,127}')
@@ -25,7 +28,7 @@ PROTECTED = frozenset({
     'dbus-broker-units', 'networkmanager', 'openssl', 'ca-certificates', 'gnupg', 'python',
     'pyside6', 'qt6-base', 'qt6-declarative', 'qt6-wayland', 'hyprland', 'hyprlock', 'hypridle',
     'hyprpolkitagent', 'quickshell', 'greetd', 'greetd-regreet', 'cage', 'foot', 'mesa',
-    'libglvnd', 'wayland', 'pipewire', 'wireplumber', 'polkit', 'kazeni-desktop',
+    'libglvnd', 'wayland', 'pipewire', 'wireplumber', 'polkit', 'kazeni', 'kazeni-desktop',
 })
 PROTECTED_PREFIXES = ('kazeni-', 'linux-firmware')
 
@@ -105,6 +108,8 @@ def depend_names(value):
 
 
 def plan_install(names):
+    if UNFINISHED.exists():
+        raise StoreError('The last change of packages did not finish. Install updates first.')
     pending = pending_upgrades()
     if pending:
         raise StoreError(
@@ -178,6 +183,11 @@ def plan(action, names):
     names = validate(names)
     if not installed_session():
         raise StoreError('The Kazeni Store manages packages only on an installed Kazeni system.')
+    updater = load_updater()
+    try:
+        updater.main_system()
+    except updater.UpdateError as exc:
+        raise StoreError(str(exc)) from exc
     return (plan_install if action == 'install' else plan_remove)(names)
 
 
@@ -204,18 +214,42 @@ def execute(action, names, checkpoint):
     verb = 'Installing' if action == 'install' else 'Removing'
     print(f'{verb} {len(packages)} package{"s" if len(packages) != 1 else ""}: '
           + ' '.join(item['name'] for item in packages), flush=True)
+    recovery = None
     if checkpoint:
         print('Creating a recovery checkpoint first.', flush=True)
-        subprocess.run([UPDATE, '--checkpoint-only'], check=True)
-    with Path('/run/kazeni-update.lock').open('a') as lock:
+        made = subprocess.run([UPDATE, '--checkpoint-only'], check=True, stdout=subprocess.PIPE, text=True).stdout
+        print(made, end='', flush=True)
+        recovery = made.strip().rpartition(' ')[2]
+    updater = load_updater()
+    with updater.private_lock(updater.UPDATE_LOCK) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise StoreError('A Kazeni update is in progress. Try again when it finishes.') from exc
         # Never refresh the sync databases here: -Sy without -u is a partial upgrade.
-        command = ([PACMAN, '-S', '--needed', '--', *names] if action == 'install'
-                   else [PACMAN, '-Rs', '--', *names])
-        return subprocess.run(command, check=False).returncode
+        command = ['-S', '--needed'] if action == 'install' else ['-Rs']
+        try:
+            if updater.abandoned_lock() or UNFINISHED.exists():
+                raise StoreError(updater.NOT_FINISHED)
+            changed = updater.transact([item['name'] for item in packages], recovery, *command, '--', *names,
+                                       removing=action == 'remove')
+        except updater.UpdateError as exc:
+            raise StoreError(str(exc)) from exc
+        installed = updater.installed_packages()
+    # A repair makes the system complete, but it does not finish what was asked for here.
+    left = [name for name in names if (name in installed) != (action == 'install')]
+    if left and changed:
+        raise StoreError(f'{" ".join(left)} {"was" if len(left) == 1 else "were"} not '
+                         f'{"installed" if action == "install" else "removed"}. The system is complete, so you can try again.')
+    return 1 if left else 0
+
+
+def load_updater():
+    """The updater runs pacman here too, so an interrupted installation is noticed and repaired in the same way."""
+    sys.dont_write_bytecode = True
+    module = ModuleType('kazeni_update')
+    SourceFileLoader(module.__name__, UPDATE).exec_module(module)
+    return module
 
 
 def main(argv=None):
@@ -236,7 +270,7 @@ def main(argv=None):
             return 0
         status = execute(args.command, args.names, args.checkpoint)
         print('Transaction finished. You can close this window.' if status == 0
-              else 'Pacman made no changes or stopped. You can close this window.')
+              else 'Pacman made no changes. You can close this window.')
         return status
     except (OSError, StoreError, subprocess.CalledProcessError, KeyboardInterrupt) as exc:
         message = str(exc) or 'interrupted'

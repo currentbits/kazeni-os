@@ -9,7 +9,7 @@ On an installed Kazeni desktop, press **Super+Space** and open **Kazeni Store**.
 - **Discover** opens with **Today’s pick**, a banner for one catalogue entry. The pick changes daily. Below the banner is a grid of 45 well-maintained applications for the internet, office, development, graphics, media, utilities and fonts. The shelf ships with the store and works offline. Kazeni checks each entry against your local package lists. Missing entries are marked **Unavailable**. A fresh installation starts with a snapshot of the builder’s official package indexes. The first download may need a full update if the mirror has moved on.
 - **Search** looks up names and descriptions across all of core and extra with `pacman -Ss`. It reads the package lists already on disk, so it works offline and never contacts a mirror.
 - **Installed** lists packages that you or Kazeni installed explicitly. Dependencies are left to pacman.
-- **Updates** shows how many upgrades the local lists contain and when the lists were last refreshed. **Install updates** opens the guarded [Kazeni updater](recovery.md). It saves a bootable checkpoint and runs one full `pacman -Syu`.
+- **Updates** shows how many upgrades the local lists contain and when the lists were last refreshed. **Install updates** opens the guarded [Kazeni updater](recovery.md). It saves a bootable checkpoint and upgrades all packages in one transaction. A separate **Kazeni OS** section shows the version of Kazeni, whether a newer one is waiting and where its packages come from. There is [no public source for them yet](package-source.md), and the section says so.
 
 Select a package to see its repository, version, download and installed size, licence and website.
 
@@ -70,9 +70,11 @@ The enlarged viewer fills most of the store window. The banner hides when the wi
 
 - **No partial upgrades.** The store never runs `pacman -Sy`. It installs from the lists that the last full upgrade fetched. If those lists contain pending upgrades, installation is refused until you run **Install updates**. Arch [does not support partial upgrades](https://wiki.archlinux.org/title/System_maintenance#Partial_upgrades_are_unsupported). Lists older than 14 days are flagged on the Updates page.
 - **Official packages only.** Every requested package and dependency must come from core or extra. Groups, virtual names, the AUR and third-party repositories are refused. As root, the helper checks that pacman requires trusted signatures for both repositories.
-- **Protected system packages.** The helper refuses to remove the kernel, firmware, bootloader and storage tools, sudo, pacman, the network, Hyprland, Quickshell, the greeter, PipeWire, Python and PySide6 or any `kazeni-*` package. These checks also cover indirect removals and declared conflicts during installation.
+- **Protected system packages.** The helper refuses to remove the kernel, firmware, bootloader and storage tools, sudo, pacman, the network, Hyprland, Quickshell, the greeter, PipeWire, Python and PySide6, `kazeni` or any `kazeni-*` package. These checks also cover indirect removals and declared conflicts during installation.
 - **Bounded input.** Package names must be valid Arch names. A transaction is limited to 16 packages. Search accepts letters, numbers and `. _ + - @`. These are escaped before pacman sees them.
 - **One transaction at a time.** The helper shares the Kazeni updater's lock. Pacman holds its own database lock.
+- **Checked afterwards.** The updater runs pacman for the Store too, so an interrupted installation is [noticed and repaired](recovery.md#if-an-update-is-interrupted) in the same way. Until then the Store installs nothing. It reports success only if the app is really there, or really gone.
+- **Only in the main system.** The Store refuses to change packages after you booted a [recovery entry](recovery.md#boot-the-previous-system).
 
 You can also plan or request changes from a terminal.
 

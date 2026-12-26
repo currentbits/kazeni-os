@@ -13,10 +13,13 @@ import sys
 import threading
 import time
 
-from . import gpu, vm
+from . import gpu, guest_image, vm
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = ROOT / "out/kazeni-0.50.0-x86_64.iso"
+# An installed system keeps its guest image under one name, because updates do not replace it.
+IMAGE = ROOT / "out/guest.iso"
+if not IMAGE.is_file():
+    IMAGE = ROOT / "out/kazeni-0.51.0-x86_64.iso"
 TASK_ID = re.compile(r"[0-9a-f]{24}")
 
 
@@ -217,7 +220,10 @@ class Controller:
         if self.task_id or not self.allow_run:
             raise PermissionError("Task submission is disabled")
         if not (image or self.image).is_file():
-            raise FileNotFoundError("Build the 0.50.0 ISO with make iso first")
+            raise FileNotFoundError("Build the 0.51.0 ISO with make iso first" if ROOT != Path("/opt/kazeni") else
+                                    "The guest image is missing. Add one with sudo kazeni-update guest-image ISO")
+        if image is None or image == self.image:  # A Windows image has checks of its own.
+            guest_image.check(self.image)
         if not os.access("/dev/kvm", os.R_OK | os.W_OK):
             raise PermissionError("KVM access is required")
         vm.find_firmware()

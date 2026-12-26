@@ -89,6 +89,8 @@ def workflows(platforms):
         failing["tracked-" + name] = dict(
             runs_on=target, needs=["small-" + name], steps=[dict(run=text["echo"] + " never")],
             inputs=[dict(job="small-" + name, name="small.txt", path="expected.txt")])
+    for job in failing.values():  # The limit counts the wait for a machine.
+        job["timeout_minutes"] = 45
     base = dict(version=1, triggers=["manual"])
     # JSON is also YAML, so no value needs quoting by hand.
     return (dict(base, name="Exchange", env=dict(A="workflow", B="workflow", C="workflow"), jobs=passing),

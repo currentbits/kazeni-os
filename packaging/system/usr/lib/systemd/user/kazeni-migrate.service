@@ -1,0 +1,17 @@
+[Unit]
+Description=Adapt your Kazeni settings to the installed version
+ConditionPathExists=/etc/kazeni-installed
+ConditionUser=!@system
+# The desktop starts after this unit has ended, also if it failed or reached its time limit.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=basic.target shutdown.target
+OnFailure=kazeni-migrate-notice.service
+# One try at each sign-in. Other units that ask for basic.target must not repeat a failed step.
+StartLimitIntervalSec=5min
+StartLimitBurst=1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-migrate user
+TimeoutStartSec=30

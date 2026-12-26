@@ -12,12 +12,18 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 | Stage | Available in development | What still needs proof or implementation |
 | --- | --- | --- |
-| 1–2 · Distribution and desktop | UEFI image, installer, Hyprland, Quickshell, launcher and Kitsu | Fixed package sources, release signing, recovery drills and physical desktop trials |
+| 1–2 · Distribution and desktop | UEFI image, installer, Hyprland, Quickshell, launcher and Kitsu | A public package source, release signing, recovery drills and physical desktop trials |
 | 3–4 · Runtime and clients | Disposable desktops, fleets, patch review, CLI, HTTP and MCP | Outside isolation audit, broader package policy and end-to-end sessions from T3 Code and Solenta |
 | 5 · CI and Forgejo | Independent Linux and Windows workflows, GitHub Actions import, artifact handling, Forgejo integration and objective checks | Large real projects on Windows and running third-party actions |
 | 6 · Private fleet | Paired browsers, worker links, remote controls and objectives across workers | Real multi-host tailnet, Mac and disconnect trials, then a three-platform matrix |
 | 7–8 · Ecosystem and expansion | Planning and early component work | Signed extension lifecycle, native mobile client, ARM64 qualification and managed-service portability |
 | 9 · Studio | Native and browser development previews including team objectives | Complete the Forgejo issue-to-review journey using public interfaces |
+
+## 0.51 development preview
+
+The desktop gets what you need every day: [screenshots, media keys, clipboard history, night light and a list of all shortcuts](daily-use.md), and a [file for your own shortcuts](daily-use.md#your-own-shortcuts-and-monitor-settings) that cannot lock you out. The installer and System settings let you [choose your keyboard, time zone and formats](settings.md#keyboard-and-region), also for the prompt that unlocks the disk. The [first start](session.md#first-start) offers a browser.
+
+Kazeni itself now comes in signed packages. An installed system can [move to the next version](package-source.md) together with the packages of Arch, with a recovery entry. There is no public package source yet, so for now you build and sign the packages yourself. Moving from 0.50 needs a new installation.
 
 ## 0.50 development preview
 

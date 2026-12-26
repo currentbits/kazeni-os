@@ -1,0 +1,3 @@
+# One mistake in System settings counts as one failed attempt, not as three.
+# sudo says why it refuses, for example that the account is locked, and leaves out its first-use text.
+Defaults!/usr/local/bin/kazeni-region passwd_tries=1, !pam_silent, !lecture

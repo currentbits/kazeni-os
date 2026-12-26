@@ -1,0 +1,14 @@
+// Kazeni's own logo. Without this, fastfetch would show the logo of Arch Linux,
+// because os-release says that this system resembles it.
+{
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/kazeni/logo.txt",
+    "color": { "1": "38;2;255;177;122", "2": "38;2;146;216;189" }
+  },
+  // The usual lines without the local network address, because people share this picture.
+  "modules": [
+    "title", "separator", "os", "host", "kernel", "uptime", "packages", "shell", "display", "wm", "font",
+    "terminal", "cpu", "gpu", "memory", "swap", "disk", "battery", "locale", "break", "colors"
+  ]
+}

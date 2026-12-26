@@ -10,7 +10,8 @@ import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "desktop" / "kazeni-store-action"
@@ -77,9 +78,22 @@ class FakePacman:
         raise AssertionError(args)
 
 
+class Refused(Exception):
+    pass
+
+
+def updater(**parts):
+    """The parts of the updater that the Store uses. tests/test_update.py has the tests of what they do."""
+    parts = dict(UpdateError=Refused, NOT_FINISHED="not finished", main_system=Mock(), private_lock=lambda _: open(os.devnull, "w"),
+                 UPDATE_LOCK="", abandoned_lock=Mock(return_value=False), transact=Mock(return_value=True),
+                 installed_packages=Mock(return_value={})) | parts
+    return SimpleNamespace(**parts)
+
+
 class HelperTests(unittest.TestCase):
-    def plan(self, kind, names, fake):
+    def plan(self, kind, names, fake, refused=None):
         with (patch.object(action, "pacman", fake),
+              patch.object(action, "load_updater", return_value=updater(main_system=Mock(side_effect=refused))),
               patch.object(action, "installed_session", return_value=True)):
             return action.plan(kind, names)
 
@@ -125,20 +139,62 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(action.protected("kazeni-anything"))
         self.assertTrue(action.protected("linux-firmware-intel"))
 
+    def execute(self, kind, name, parts, checkpoint=False):
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(action.os, "geteuid", return_value=0),
+              patch.object(action, "check_signatures"), patch.object(action, "UNFINISHED", Path(tmp) / "unfinished"),
+              patch.object(action, "installed_session", return_value=True), patch.object(action, "pacman", FakePacman()),
+              patch.object(action, "load_updater", return_value=parts), redirect_stdout(io.StringIO()),
+              patch.object(action.subprocess, "run", return_value=done("Recovery entry: entry.conf\n")) as self.run_):
+            return action.execute(kind, [name], checkpoint)
+
     def test_execution_never_refreshes_package_lists(self):
-        for kind, expected in (("install", ["-S", "--needed", "--", "firefox"]),
-                               ("remove", ["-Rs", "--", "mpv"])):
-            with tempfile.TemporaryDirectory() as tmp, \
-                    patch.object(action.os, "geteuid", return_value=0), \
-                    patch.object(action, "check_signatures"), \
-                    patch.object(action, "Path", side_effect=lambda value: Path(tmp) / Path(value).name), \
-                    patch.object(action, "plan", return_value=[{"name": "x"}]), \
-                    patch.object(action.subprocess, "run", return_value=done()) as run, \
-                    redirect_stdout(io.StringIO()):
-                self.assertEqual(action.execute(kind, ["firefox" if kind == "install" else "mpv"], True), 0)
-            commands = [call.args[0] for call in run.call_args_list]
-            self.assertEqual(commands, [[action.UPDATE, "--checkpoint-only"], [action.PACMAN, *expected]])
-            self.assertFalse(any(arg.startswith("-Sy") for command in commands for arg in command))
+        for kind, name, names, left, expected in (
+                ("install", "firefox", ["firefox", "nss"], {"firefox": "1"}, ("-S", "--needed", "--", "firefox")),
+                ("remove", "mpv", ["mpv", "libmpv"], {}, ("-Rs", "--", "mpv"))):
+            with self.subTest(kind=kind):
+                parts = updater(installed_packages=Mock(return_value=left))
+                self.assertEqual(self.execute(kind, name, parts, checkpoint=True), 0)
+                self.run_.assert_called_once()
+                self.assertEqual(self.run_.call_args.args[0], [action.UPDATE, "--checkpoint-only"])
+                parts.transact.assert_called_once_with(names, "entry.conf", *expected, removing=kind == "remove")
+                self.execute(kind, name, parts)
+                self.run_.assert_not_called()
+                self.assertIsNone(parts.transact.call_args.args[1])
+
+    def test_only_what_was_asked_for_is_a_success(self):
+        for kind, name, wrong in (("install", "firefox", {}), ("remove", "mpv", {"mpv": "1"})):
+            with self.subTest(kind=kind):
+                parts = updater(installed_packages=Mock(return_value=wrong))
+                # The transaction was interrupted, and its repair only made the system complete.
+                with self.assertRaisesRegex(action.StoreError, f"{name} was not {kind}(e)?d. The system is complete"):
+                    self.execute(kind, name, parts)
+                parts.transact.return_value = False  # The owner declined.
+                self.assertEqual(self.execute(kind, name, parts), 1)
+                parts.transact.side_effect = Refused("The repair did not finish")
+                with self.assertRaisesRegex(action.StoreError, "The repair did not finish"):
+                    self.execute(kind, name, parts)
+                parts.transact.reset_mock()
+                parts.abandoned_lock.return_value = True
+                with self.assertRaisesRegex(action.StoreError, "not finished"):
+                    self.execute(kind, name, parts)
+                parts.transact.assert_not_called()
+
+    def test_a_recovery_system_is_refused_before_anything_happens(self):
+        for kind, name in (("install", "firefox"), ("remove", "mpv")):
+            fake = FakePacman()
+            with self.assertRaisesRegex(action.StoreError, "This is a recovery system"):
+                self.plan(kind, [name], fake, Refused("This is a recovery system"))
+            self.assertEqual(fake.calls, [])
+            parts = updater(main_system=Mock(side_effect=Refused("This is a recovery system")))
+            with self.assertRaisesRegex(action.StoreError, "This is a recovery system"):
+                self.execute(kind, name, parts, checkpoint=True)
+            self.run_.assert_not_called()
+            parts.transact.assert_not_called()
+
+    def test_nothing_is_installed_into_an_unfinished_system(self):
+        with tempfile.NamedTemporaryFile() as marker, patch.object(action, "UNFINISHED", Path(marker.name)), \
+                self.assertRaisesRegex(action.StoreError, "did not finish. Install updates first"):
+            action.plan_install(["firefox"])
 
     def test_execution_requires_root_and_plan_errors_are_json(self):
         with patch.object(action.os, "geteuid", return_value=1000):
@@ -174,7 +230,10 @@ class StoreTests(unittest.TestCase):
                 "-Sl": (0, self.SYNC), "-Qei": (0, self.EXPLICIT), "-Qmq": (0, "yay\n"),
                 "-Qu": (0 if upgrades else 1, upgrades),
             }
-            if args[0] == "/usr/bin/findmnt":
+            if args == [store_ui.UPDATE, "status", "--json"]:
+                callback(0, json.dumps({"texts": {"state": "Kazeni 0.52.0 is waiting.", "problem": "",
+                                                  "origin": "From a copy."}}), "")
+            elif args[0] == "/usr/bin/findmnt":
                 callback(0, "btrfs /@\n", "")
             elif args[0] == store_ui.PACMAN and args[1] in answers:
                 callback(*answers[args[1]], "")

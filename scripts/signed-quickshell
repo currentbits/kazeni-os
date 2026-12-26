@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Copy the Quickshell of an earlier build out of a package source, but only if your own key has signed it.
+# Usage: scripts/signed-quickshell KEY DIRECTORY OUTPUT
+# DIRECTORY can come from anywhere, for example from a USB stick. The files are copied first, so that nobody can
+# exchange them between the check and their use.
+set -euo pipefail
+[[ $# == 3 && -n $1 && $1 != -* && -d $2 && -d $3 ]] || { sed -n '3s/^# //p' "$0" >&2; exit 2; }
+directory=$(cd "$2" && pwd) output=$(cd "$3" && pwd)
+mapfile -t keys < <(gpg --batch --with-colons --list-keys -- "$1" 2>/dev/null |
+    awk -F: '$1=="pub" { primary=1 } $1=="fpr" && primary { print $10; primary=0 }')
+[[ ${#keys[@]} == 1 ]] || { echo "Name exactly one key. ${#keys[@]} match $1." >&2; exit 1; }
+
+signed() {  # Exactly one signature, which is good now, by the chosen key.
+    { gpg --batch --no-auto-key-retrieve --status-fd 1 --verify -- "$1.sig" "$1" 2>/dev/null || true; } |
+        awk -v key="${keys[0]}" '$2=="NEWSIG" { count++ } $2=="GOODSIG" { good++ } $2=="VALIDSIG" { signer=$NF }
+            END { exit !(count==1 && good==1 && signer==key) }'
+}
+
+for found in "$directory"/quickshell-*.pkg.tar.zst; do
+    [[ -f $found && ! -L $found ]] || continue
+    name=${found##*/}
+    if [[ -f $found.sig && ! -L $found.sig ]] && cp -- "$found" "$found.sig" "$output/" && signed "$output/$name"; then
+        continue
+    fi
+    rm -f -- "$output/$name" "$output/$name.sig"
+    echo "$name is not used again, because the key ${keys[0]} has not signed it." >&2
+done

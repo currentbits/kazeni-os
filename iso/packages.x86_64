@@ -16,6 +16,14 @@ fish
 fastfetch
 thunar
 grim
+slurp
+wl-clipboard
+hyprsunset
+brightnessctl
+xdg-user-dirs
+tumbler
+ffmpegthumbnailer
+ristretto
 jq
 git
 less
@@ -25,7 +33,9 @@ whisper-cpp
 espeak-ng
 wireplumber
 upower
+kazeni
 kazeni-desktop
+kazeni-live
 sudo
 pyside6
 btrfs-progs

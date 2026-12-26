@@ -2,6 +2,43 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.51
+
+- An installed system can [update Kazeni itself](docs/package-source.md) together with the packages of Arch, in one step with one recovery entry. There is no public package source yet. You can build a signed one from the source code and add it to your own computers. Until then the updater, Settings and the Store say that Kazeni itself is not updated.
+- The updater refuses a package list from another key, one that is older than the last, and an older version of Kazeni. If no updates are waiting, it makes no checkpoint. If only the source of Kazeni has a problem, such as an expired key, the packages of Arch are still updated.
+- An [interrupted update](docs/recovery.md#if-an-update-is-interrupted) is noticed and repaired. Ctrl+C or a closed terminal no longer ends pacman in the middle of a package. After each change the updater checks the packages, the kernel and the boot image before it says that all is well. Sleep and shutdown wait until then. The Store does the same.
+- The updater describes [every state](docs/recovery.md#if-an-update-is-interrupted) that an interrupted update can leave behind. A repair can be declined and repeated, and it replaces no files of yours. It keeps the record of a package that it cannot install itself, and tells you what to do.
+- The updater and the Store change nothing in a [recovery system](docs/recovery.md#boot-the-previous-system). It shares `/boot` with the main system. The documentation has tested steps to [make a recovery system the main one](docs/recovery.md#make-a-recovery-system-the-main-one).
+- The package source also has [Quickshell](docs/package-source.md#quickshell-and-qt) for the current Qt. The updater stops before it installs a Qt series that no available Quickshell was made for.
+- New signing keys, longer lifetimes and revocations of a source [arrive when you add it again](docs/package-source.md#renew-or-replace-a-key).
+- The running desktop keeps its own version of the interface during an update, until you sign in again.
+- Settings and the Store show the version of Kazeni, where its updates come from and which image virtual machines use.
+- Virtual machines work with an older guest image if its [protocol number](docs/package-source.md#the-image-for-virtual-machines) is accepted. Otherwise Kazeni says that a new image is needed. `kazeni-update guest-image` installs one that you built.
+- The system names itself Kazeni OS and no longer Arch Linux, for example in `/etc/os-release`, `kazeni doctor` and `fastfetch`.
+- Moving from 0.50 to 0.51 needs a new installation. The files of 0.50 do not belong to packages that can be replaced.
+- The installer asks for your [keyboard](docs/install.md#keyboard-and-startup). The layout holds everywhere, including the disk unlock prompt. Setup accepts only passphrase characters that you can type there.
+- The installer also asks for your time zone and for the formats of dates, numbers and paper. The interface stays in English. The clock synchronises over the network after installation.
+- [Keyboard & region](docs/settings.md#keyboard-and-region) in System settings changes all three later. A new keyboard needs the disk passphrase typed with that layout. The new boot image is tested before it replaces the old one, and a change that was cut off is repaired at the next start.
+- The [first start](docs/session.md#first-start) offers Firefox or Chromium and makes your choice the default browser.
+- New and existing accounts get the folders Documents, Downloads, Music, Pictures and Videos.
+- Sign-in and the lock screen show the active keyboard layout.
+- Fixed: the desktop did not lock after five minutes without input, because the service for this never started. The service for graphical password prompts did not start either.
+- [Take a screenshot](docs/daily-use.md#screenshots) of an area, a window or the whole screen with Print Screen. It is saved, copied and can be opened from the message.
+- The [volume, brightness and media keys](docs/daily-use.md#volume-brightness-and-media-keys) work, also while the screen is locked, and show a small indicator. The Control centre has the same controls.
+- [Clipboard history](docs/daily-use.md#clipboard-history) on Super+Shift+V. It stays in memory and leaves out what password managers mark as secret.
+- [Night light](docs/daily-use.md#night-light) in the Control centre, by hand or from 20:00 to 07:00.
+- [All shortcuts](docs/daily-use.md) in one searchable list on Super+F1.
+- Workspaces 1 to 9 on the number keys in every keyboard layout. Alt+Tab, Alt+F4, full screen and keys to move a window to another monitor.
+- [Your own shortcuts and monitor settings](docs/daily-use.md#your-own-shortcuts-and-monitor-settings) in a file that updates do not change.
+- The three wallpapers have 3840 × 2160 pixels and are sharp on high-density screens.
+- Thunar shows previews of pictures and videos, and pictures open in Ristretto.
+- The launcher finds an entry when every typed word matches, so "theme orbit" works. Whole words come first, so "wind" is the theme.
+- Fixed: a mouse pointer that rested on the launcher selected the entry below it. Enter could then run the wrong one, even log you out.
+- The keys for the launcher and the other panels no longer start a program first, so the panels open at once.
+- Ticked boxes in all windows are clear to see.
+- The top bar no longer shows the title of a window on another workspace after you switch to an empty one.
+- Fixed: a CI job in a container could fail with "Invalid cache helper response" although all its steps had passed.
+
 ## 0.50
 
 - Linux jobs can [run their steps in a container](docs/workflows.md#run-the-steps-in-a-container), such as one with Node.js or a C compiler, from an image that you approve first. The container has no network and works together with services, caches and artifacts.

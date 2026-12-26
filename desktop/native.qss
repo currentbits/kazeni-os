@@ -17,3 +17,12 @@ QFileDialog QAbstractItemView, QCalendarWidget QAbstractItemView {
 QFileDialog QHeaderView::section, QCalendarWidget QWidget#qt_calendar_navigationbar {
     background: #253134; color: #d5e0dc; border: none; padding: 5px;
 }
+/* The ticks of the Fusion style are light grey on white. A filled mint square is clear on every surface. */
+QCheckBox::indicator, QAbstractItemView::indicator {
+    width: 16px; height: 16px; border: 1px solid #9db5aa; border-radius: 5px; background: #172124;
+}
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {
+    width: 10px; height: 10px; border: 4px solid #35544c; background: #92d8bd;
+}
+QCheckBox::indicator:disabled, QAbstractItemView::indicator:disabled { border-color: #405155; }
+QCheckBox::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled { background: #6f8f84; }

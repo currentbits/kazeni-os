@@ -1,28 +1,97 @@
-pkgname=kazeni-desktop
-pkgver=0.50.0
+# Everything of Kazeni that an installed system runs, plus what only the live image needs.
+# scripts/build-packages copies the source to tree/ and can choose some of the packages.
+pkgbase=kazeni
+pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
+pkgver=0.51.0
 pkgrel=1
-pkgdesc='Kazeni Hyprland session and Quickshell desktop'
 arch=('any')
+url='https://kazenios.org'
 license=('GPL-3.0-or-later' 'OFL-1.1')
-depends=(hyprland hyprland-guiutils quickshell qt6-imageformats qt6-svg foot fish thunar ttf-dejavu jq)
-options=(!debug)
-package() {
-    local share="$pkgdir/usr/share/kazeni"
-    install -d "$share"
-    install -m644 "$startdir"/{kazeni,native}.qss "$startdir"/setup_*.py "$startdir"/{system_ui,store_ui}.py "$share/"
-    install -Dm755 -t "$pkgdir/usr/local/bin" "$startdir"/kazeni-{hardware,update,store-action}
-    cp -R "$startdir"/{assets,hypr,quickshell,session} "$share/"
-    install -Dm644 "$startdir/Manrope.ttf" "$pkgdir/usr/share/fonts/TTF/Manrope.ttf"
-    install -Dm644 "$startdir/Manrope-OFL.txt" "$pkgdir/usr/share/licenses/$pkgname/Manrope-OFL.txt"
-    install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-    install -Dm644 "$startdir/foot/foot.ini" "$pkgdir/etc/skel/.config/foot/foot.ini"
+options=(!debug !strip)
 
-    install -Dm644 -t "$pkgdir/etc/skel/.config/gtk-3.0" "$startdir"/gtk/{settings.ini,gtk.css}
-    install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" "$startdir"/gtk/90-kazeni.gschema.override
+package_kazeni() {
+    pkgdesc='Kazeni tools for agents, Mission Control, the updater and the identity of the system'
+    # Name every program here that a new version starts to use. An update installs only what is named.
+    depends=(age bash btrfs-progs bubblewrap cryptsetup edk2-ovmf espeak-ng git gnupg less libisoburn libnotify
+             openssl pacman podman pyside6 python python-yaml qemu-hw-display-virtio-gpu
+             qemu-hw-display-virtio-gpu-pci qemu-hw-display-virtio-vga qemu-img qemu-system-x86 qemu-ui-gtk
+             sudo systemd tailscale whisper-cpp)
+    backup=(etc/xdg/fastfetch/config.jsonc)
+    local tree="$startdir/tree" app="$pkgdir/opt/kazeni"
+    cp -R "$tree/packaging/system/." "$pkgdir/"
+    sed -i "s/@VERSION@/$pkgver/" "$pkgdir/etc/os-release"
+    install -d "$pkgdir"/usr/lib/systemd/{system/multi-user,user/basic}.target.wants
+    ln -s ../kazeni-migrate.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    ln -s ../kazeni-migrate.service "$pkgdir/usr/lib/systemd/user/basic.target.wants/"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{update,migrate}
+    install -Dm644 -t "$pkgdir/usr/share/kazeni" "$tree/packaging/source.conf"
+    install -d "$pkgdir"/usr/share/kazeni/migrations/{system,user}
+    cp -R "$tree"/packaging/migrations/{system,user} "$pkgdir/usr/share/kazeni/migrations/"
+    install -Dm644 "$tree/design/assets/kazeni.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/kazeni.svg"
 
+    # The installer adds the image for virtual machines to out/.
+    install -d "$app"/{desktop,design/assets,scripts/windows-js,out}
+    cp -R "$tree/kazeni" "$app/"
+    cp -R "$tree"/desktop/{windows,Manrope.ttf,native.qss} "$app/desktop/"
+    install -m644 -t "$app/design/assets" "$tree"/design/assets/{kazeni.svg,fox.webp,manrope.woff2}
+    install -m755 -t "$app/scripts" "$tree/scripts/kazeni-mcp"
+    # The builder for ci images setup. It contains no Windows files.
+    install -m644 -t "$app/scripts" "$tree"/scripts/windows-{image.py,tools.json}
+    install -m644 -t "$app/scripts/windows-js" "$tree"/scripts/windows-js/package{,-lock}.json
+    install -m644 "$tree/LICENSE" "$app/"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$tree/LICENSE" "$tree/design/assets/Manrope-OFL.txt"
+}
+
+package_kazeni-desktop() {
+    pkgdesc='Kazeni desktop with Hyprland and Quickshell'
+    depends=("kazeni=$pkgver-$pkgrel" accountsservice blueman bluez bluez-utils brightnessctl cage fastfetch
+             ffmpegthumbnailer fish foot greetd grim hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
+             hyprsunset jq kbd libglvnd libnotify libxkbcommon mesa mkinitcpio networkmanager
+             nm-connection-editor pavucontrol pipewire-audio pipewire-pulse qt6-imageformats qt6-svg quickshell
+             ristretto slurp thunar ttf-dejavu tumbler upower wireplumber wl-clipboard xdg-user-dirs)
+    # An owner may change what new accounts start with. The migration record there has to follow the version.
+    backup=(etc/skel/.config/foot/foot.ini etc/skel/.config/gtk-3.0/{settings.ini,gtk.css}
+            etc/skel/.local/state/kazeni/shell.json)
+    local tree="$startdir/tree" share="$pkgdir/usr/share/kazeni"
+    install -d "$share/assets"
+    install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree"/desktop/setup_*.py \
+        "$tree"/desktop/{system_ui,store_ui}.py "$share/"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region}
+    install -dm750 "$pkgdir/etc/sudoers.d"
+    install -m440 "$tree/desktop/kazeni-region.sudoers" "$pkgdir/etc/sudoers.d/kazeni-region"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-region-repair.service"
+    install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../kazeni-region-repair.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    install -Dm644 "$tree/desktop/session/xdg-user-dirs.conf" \
+        "$pkgdir/usr/lib/systemd/user/xdg-user-dirs.service.d/kazeni.conf"
+    cp -R "$tree"/desktop/{hypr,quickshell,session} "$share/"
+    install -m644 -t "$share/assets" \
+        "$tree"/design/assets/{wind.webp,orbit.webp,porcelain.webp,fox.webp,kazeni.svg}
+    install -Dm644 -t "$pkgdir/usr/share/wayland-sessions" "$tree/desktop/session/kazeni.desktop"
+    install -Dm755 "$tree/desktop/session-check" "$pkgdir/usr/bin/kazeni-session-check"
+    install -Dm644 -t "$pkgdir/usr/share/fonts/TTF" "$tree/desktop/Manrope.ttf"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$tree/design/assets/Manrope-OFL.txt" "$tree/LICENSE"
+    install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" "$tree/desktop/gtk/90-kazeni.gschema.override"
+    install -Dm644 "$tree/desktop/mimeapps.list" "$pkgdir/usr/share/applications/hyprland-mimeapps.list"
+
+    install -Dm644 -t "$pkgdir/etc/skel/.config/foot" "$tree/desktop/foot/foot.ini"
+    install -Dm644 -t "$pkgdir/etc/skel/.config/gtk-3.0" "$tree"/desktop/gtk/{settings.ini,gtk.css}
     install -d -m700 "$pkgdir/etc/skel/.local/state/kazeni"
     echo '{}' > "$pkgdir/etc/skel/.local/state/kazeni/shell.json"
-    install -Dm755 "$startdir/session-check" "$pkgdir/usr/bin/kazeni-session-check"
-    install -Dm755 "$startdir/task-agent" "$pkgdir/usr/bin/kazeni-task-agent"
-    install -Dm755 "$startdir/coding-agent" "$pkgdir/usr/bin/kazeni-coding-agent"
+    # A new account starts with the settings of this version, so earlier migrations are not for it.
+    echo "{\"position\": \"$pkgver\"}" > "$pkgdir/etc/skel/.local/state/kazeni/migrations.json"
+}
+
+# The live session, the installer and the programs inside an agent's guest. The installer removes it.
+package_kazeni-live() {
+    pkgdesc='Kazeni live session, installer and guest programs'
+    depends=("kazeni-desktop=$pkgver-$pkgrel" arch-install-scripts dosfstools mkinitcpio-archiso squashfs-tools)
+    local tree="$startdir/tree"
+    install -d "$pkgdir/etc"
+    install -d -m750 "$pkgdir/etc/sudoers.d"
+    cp -R "$tree/live/." "$pkgdir/"
+    chmod 440 "$pkgdir/etc/sudoers.d/kazeni-live"
+    install -Dm755 "$tree/desktop/task-agent" "$pkgdir/usr/bin/kazeni-task-agent"
+    install -Dm755 "$tree/desktop/coding-agent" "$pkgdir/usr/bin/kazeni-coding-agent"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$tree/LICENSE"
 }

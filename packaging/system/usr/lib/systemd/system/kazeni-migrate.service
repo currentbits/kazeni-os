@@ -1,0 +1,9 @@
+[Unit]
+Description=Finish an interrupted Kazeni update
+ConditionPathExists=/etc/kazeni-installed
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-migrate system
+TimeoutStartSec=11min

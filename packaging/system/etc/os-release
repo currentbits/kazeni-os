@@ -1,0 +1,9 @@
+NAME="Kazeni OS"
+PRETTY_NAME="Kazeni OS"
+ID=kazeni
+ID_LIKE=arch
+VERSION="@VERSION@"
+VERSION_ID=@VERSION@
+ANSI_COLOR="38;2;255;177;122"
+HOME_URL="https://kazenios.org"
+LOGO=kazeni

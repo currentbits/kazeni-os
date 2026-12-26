@@ -20,6 +20,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kazeni import vm
 
 
+# Keys by their QEMU names, row by row, and what each layout prints on them: plain, Shift and AltGr.
+ROWS = (("grave_accent", *"1234567890", "minus", "equal"),
+        (*"qwertyuiop", "bracket_left", "bracket_right"),
+        (*"asdfghjkl", "semicolon", "apostrophe", "backslash"),
+        ("less", *"zxcvbnm", "comma", "dot", "slash"))
+PRINTED = {
+    "us": (("`1234567890-=", "~!@#$%^&*()_+", ""), ("qwertyuiop[]", "QWERTYUIOP{}", ""),
+           ("asdfghjkl;'\\", 'ASDFGHJKL:"|', ""), (" zxcvbnm,./", " ZXCVBNM<>?", "")),
+    # Dead keys and letters with accents are left out, because this test does not type them.
+    "fr": ((" & \"'(- _  )=", " 1234567890 +", "  ~#{[|`\\^@]}"), ("azertyuiop $", "AZERTYUIOP", ""),
+           ("qsdfghjklm *", "QSDFGHJKLM%", ""), ("<wxcvbn,;:!", ">WXCVBN?./", "")),
+}
+KEYBOARDS = {"fr": ("french", "paris", "Europe/Paris"), "us": ("english (us)", "new york", "America/New_York")}
+
+
+def key_map(layout):
+    keys = {" ": ("spc",), "\n": ("ret",), "\t": ("tab",)}
+    for names, printed in zip(ROWS, PRINTED[layout]):
+        for held, characters in zip(((), ("shift",), ("alt_r",)), printed):
+            for name, character in zip(names, characters):
+                if character != " ":
+                    keys.setdefault(character, (*held, name))
+    return keys
+
+
 def recovery_text(line):
     def shape(letter):
         box = letter.point(lambda p: 255 if p >= 100 else 0).getbbox()
@@ -66,18 +91,27 @@ def recovery_text(line):
 
 
 class Console:
+    network = "none"
+
     def __init__(self, path, output):
         self.path = path
         self.output = output
+        self.use("us")
+
+    def use(self, layout):
+        """Type with this keyboard layout from now on."""
+        self.layout = layout
+        self.keys = key_map(layout)
 
     @contextmanager
     def boot(self, name, image=None):
         code, template = vm.find_firmware()
-        if name != "recovery":
+        # A recovery boot follows a one-time choice that the previous boot stored in the firmware.
+        if not name.startswith("recovery"):
             shutil.copyfile(template, self.path / "vars.fd")
         args = [
             "qemu-system-x86_64", "-no-user-config", "-machine", "q35,accel=kvm",
-            "-m", "3072M", "-smp", "3", "-cpu", "host", "-display", "none", "-nic", "none",
+            "-m", "3072M", "-smp", "3", "-cpu", "host", "-display", "none", "-nic", self.network,
             "-vga", "none", "-device", "virtio-vga", "-device", "virtio-rng-pci",
             "-monitor", "none", "-qmp", "unix:monitor,server=on,wait=off", "-no-reboot",
             "-serial", "file:" + str(self.output / (name + ".log")),
@@ -106,19 +140,14 @@ class Console:
                 time.sleep(.18)
             for action in actions:
                 if isinstance(action, tuple):
-                    key(*action)
+                    # A shortcut belongs to the letter, wherever the layout puts it.
+                    key(*(self.keys[part][-1] if len(part) == 1 else part for part in action))
                     time.sleep(.15)
                 elif isinstance(action, (float, int)):
                     time.sleep(action)
                 else:
                     for ch in action:
-                        if ch in "&!*":
-                            key("shift", {"&": "7", "!": "1", "*": "8"}[ch])
-                        elif ch.isupper():
-                            key("shift", ch.lower())
-                        else:
-                            key({" ": "spc", "/": "slash", "-": "minus", ".": "dot", "'": "apostrophe",
-                                 "\n": "ret", "\t": "tab"}.get(ch, ch))
+                        key(*self.keys[ch])
 
     def capture(self, name):
         frame = self.output / (name + ".png")
@@ -138,7 +167,7 @@ class Console:
         while time.monotonic() < deadline:
             time.sleep(4 if timeout > 120 else 1)
             pixels = self.private_frame()
-            layout = "6" if name in {"checkpoint", "rollback", "home", "preferences"} else "3"
+            layout = "6" if name in {"checkpoint", "rollback", "home", "preferences", "region-files", "idle-lock"} else "3"
             scan = pixels
             if name == "launcher":
                 # The wallpaper interferes with page segmentation on the dark launcher.
@@ -188,6 +217,7 @@ class Console:
         raise RuntimeError("Could not read the temporary recovery key")
 
     def login(self, password, key, *, reject_first=False):
+        # This prompt runs in the initramfs, with the console keymap that belongs to the layout.
         self.expect("unlock", "passphrase", 120)
         self.send(2, key, "\n")
         self.expect("login", "Switch user", 120)
@@ -197,9 +227,11 @@ class Console:
         self.send(password, "\n")
 
 
-def exercise(machine, image):
-    password = secrets.token_hex(10)
-    phrase = secrets.token_hex(10)
+def install(machine, image, first="us"):
+    search, city, _ = KEYBOARDS[first]
+    # Digits, the dash and these letters and symbols are on other keys in the other layout.
+    password = secrets.token_hex(8) + "-aqzwm"
+    phrase = secrets.token_hex(8) + "-AQZWM,;:!("
     with machine.boot("live", image):
         serial = machine.output / "live.log"
         for _ in range(300):
@@ -212,7 +244,17 @@ def exercise(machine, image):
         machine.send(("meta_l", "spc"))
         machine.expect("launcher", "Install Kazeni")
         machine.send("install kazeni", .5, "\n")
-        machine.expect("installer", "Find blank disks")
+        machine.expect("installer", "Get started")
+        machine.send(("spc",))
+        machine.expect("keyboard", "Choose your keyboard")
+        machine.send(search, 1, "\n", 1)
+        machine.use(first)
+        machine.send("qwerty azerty 12-90")
+        machine.expect("keyboard-tried", "qwerty azerty 12-90")
+        machine.send("\t\t", ("spc",))
+        machine.expect("region", "Time zone and formats")
+        machine.send(city, 1, "\n\n\t")
+        machine.expect("region-chosen", "567,89" if first == "fr" else "567.89")
         machine.send(("spc",))
         machine.expect("scan", "Only blank disks")
         machine.send(("down",))
@@ -227,6 +269,14 @@ def exercise(machine, image):
         machine.expect("confirmation", "Confirm disk erasure")
         machine.send("ERASE /dev/vda\t\t", ("spc",))
         machine.expect("installed", "Kazeni is installed", 720)
+    return password, phrase, recovery
+
+
+def exercise(machine, image, first):
+    # Install with one layout and change to the other later, so that both must unlock the disk.
+    second = "us" if first == "fr" else "fr"
+    zone = KEYBOARDS[first][2]
+    password, phrase, recovery = install(machine, image, first)
     with machine.boot("installed"):
         machine.login(password, phrase, reject_first=True)
         machine.expect("welcome", "Make Kazeni yours", 90)
@@ -236,15 +286,24 @@ def exercise(machine, image):
         machine.expect("rejected", "Authentication failed")
         machine.send(password, "\n")
         machine.expect("unlocked", "Make Kazeni yours")
-        machine.send(("meta_l", "q"), 1, ("meta_l", "ret"))
+        machine.send(("shift", "tab"), ("spc",))
+        machine.expect("browser", "Connect to a network, or skip")
+        machine.send(("shift", "tab"), ("spc",), 1, ("meta_l", "ret"))
         machine.expect("terminal", "Welcome to fish")
+        machine.send("timedatectl show -p Timezone -p NTP; locale -k thousands_sep first_weekday; ls\n")
+        machine.expect("region-files", "Timezone=" + zone)
+        machine.expect("region-files", "NTP=yes", 5)
+        machine.expect("region-files", "Downloads", 5)
+        machine.send("clear; pgrep -l hypr\n")
+        machine.expect("idle-lock", "hypridle")
+        machine.send("clear\n")
         shell = "qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni "
         machine.send(shell + "setDesktopPreference wallpaper Orbit\n", 2)
         machine.send("kazeni-settings\n")
         machine.expect("settings", "Wireless networks")
         machine.send(("meta_l", "f"), 1, ("end",), ("up",))
         machine.expect("hardware", "Check complete")
-        machine.send(("up",), 2)
+        machine.send(("up",), ("up",), 2)
         machine.expect("appearance", "Orbit")
         machine.send(("end",))
         machine.expect("updates", "Booted into the main Kazeni system")
@@ -257,9 +316,31 @@ def exercise(machine, image):
         machine.send(password, "\n", 2)
         machine.send("touch /etc/before\nkazeni-update --checkpoint-only\n")
         machine.expect("checkpoint", "Recovery entry", 90)
-        machine.send("cd /boot/loader/entries\nbootctl set-oneshot kazeni-recovery*.conf\n", 1)
-        machine.send("touch /etc/after /home/tester/kept\nsync\n", 2, "systemctl poweroff\n")
+        machine.send("touch /etc/after /home/tester/kept\nsync\nexit\n", 1)
+        # The checkpoint keeps the first layout. Change the main system to the second one.
+        machine.send("kazeni-settings\n")
+        machine.expect("settings-again", "Wireless networks")
+        machine.send(("meta_l", "f"), 1, ("end",), ("up",), ("up",), 2, "\t")
+        machine.send(KEYBOARDS[second][0], 1, "\n", 1)
+        machine.use(second)
+        machine.send("qwerty 12-90")
+        machine.expect("keyboard-changed", "prove that you can still unlock")
+        machine.send("\t", phrase, "\t\t\t", password, "\n")
+        machine.expect("keyboard-saved", "Saved", 180)
+        machine.send(("meta_l", "q"), 2, "systemctl poweroff\n")
         machine.guest.wait(timeout=45)
+    with machine.boot("changed"):
+        machine.login(password, phrase)
+        time.sleep(18)
+        machine.send(("meta_l", "ret"))
+        machine.expect("changed-terminal", "Welcome to fish")
+        machine.send("sudo -i\n")
+        machine.expect("changed-sudo", "password for tester")
+        machine.send(password, "\n", 2)
+        machine.send("cd /boot/loader/entries\nbootctl set-oneshot kazeni-recovery*.conf\n", 1,
+                     "sync\nsystemctl poweroff\n")
+        machine.guest.wait(timeout=45)
+    machine.use(first)
     with machine.boot("recovery"):
         machine.login(password, recovery)
         if b"Kazeni recovery" not in (machine.output / "recovery.log").read_bytes():
@@ -283,13 +364,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--keyboard", choices=sorted(KEYBOARDS), default="fr",
+                        help="layout to install with. The test changes to the other one afterwards")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="kazeni-install-", dir=output) as temp:
         path = Path(temp)
         subprocess.run(["qemu-img", "create", "-f", "qcow2", "target.qcow2", "32G"], cwd=path, check=True)
-        exercise(Console(path, output), args.image.resolve(strict=True))
+        exercise(Console(path, output), args.image.resolve(strict=True), args.keyboard)
 
 
 if __name__ == "__main__":

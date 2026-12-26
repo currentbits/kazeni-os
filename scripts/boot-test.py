@@ -89,6 +89,17 @@ def capture(qmp_socket, output, *, launcher):
                         check_transition(other, frame)
                     return frame
 
+            def unchanged_frame(name, previous):
+                # Until a panel has closed, its dimmed desktop also differs from the plain one.
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline:
+                    time.sleep(0.3)
+                    try:
+                        check_transition(previous, snapshot(name))
+                    except RuntimeError:
+                        return
+                raise RuntimeError(f"{name}.ppm did not return to {previous.name}")
+
             desktop = snapshot("desktop")
             if launcher:
                 # Check the panel over Wind, where the full popup contrasts with
@@ -96,11 +107,12 @@ def capture(qmp_socket, output, *, launcher):
                 press("meta_l", "k")
                 changed_frame("kitsu", desktop)
                 press("esc")
-                time.sleep(0.6)
+                unchanged_frame("closed", desktop)
                 press("meta_l", "spc")
                 menu = changed_frame("launcher", desktop)
                 for key in "orbit":
                     press(key)
+                changed_frame("typed", menu)
                 press("ret")
                 orbit = changed_frame("orbit", menu, desktop)
                 press("meta_l", "ret")
@@ -132,8 +144,8 @@ def capture(qmp_socket, output, *, launcher):
 def boot_test(image, output, timeout, *, interactive=False):
     code, vars_template = find_firmware()
     output.mkdir(parents=True, exist_ok=True)
-    artifact_names = ("desktop.ppm", "launcher.ppm", "orbit.ppm", "terminal-empty.ppm", "terminal.ppm",
-                      "tiles.ppm", "overview.ppm", "workspace.ppm", "returned.ppm", "commands.ppm",
+    artifact_names = ("desktop.ppm", "closed.ppm", "launcher.ppm", "typed.ppm", "orbit.ppm",
+                      "terminal-empty.ppm", "terminal.ppm", "tiles.ppm", "overview.ppm", "workspace.ppm", "returned.ppm", "commands.ppm",
                       "kitsu.ppm", "serial.log", "qemu.log")
     if any((output / name).exists() or (output / name).is_symlink() for name in artifact_names):
         raise ValueError("Output directory already contains boot-test artifacts")

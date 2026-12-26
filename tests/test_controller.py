@@ -7,6 +7,7 @@ import time
 import unittest
 from unittest.mock import patch, Mock
 
+import guest_iso
 from kazeni import controller, worker, vm
 
 COMMIT = "a" * 40
@@ -169,7 +170,7 @@ class Lifecycle(unittest.TestCase):
         template.write_bytes(b"vars")
         with patch.object(vm, "find_firmware", return_value=(template, template)), \
              patch.object(vm.confine, "launch") as start:
-            vm.launch(self.task, self.root / "iso", False)
+            vm.launch(self.task, guest_iso.write(self.root / "iso"), False)
         args = start.call_args.args[0]
         self.assertEqual(start.call_args.kwargs["readonly"], [template, (self.root / "iso").resolve()])
         self.assertIn("q35,accel=kvm", args)

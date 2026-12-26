@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import guest_iso
 from kazeni import ci_disks, doctor, vm
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +73,7 @@ class MatchesTheCodeTests(unittest.TestCase):
                 (work / name).write_bytes(b"x")
             with patch("kazeni.vm.find_firmware", return_value=(work / "code", work / "vars")), \
                     patch("kazeni.vm.confine.launch", side_effect=lambda args, *_, **__: seen.extend(args)):
-                vm.launch(work, work / "image", False, coding=True, disks=[ci_disks.Disk("x", work / "code")])
+                vm.launch(work, guest_iso.write(work / "image"), False, coding=True, disks=[ci_disks.Disk("x", work / "code")])
         self.assertEqual(devices(seen), set(doctor.DEVICES["agents"]))
         source = (ROOT / "scripts/boot-test.py").read_text()
         self.assertEqual(set(re.findall(r'"-device", "([\w-]+)', source)), set(doctor.DEVICES["boot"]))

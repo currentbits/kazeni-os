@@ -19,6 +19,7 @@ SOURCE = Path("/run/archiso/airootfs")
 MEDIA = Path("/run/archiso/bootmnt")
 MIN_SIZE = 24 * 1024**3
 DISK = re.compile(r"/dev/(?:sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)")
+REGION = "/usr/local/bin/kazeni-region"
 NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,29}[a-z0-9])?")
 
 
@@ -60,7 +61,7 @@ def inventory():
 
 
 def validate(request):
-    fields = {"token", "confirm", "username", "password", "hostname"}
+    fields = {"token", "confirm", "username", "password", "hostname", "keyboard", "timezone", "locale"}
     require(isinstance(request, dict) and request.keys() in (fields, fields | {"passphrase", "recovery"})
             and all(isinstance(v, str) for v in request.values()), "Invalid install request")
     if "passphrase" in request:
@@ -76,6 +77,19 @@ def validate(request):
     require(12 <= len(password) <= 128 and password.isprintable() and ":" not in password
             and password.strip(), "Invalid password")
     return user, password, host
+
+
+def region_request(request, *extra):
+    names = ("keyboard", "timezone", "locale", *extra)
+    return json.dumps({name: request[name] for name in names if name in request}) + "\n"
+
+
+def check_region(request):
+    # The helper compares each value to the lists of the system. It also refuses a
+    # passphrase that the console keymap cannot type at the unlock prompt.
+    result = subprocess.run([REGION, "check"], input=region_request(request, "passphrase"),
+                            text=True, capture_output=True, check=False)
+    require(result.returncode == 0, result.stderr.strip() or "Invalid keyboard, time zone or formats")
 
 
 def select(request, disks):
@@ -144,7 +158,7 @@ def boot_options(root_uuid, luks_uuid):
     return f"{unlock}root=UUID={root_uuid} rootflags=subvol=@ rw"
 
 
-def configure(root, esp, system, user, password, host, luks_uuid):
+def configure(root, esp, system, user, password, host, luks_uuid, region):
     def write(path, content):
         (root / path).write_text(content)
 
@@ -152,12 +166,15 @@ def configure(root, esp, system, user, password, host, luks_uuid):
         return run("arch-chroot", "-r", root, *cmd, **opts)
 
     print("Creating your local account", flush=True)
-    for path in ("etc/systemd/system/getty@tty1.service.d/autologin.conf",
-                 "etc/systemd/journald.conf.d/live.conf", "etc/systemd/system/kazeni-packages.service",
-                 "etc/systemd/system/kazeni-scratch.service", "usr/local/lib/kazeni/scratch",
-                 "etc/udev/rules.d/70-kazeni-task.rules", "etc/sudoers.d/kazeni-live",
-                 "usr/local/bin/kazeni-install", "etc/mkinitcpio.conf.d/archiso.conf"):
-        (root / path).unlink()
+    sync = root / "var/lib/pacman/sync"
+    sync.mkdir(parents=True, exist_ok=True)
+    for repo in ("core.db", "extra.db"):
+        shutil.copy2(root / "usr/local/share/kazeni/offline" / repo, sync / repo)
+    # Its files are the live session, this installer and the guest programs.
+    chroot("pacman", "-Rn", "--noconfirm", "kazeni-live")
+    # The image build adds two lines about the ISO.
+    release = (root / "etc/os-release").read_text().splitlines(keepends=True)
+    write("etc/os-release", "".join(line for line in release if not line.startswith("IMAGE_")))
     # The live session has the same numeric UID outside this target root.
     chroot("userdel", "--force", "live")
     chroot("useradd", "-u", "1000", "-m", "-G", "wheel,kvm", "-s", "/usr/bin/bash", user)
@@ -169,20 +186,17 @@ def configure(root, esp, system, user, password, host, luks_uuid):
     write("etc/hostname", host + "\n")
     write("etc/machine-id", "")
     write("etc/pacman.d/mirrorlist", "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n")
-    sync = root / "var/lib/pacman/sync"
-    sync.mkdir(parents=True, exist_ok=True)
-    for repo in ("core.db", "extra.db"):
-        (root / "usr/local/share/kazeni/offline" / repo).replace(sync / repo)
     print("Preparing the Arch keyring and local networking", flush=True)
     chroot("pacman-key", "--init")
     chroot("pacman-key", "--populate", "archlinux")
-    session = root / "usr/share/kazeni/session"
-    for src, dst in (("greetd.toml", "etc/greetd/config.toml"),
-                     ("kazeni.desktop", "usr/share/wayland-sessions/kazeni.desktop")):
-        shutil.copyfile(session / src, root / dst)
+    chroot("/usr/local/bin/kazeni-update", "source", "builtin")
+    shutil.copyfile(root / "usr/share/kazeni/session/greetd.toml", root / "etc/greetd/config.toml")
     run("systemctl", "--root", root, "enable", "NetworkManager.service", "bluetooth.service",
-        "greetd.service", "getty@tty2.service")
+        "greetd.service", "getty@tty2.service", "systemd-timesyncd.service")
     run("systemctl", "--root", root, "set-default", "graphical.target")
+    print("Setting the keyboard, time zone and formats", flush=True)
+    # The initramfs below takes the keyboard of its unlock prompt from here.
+    chroot(REGION, "install", data=region)
     print("Generating the installed kernel and boot menu", flush=True)
     uuid = run("blkid", "-s", "UUID", "-o", "value", system)
     fat = run("blkid", "-s", "UUID", "-o", "value", esp)
@@ -195,6 +209,8 @@ def configure(root, esp, system, user, password, host, luks_uuid):
         write("etc/mkinitcpio.conf.d/kazeni.conf",
               "HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)\n")
     chroot("mkinitcpio", "-k", kernel.parent.name, "-g", "/boot/initramfs-linux.img")
+    # A boot image without the keymap would ask for the disk passphrase with US English keys.
+    chroot(REGION, "image")
     run("bootctl", "--esp-path=" + str(root / "boot"), "--no-variables", "install")
     write("boot/loader/loader.conf", "default kazeni.conf\ntimeout 4\neditor no\n")
     write("boot/loader/entries/kazeni.conf", "title Kazeni OS\nlinux /vmlinuz-linux\n"
@@ -203,11 +219,12 @@ def configure(root, esp, system, user, password, host, luks_uuid):
           f"initrd /initramfs-linux.img\noptions {boot_options(uuid, luks_uuid)} kazeni.graphics=software\n")
     for path in ("boot/EFI/BOOT/BOOTX64.EFI", "boot/initramfs-linux.img", "boot/vmlinuz-linux"):
         require((root / path).stat().st_size, "Boot assets incomplete")
-    write("etc/kazeni-installed", "0.50.0\n")
+    write("etc/kazeni-installed", "0.51.0\n")
 
 
 def install(request):
     user, password, host = validate(request)
+    check_region(request)
     device = select(request, inventory())
     print("Checking the offline system image", flush=True)
     media, length = media_info()
@@ -226,11 +243,11 @@ def install(request):
         require(run("lsblk", "-ndpo", "PKNAME", part) == device, "Partition identity changed")
     run("mkfs.fat", "-F", "32", esp)
     with volume(system, request) as (mapped, luks_uuid):
-        deploy(mapped, esp, media, length, user, password, host, luks_uuid)
+        deploy(mapped, esp, media, length, user, password, host, luks_uuid, region_request(request))
     print("Installation complete", flush=True)
 
 
-def deploy(system, esp, media, length, user, password, host, luks_uuid):
+def deploy(system, esp, media, length, user, password, host, luks_uuid, region):
     run("mkfs.btrfs", "-L", "Kazeni", system)
     # Never recursively delete a mountpoint, including after a failed unmount.
     root = Path(tempfile.mkdtemp(prefix="kazeni-install-", dir="/run"))
@@ -243,11 +260,11 @@ def deploy(system, esp, media, length, user, password, host, luks_uuid):
             "-dest", root, "-excludes", MEDIA / "kazeni/x86_64/airootfs.sfs",
             "home/live", "etc/pacman.d/gnupg")
         with mounted(root / "home", "-o", "subvol=@home", system), mounted(root / "boot", esp):
-            run("dd", "if=" + media, "of=" + str(root / "opt/kazeni/out/kazeni-0.50.0-x86_64.iso"),
+            run("dd", "if=" + media, "of=" + str(root / "opt/kazeni/out/guest.iso"),
                 "bs=4M", "iflag=count_bytes", "count=" + str(length), "status=none")
-            require((root / "opt/kazeni/out/kazeni-0.50.0-x86_64.iso").stat().st_size == length,
+            require((root / "opt/kazeni/out/guest.iso").stat().st_size == length,
                     "Guest image copy incomplete")
-            configure(root, esp, system, user, password, host, luks_uuid)
+            configure(root, esp, system, user, password, host, luks_uuid, region)
             os.sync()
     root.rmdir()
 
@@ -262,7 +279,9 @@ def main():
     if sys.argv[1:] == ["list"]:
         print(json.dumps(inventory()))
     elif sys.argv[1:] == ["apply"]:
-        with open("/run/kazeni-install.lock", "a") as lock:
+        # Only root may open it. Any program could hold the lock otherwise.
+        fd = os.open("/run/kazeni-install.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(fd, "r+") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             install(json.loads(sys.stdin.buffer.readline(4096)))
     else:

@@ -10,6 +10,7 @@ Singleton {
     id: root
 
     // "" | "launcher" | "settings" | "kitsu" | "notifications" | "agents" | "overview"
+    //    | "clipboard" | "shortcuts"
     property string panel: ""
     // Connector name (e.g. DP-1) of the screen that shows the panel.
     property string screenName: ""
@@ -62,6 +63,11 @@ Singleton {
 
     function files() {
         run(["thunar"]);
+    }
+
+    // Waits until the panel has left the screen.
+    function screenshot(mode) {
+        run(["kazeni-screenshot", mode, "--delay", "0.5"]);
     }
 
     function setTheme(name) {

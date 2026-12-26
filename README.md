@@ -14,14 +14,14 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Development preview, version 0.50.0.** Expect rough edges and changes that break things. Do not use it as your only computer.
+**Development preview, version 0.51.0.** Expect rough edges and changes that break things. Do not use it as your only computer.
 
 | | What to expect |
 | --- | --- |
-| **Works in our trials** | The live desktop, the encrypted installer, updates with checkpoints, virtual machines for agents with patch review, teams of agents, [Mission Control](docs/mission.md), Remote Studio in a browser, Linux and Windows CI, and the command line, [HTTP](docs/studio-api.md) and [MCP](docs/coding.md) interfaces |
+| **Works in our trials** | The live desktop, the encrypted installer, updates of Arch and Kazeni with checkpoints, virtual machines for agents with patch review, teams of agents, [Mission Control](docs/mission.md), Remote Studio in a browser, Linux and Windows CI, and the command line, [HTTP](docs/studio-api.md) and [MCP](docs/coding.md) interfaces |
 | **Tried only in virtual machines** | All of the above. The desktop and installer have not been tested on physical computers. Graphics cards, Wi-Fi, Bluetooth, sound and laptop sleep [still need tests](docs/hardware.md) |
 | **Tried only with stand-ins** | Most agent trials used a scripted model, and most remote trials used several identities on one computer |
-| **Not there** | An ISO to download, signed releases, ARM, Secure Boot, dual boot and macOS workers. Nobody outside the project has audited the isolation |
+| **Not there** | An ISO to download, signed releases, a public source for Kazeni updates, ARM, Secure Boot, dual boot and macOS workers. Nobody outside the project has audited the isolation |
 
 The [roadmap](docs/roadmap.md) lists what is open, and the [isolation review](docs/isolation-review.md) says what was checked.
 

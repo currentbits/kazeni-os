@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -126,9 +127,10 @@ class Steps(unittest.TestCase):
                 self.addCleanup(subprocess.run, ["rm", "-rf", "--", made.root], check=True)
                 self.made = made
                 ci_guest.run_steps(self.guest, self.task, self.data, job, made)
-            self.assertFalse(moved.exists())
+            self.assertEqual(list(moved.iterdir()), [])
+            moved.rmdir()  # A guest ends with its job. Here the checkout is used again.
         finally:
-            if moved.exists():  # A guest ends with a failed job. Here the checkout is used again.
+            if moved.exists():
                 self.checkout.rmdir()
                 moved.rename(self.checkout)
         return read(self.task)["steps"]
@@ -281,6 +283,49 @@ class Steps(unittest.TestCase):
         self.assertEqual(calls, [[["unshare", "chown", "-hR", "0:0", "--", f"{self.checkout}-container",
                                    str(self.home / "kazeni-home")]]])
         self.assertEqual(self.calls("rm"), [["rm", "--force", "--time", "0", "kazeni.job"]])
+
+    def test_a_command_that_starts_at_the_end_keeps_its_directory(self):
+        """The host asks for the state while the helper gives the checkout back. Bash must not add a warning."""
+        waiting = []
+
+        def ask(session, spec, helper):
+            if spec["action"] == "finish":  # This process is in the directory, but its shell starts later.
+                waiting.append(subprocess.Popen(
+                    [sys.executable, "-I", "-c", "import os; input(); os.execvp('bash', ['bash', '-c', 'echo running'])"],
+                    cwd=self.checkout, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+            return self.ask(session, spec, helper)
+
+        real = ci_job_container.JobContainer.__exit__
+
+        def leave(*args):
+            waiting.append(waiting[0].communicate("\n", timeout=30)[0])
+            return real(*args)
+
+        with patch.object(ci_job_container.ci_cache_linux, "run", ask), \
+                patch.object(ci_job_container.JobContainer, "__exit__", leave):
+            self.run_steps(dict(run="echo mine > new"))
+        self.assertEqual(waiting[1], "running\n")
+        self.assertEqual((self.checkout / "new").read_text(), "mine\n")
+
+    def test_the_checkout_never_disappears_while_it_moves(self):
+        Path(ci_job_guest.moved(str(self.checkout))).mkdir()
+        done, missing = threading.Event(), []
+
+        def look():
+            while not done.is_set():
+                if not self.checkout.is_dir():
+                    missing.append(True)
+
+        thread = threading.Thread(target=look)
+        thread.start()
+        try:
+            for _ in range(2000):
+                ci_job_guest.swap(str(self.checkout))
+        finally:
+            done.set()
+            thread.join()
+        self.assertEqual(missing, [])
+        self.assertTrue((self.checkout / "sub dir").is_dir())
 
     def test_failures_of_the_container_end_the_job(self):
         (self.home / "refuse").touch()

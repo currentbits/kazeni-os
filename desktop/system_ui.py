@@ -11,8 +11,13 @@ from PySide6.QtGui import QFontDatabase, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
     QStackedWidget, QVBoxLayout, QWidget,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from setup_region import (  # noqa: E402 - an isolated interpreter does not search this folder
+    FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
 )
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text() + """
@@ -22,6 +27,9 @@ QListWidget::item { padding: 12px 9px; border-radius: 8px; }
 QListWidget::item:hover { background: #273639; }
 QListWidget::item:selected { background: #3a302a; color: #ffbf96; }
 QListWidget:focus { border-color: #ffb17a; }
+QListWidget#picker { background: #182124; border-radius: 10px; padding: 5px; }
+QListWidget#picker::item { padding: 4px 8px; border-radius: 6px; }
+QListWidget#picker::item:selected { background: #243d38; color: #92d8bd; }
 QLabel#wordmark { font-weight: 800; font-size: 20px; }
 QLabel#title { font-size: 30px; font-weight: 800; }
 QFrame#card, QFrame#card QLabel, QFrame#card QCheckBox { background: #1c2729; }
@@ -41,6 +49,7 @@ ICONS = {
     "Audio": "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
     "Display": "M2 4h20v13H2z M12 17v4 M8 21h8",
     "Appearance": "M2 4h20v16H2z M3 18l6-7 4 5 3-3 5 5 M16 8h.1",
+    "Keyboard & region": "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M3 12h18 M12 3q-5 9 0 18 M12 3q5 9 0 18",
     "Hardware": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3 M9 19v3m6-3v3 M2 9h3m-3 6h3 M19 9h3m-3 6h3",
     "Updates & recovery": "M4 10a8.5 8.5 0 1 1 1 7 M4 4v6h6 M12 8v5l3 2",
 }
@@ -66,9 +75,17 @@ WALLPAPERS = ("Theme", *THEMES)
 HARDWARE = "/usr/local/bin/kazeni-hardware"
 
 UPDATE = "/usr/local/bin/kazeni-update"
+SUDO = "/usr/bin/sudo"
+SUDO_PROMPT = "kazeni-account-password:"
+REGION = "/usr/local/bin/kazeni-region"
+REGION_NAMES = {"keyboard": "keyboard", "timezone": "time zone", "locale": "formats"}
+# Kazeni Setup makes this key: eight groups of five digits.
+RECOVERY_KEY = re.compile(r"\s*\d{5}(?:-\d{5}){7}\s*")
+# What sudo adds after any wrong password. The rest of its text is the reason for a refusal.
+SUDO_NOISE = re.compile(r"incorrect password attempt|Sorry, try again|no password was provided|password is required")
 ACTIONS = {
     "Install updates": (
-        "Create a bootable checkpoint, then run the full package upgrade in Terminal.",
+        "Update Kazeni and all packages from Arch together in Terminal. A bootable checkpoint is saved first.",
         [UPDATE],
     ),
     "Create checkpoint": (
@@ -187,6 +204,7 @@ class Settings(QWidget):
         self.build_audio()
         self.build_display()
         self.build_appearance()
+        self.build_region()
         self.build_hardware()
         self.build_recovery()
         self.nav.currentRowChanged.connect(self.select_page)
@@ -212,6 +230,7 @@ class Settings(QWidget):
     def select_page(self, index):
         if index < 0:
             return
+        self.undo_keyboard()
         self.pages.setCurrentIndex(index)
         self.feedback.clear()
         self.refreshers[index]()
@@ -575,6 +594,259 @@ class Settings(QWidget):
 
         self.query([*SHELL, *args], received)
 
+    def build_region(self):
+        self.region = None
+        self.region_process = None
+        self.pickers = {}
+        page = self.page("Keyboard & region", "Keyboard and region", FORMATS_NOTE, self.refresh_region)
+        self.region_page = page
+        self.region_body = page.parentWidget()
+        # The search fields scroll into view by themselves, so Tab goes straight to the first one.
+        self.pages.widget(self.pages.count() - 1).setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def refresh_region(self):
+        # Fill the long lists when the page opens for the first time.
+        if self.region is None:
+            self.fill_region()
+        if self.region_process is None:
+            self.session_keyboard = region.current()["keyboard"]
+            self.read_region()
+
+    def read_region(self):
+        self.region = region.current()
+        for name, picker in self.pickers.items():
+            picker.select(self.region[name])
+        self.forget_keys()
+        self.describe_region()
+
+    def forget_keys(self):
+        """Secrets typed with one layout prove nothing about another one."""
+        self.recovery_accepted = False
+        for field in (self.attempt, self.disk_key, self.account_key):
+            field.clear()
+
+    def fill_region(self):
+        page = self.region_page
+        for name, title, items, placeholder in (
+            ("keyboard", "Keyboard layout", region.keyboards, "Search, for example German"),
+            ("timezone", "Time zone", region.timezones, "Search a city or country"),
+            ("locale", "Formats", region.locales, "Search a language or country"),
+        ):
+            card = self.card(page, title)
+            picker = self.pickers[name] = Picker(title, items(), "", placeholder, 4)
+            card.addWidget(picker)
+            if name == "keyboard":
+                self.keyboard_note = label("")
+                card.addWidget(self.keyboard_note)
+                self.attempt = QLineEdit()
+                self.attempt.setAccessibleName("Try the keyboard")
+                self.attempt.setPlaceholderText("Try it here")
+                card.addWidget(self.attempt)
+                self.disk_note = label("")
+                card.addWidget(self.disk_note)
+                self.disk_key = DiskKeyEdit()
+                self.disk_key.setAccessibleName("Disk passphrase")
+                self.disk_key.setPlaceholderText("Disk passphrase")
+                self.disk_key.keypad.connect(lambda: self.tell_region(
+                    "Use the number row. The keypad may not work at startup.", self.disk_key))
+                self.disk_key.returnPressed.connect(self.apply_region)
+                card.addWidget(self.disk_key)
+                picker.chosen.connect(self.try_keyboard)
+            elif name == "timezone":
+                self.zone_note = label("")
+                card.addWidget(self.zone_note)
+                picker.chosen.connect(lambda _: self.describe_region())
+            else:
+                self.formats_note = label("")
+                card.addWidget(self.formats_note)
+                picker.chosen.connect(lambda _: self.describe_region())
+        self.account_key = QLineEdit()
+        self.account_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.account_key.setAccessibleName("Your account password")
+        self.account_key.setPlaceholderText("Your account password")
+        self.account_key.returnPressed.connect(self.apply_region)
+        page.addWidget(self.account_key)
+        self.region_status = label("")
+        page.addWidget(self.region_status)
+        self.region_apply = self.button(page, "Apply", self.apply_region)
+        page.addStretch()
+
+    def try_keyboard(self, keyboard):
+        """Use the layout in this session at once. It is kept only after Apply."""
+        error = switch_layout(keyboard)
+        if error:
+            self.pickers["keyboard"].select(self.session_keyboard)
+        else:
+            self.session_keyboard = keyboard
+        self.forget_keys()
+        self.describe_region()
+        self.region_status.setText(error)
+
+    def undo_keyboard(self):
+        if self.region and self.region_process is None and self.session_keyboard != self.region["keyboard"]:
+            if not switch_layout(self.region["keyboard"]):
+                self.session_keyboard = self.region["keyboard"]
+
+    def region_changes(self):
+        # A picker without a choice stands for a value that is not in its list. That value stays.
+        return {name: picker.committed for name, picker in self.pickers.items()
+                if picker.committed not in ("", self.region[name])}
+
+    def describe_region(self):
+        changes = self.region_changes()
+        keyboard = self.pickers["keyboard"].committed
+        interrupted = region.interrupted()
+        self.keyboard_note.setText(
+            "The last keyboard change was cut off. Type your account password and press Apply to put it right."
+            if interrupted else paired_note(keyboard) if keyboard else self.unlisted("keyboard"))
+        self.keyboard_note.setVisible(bool(self.keyboard_note.text()))
+        zone = self.pickers["timezone"].committed
+        self.zone_note.setText(zone_sample(zone) if zone else self.unlisted("timezone"))
+        locale = self.pickers["locale"].committed
+        self.formats_note.setText(f"{format_sample(locale)}. New formats apply after you sign in again." if locale
+                                  else self.unlisted("locale") or "Choose a country to set its formats.")
+        # The unlock prompt changes too, so prove that the passphrase can be typed with this layout.
+        locked = "keyboard" in changes and region.encrypted_volume() is not None
+        self.disk_note.setText("The disk unlock prompt changes too. Type your disk passphrase with this layout "
+                               "to prove that you can still unlock the disk.")
+        self.disk_note.setVisible(locked)
+        self.disk_key.setVisible(locked)
+        self.region_status.clear()
+        self.region_apply.setEnabled(bool(changes) or interrupted)
+        self.account_key.setEnabled(bool(changes) or interrupted)
+
+    def unlisted(self, name):
+        value = self.region[name]
+        return f"In use now: {value}. It is not in this list, and it stays until you choose another one." if value else ""
+
+    def tell_region(self, message, field=None):
+        """Show a message where the user looks next. The page is longer than a small display."""
+        self.region_status.setText(message)
+        if field is not None:
+            field.setFocus()
+        target, margin = self.region_apply, 50
+        if field is self.disk_key:
+            self.disk_note.setText(message)
+            target, margin = field, 90
+        scroll = self.pages.widget(self.nav.currentRow())
+        QTimer.singleShot(0, scroll, lambda: scroll.ensureWidgetVisible(target, 0, margin))
+
+    def apply_region(self):
+        for picker in self.pickers.values():
+            picker.commit()
+        request = self.region_changes()
+        if not request and not region.interrupted() or self.region_process is not None:
+            return
+        if "keyboard" in request and region.encrypted_volume():
+            request["passphrase"] = self.disk_key.text()
+            if not request["passphrase"]:
+                self.tell_region("Type your disk passphrase first.", self.disk_key)
+                return
+        password = self.account_key.text()
+        if not password:
+            self.tell_region("Type your account password to apply this.", self.account_key)
+            return
+        if "keyboard" in request:
+            try:
+                problem = self.keyboard_problem(request["keyboard"], request.get("passphrase", ""), password)
+            except (OSError, region.RegionError) as error:
+                problem = str(error)
+            if problem:
+                self.tell_region(problem, self.region_apply if self.recovery_accepted else self.account_key)
+                return
+        self.tell_region("Applying. A new keyboard also updates the boot image, which takes about a minute.")
+        self.region_body.setEnabled(False)
+        self.region_errors = ""
+        self.region_started = False
+        self.region_secrets = [password.encode() + b"\n", json.dumps(request).encode() + b"\n"]
+        process = self.region_process = QProcess(self)
+        process.readyReadStandardError.connect(self.region_prompted)
+        process.readyReadStandardOutput.connect(self.region_ready)
+        process.finished.connect(lambda code, _: self.region_applied(code == 0))
+        process.errorOccurred.connect(
+            lambda error: self.region_applied(False) if error == QProcess.ProcessError.FailedToStart else None)
+        # A graphical administrator prompt needs a working GPU, which many virtual machines lack.
+        process.start(SUDO, ["-k", "-S", "-p", SUDO_PROMPT, "--", REGION, "apply"])
+
+    def keyboard_problem(self, keyboard, key, password):
+        """What the owner must know before this layout becomes the one for startup and sign-in."""
+        if not region.desktop_accepts(keyboard, password):
+            return ("Your account password has characters that this layout cannot type, so you could not sign in. "
+                    "Choose another layout, or change the password first: run passwd in Terminal.")
+        if not RECOVERY_KEY.fullmatch(key) or self.recovery_accepted:
+            return ""
+        self.recovery_accepted = True
+        missing = " ".join(region.missing(keyboard))
+        return ("You typed the recovery key, so Kazeni cannot check your disk passphrase. "
+                + (f"At startup this layout cannot type {missing} or letters with accents. "
+                   if missing else "At startup this layout cannot type letters with accents. ")
+                + "If your passphrase has one of them, only the recovery key will unlock the disk. "
+                "Press Apply again to continue.")
+
+    def region_prompted(self):
+        """Answer the first question of sudo. A second one means that the password was wrong."""
+        prompts = self.region_errors.count(SUDO_PROMPT)
+        self.region_errors += bytes(self.region_process.readAllStandardError()).decode("utf-8", "replace")
+        if self.region_errors.count(SUDO_PROMPT) == prompts:
+            return
+        if prompts == 0 and self.region_errors.count(SUDO_PROMPT) == 1 and self.region_secrets:
+            self.region_process.write(self.region_secrets.pop(0))
+        else:
+            self.region_secrets = []
+            self.region_process.closeWriteChannel()
+
+    def region_ready(self):
+        """The helper runs as administrator and waits for the request."""
+        if b"ready" in bytes(self.region_process.readAllStandardOutput()) and self.region_secrets:
+            self.region_process.write(self.region_secrets[-1])
+            self.region_secrets = []
+            self.region_started = True
+            self.region_process.closeWriteChannel()
+
+    def region_applied(self, ok):
+        if self.region_process is None:
+            return
+        self.region_errors += bytes(self.region_process.readAllStandardError()).decode("utf-8", "replace")
+        process, self.region_process = self.region_process, None
+        process.deleteLater()
+        self.region_secrets = []
+        self.region_body.setEnabled(True)
+        # Read the state again: a change can also fail when a part of it is already done.
+        request = self.region_changes()
+        self.region = region.current()
+        left = self.region_changes()
+        lines = [line.strip() for line in self.region_errors.replace(SUDO_PROMPT, "\n").splitlines() if line.strip()]
+        if ok:
+            message = "Saved." if request else "The interrupted change is put right."
+            self.read_region()
+            # After a repair the desktop may still use the layout that an earlier window tried.
+            if not request or self.session_keyboard != self.region["keyboard"]:
+                message = switch_layout(self.region["keyboard"]) or message
+                self.session_keyboard = self.region["keyboard"]
+        elif not self.region_started and SUDO_PROMPT in self.region_errors:
+            reason = " ".join(line for line in lines if not SUDO_NOISE.search(line))
+            message = f"{reason} Nothing was changed.".lstrip() if reason else (
+                "That is not your account password. Nothing was changed. "
+                "Three mistakes lock your account for ten minutes.")
+        else:
+            done = [REGION_NAMES[name] for name in request if name not in left]
+            open_ = [REGION_NAMES[name] for name in request if name in left]
+            message = " ".join(filter(None, (
+                lines[-1] if lines else "The settings could not be changed.",
+                f"Changed: {', '.join(done)}." if done else "",
+                f"Not changed: {', '.join(open_)}." if open_ else "")))
+        self.forget_keys()
+        self.describe_region()
+        # The secrets were cleared, so continue at the first one that must be typed again.
+        self.tell_region(message, self.nav if ok else self.account_key if self.disk_key.isHidden() else self.disk_key)
+
+    def closeEvent(self, event):
+        if self.region_process is not None:
+            event.ignore()
+            return
+        self.undo_keyboard()
+        super().closeEvent(event)
+
     def build_hardware(self):
         page = self.page("Hardware", "Hardware diagnostics",
                          "Check device availability and system storage. Results stay on this computer.",
@@ -681,6 +953,10 @@ class Settings(QWidget):
                          self.refresh_recovery)
         self.system_state = label("")
         page.addWidget(self.system_state)
+        card = self.card(page, "Kazeni OS")
+        self.kazeni_texts = label("Reading the installed version…")
+        self.kazeni_texts.setAccessibleName("Kazeni version and update source")
+        card.addWidget(self.kazeni_texts)
         self.recovery_buttons = {}
         for title, names in (
             ("Package updates", ("Install updates", "Create checkpoint")),
@@ -705,7 +981,16 @@ class Settings(QWidget):
             for name, button in self.recovery_buttons.items():
                 button.setEnabled(main or (recovery and ACTIONS[name][1][0] != UPDATE))
 
+        self.query([UPDATE, "status", "--json"], self.show_kazeni, 20000)
         self.query(["/usr/bin/findmnt", "-nro", "FSTYPE,FSROOT", "--mountpoint", "/"], received)
+
+    def show_kazeni(self, ok, result):
+        try:
+            texts = json.loads(result)["texts"] if ok else {}
+            lines = [texts[name] for name in ("state", "problem", "origin", "machines") if texts[name]]
+        except (KeyError, TypeError, ValueError):
+            lines = ["The version of Kazeni is unknown. Run kazeni-update status in Terminal to see why."]
+        self.kazeni_texts.setText("\n\n".join(lines))
 
     def confirm_action(self, name):
         reply = QMessageBox.question(

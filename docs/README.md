@@ -9,7 +9,8 @@ A few pages describe plans and not finished features. They are listed under [Des
 ### The desktop
 
 - [Live image](live.md): build it, start it, keyboard shortcuts
-- [Install](install.md), [sign in and lock](session.md), [system settings](settings.md), [updates and recovery](recovery.md)
+- [Everyday keys and tools](daily-use.md): shortcuts, screenshots, clipboard history, night light and your own settings
+- [Install](install.md), [sign in and lock](session.md), [system settings](settings.md), [updates and recovery](recovery.md), [package source](package-source.md)
 - [Kazeni Store](store.md), [notifications](notifications.md), [window overview](overview.md), [agent commands](commands.md), [Kitsu, the desktop fox](kitsu.md)
 
 ### A first agent

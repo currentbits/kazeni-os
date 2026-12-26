@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+import guest_iso
 from kazeni import ci_disks, ci_guest, vm
 from kazeni.ci_disks import Disk, GIB
 
@@ -103,7 +104,7 @@ class Disks(unittest.TestCase):
         disks = [Disk("input", self.media), ci_disks.create(self.work, "scratch", 4 * GIB)]
         with patch.object(vm, "find_firmware", return_value=(firmware, firmware)), \
                 patch.object(vm.confine, "launch") as start:
-            vm.launch(self.work, self.root / "iso", False, coding=True, disks=disks)
+            vm.launch(self.work, guest_iso.write(self.root / "iso"), False, coding=True, disks=disks)
         args, options = start.call_args.args[0], start.call_args.kwargs
         drive = next(arg for arg in args if arg.startswith("if=none,id=ci-input,"))
         self.assertIn("readonly=on", drive)

@@ -368,6 +368,7 @@ FocusScope {
             Image {
                 anchors.fill: parent
                 source: root.wallpaper
+                sourceSize.width: Math.ceil(Screen.width * Screen.devicePixelRatio)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 opacity: status === Image.Ready ? 0.32 : 0

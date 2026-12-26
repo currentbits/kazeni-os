@@ -8,7 +8,7 @@ This page lists what a Kazeni release contains, what you must get yourself, and 
 
 | Part | In the source | In the ISO |
 | --- | --- | --- |
-| Kazeni's own code | Yes | Yes, in `kazeni-desktop` and `/opt/kazeni` |
+| Kazeni's own code | Yes | Yes, in the packages `kazeni`, `kazeni-desktop` and `kazeni-live` |
 | Arch Linux packages | No, only their names | Yes, unmodified |
 | Quickshell | Build recipe only | Yes, rebuilt from its source |
 | Fonts and Kazeni's artwork | Yes | Yes |
@@ -72,20 +72,20 @@ This checks the working tree, every version of every file in the Git history, an
 
 It exits with 0 if nothing was found, 1 if something was found and 2 if the check could not finish. A shallow clone or a damaged ISO counts as unfinished.
 
-On 24 December 2026 the source, its history and the 0.50.0 ISO passed.
+On 25 December 2026 the source, its history and the 0.51.0 ISO passed.
 
 ### Licence inventory
 
-`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.50.0 they contain 564 packages: 562 from Arch, of which two are bundled for offline use and not installed, and two built by Kazeni.
+`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.51.0 they contain 574 packages: 570 from Arch, of which two are bundled for offline use and not installed, and four built by Kazeni.
 
-| Mark | Packages in 0.50.0 | Examples |
+| Mark | Packages in 0.51.0 | Examples |
 | --- | --- | --- |
 | Own licence text (`custom` or `LicenseRef`) | 71 | `libfdk-aac` (Fraunhofer), `sudo`, `krb5` |
 | Commercial or limited terms named | 8 | Qt packages. They name the commercial licence next to GPL and LGPL |
 | No licence stated | 2 | `iana-etc` and `licenses`, which state "none" |
 | Older or unspecific licence names | 35 | `base` ("GPL"), `libogg` ("BSD") |
 | Device firmware | 12 | The `linux-firmware` packages. Their `WHENCE` file lists the terms for each file |
-| Copyleft | 292 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
+| Copyleft | 299 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
 
 The inventory links each Arch package to its build recipe for that version. The recipe names the upstream source. The links are generated from Arch's naming rules, and nothing checks that they work.
 
@@ -101,6 +101,8 @@ Copyright © 2026 Grumpy Heron Studio.
 ## Names
 
 Kazeni OS is an independent project based on Arch Linux. It is not affiliated with or endorsed by Arch Linux, Microsoft or any other project named in this documentation, and has no connection to the Kazeni data service at kazeni.eu. All trademarks belong to their owners.
+
+The system names itself Kazeni OS, with `ID=kazeni` and `ID_LIKE=arch` in `/etc/os-release`. It says "based on Arch Linux" and does not use the Arch Linux logo, following [Arch's trademark policy](https://terms.archlinux.org/docs/trademark-policy/).
 
 ## If you publish an ISO
 

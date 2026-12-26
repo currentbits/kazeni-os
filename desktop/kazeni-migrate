@@ -1,0 +1,203 @@
+#!/usr/bin/python3 -I
+"""Run Kazeni's numbered migrations once and in order.
+
+kazeni-migrate system   as root, after a package update and at each start
+kazeni-migrate user     as the signed-in user, before the desktop starts
+kazeni-migrate notice   say on the desktop that a step failed
+
+A migration is an executable file such as 0.52.0-01-move-settings in /usr/share/kazeni/migrations/system
+or .../user. The number belongs to the version that needs it. A finished migration is recorded and never
+runs again. One that was interrupted runs again from its start, so each must be safe to repeat.
+"""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+
+INSTALLED = Path('/etc/kazeni-installed')
+RELEASE = Path('/etc/os-release')
+MIGRATIONS = Path('/usr/share/kazeni/migrations')
+SYSTEM_STATE = Path('/var/lib/kazeni/migrations.json')
+NAME = re.compile(r'(\d{1,4})\.(\d{1,4})\.(\d{1,4})-(\d{2})-[a-z0-9][a-z0-9-]{0,60}')
+VERSION = re.compile(r'(\d{1,4})\.(\d{1,4})\.(\d{1,4})')
+LAST = 100  # After every migration of a version.
+# Seconds for all pending steps together. The user's desktop waits for them, and their unit stops after 30.
+LIMITS = {'system': 600, 'user': 25}
+
+
+def order(position):
+    """Compare versions and migrations. A version alone stands after all of its own migrations."""
+    if match := NAME.fullmatch(position):
+        return tuple(map(int, match.groups()))
+    if match := VERSION.fullmatch(position):
+        return (*map(int, match.groups()), LAST)
+    raise ValueError(f'Unknown migration position {position!a}')
+
+
+def installed_version():
+    match = re.search(r'^VERSION_ID="?([0-9.]+)"?$', RELEASE.read_text(), re.M)
+    if not match or not VERSION.fullmatch(match[1]):
+        raise ValueError(f'{RELEASE} does not state the version of Kazeni')
+    return match[1]
+
+
+def user_state():
+    home = Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local/state')
+    return home / 'kazeni/migrations.json'
+
+
+def write(path, text, mode):
+    path.parent.mkdir(mode=0o755 if mode == 0o644 else 0o700, parents=True, exist_ok=True)
+    draft = path.with_name(f'.{path.name}.tmp')
+    draft.unlink(missing_ok=True)
+    with os.fdopen(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), 'w') as stream:
+        os.fchmod(stream.fileno(), mode)
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+    draft.replace(path)
+
+
+def load(path, start):
+    """The saved record. Without one, everything up to the version ``start`` counts as done."""
+    try:
+        state = json.loads(path.read_text())
+        order(state['position'])
+        return dict(position=state['position'], done=list(state.get('done', [])), failed=state.get('failed'))
+    except FileNotFoundError:
+        return dict(position=start, done=[], failed=None)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f'{path} is damaged: {exc}') from exc
+
+
+def pending(kind, position):
+    try:
+        names = [path.name for path in (MIGRATIONS / kind).iterdir() if NAME.fullmatch(path.name)]
+    except FileNotFoundError:
+        return []
+    return sorted((name for name in names if order(name) > order(position)), key=order)
+
+
+def execute(path, limit, environment):
+    """Run one migration. Return None, or the reason why it failed."""
+    process = subprocess.Popen([path], cwd='/', env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        output, _ = process.communicate(timeout=limit)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        return f'It did not finish within {limit:.0f} seconds.'
+    text = ''.join(c for c in output.decode(errors='replace') if c.isprintable() or c == '\n').strip()
+    if text:
+        print(text, flush=True)
+    if process.returncode:
+        return (text.splitlines()[-1][:300] if text else '') or f'It ended with status {process.returncode}.'
+    return None
+
+
+def migrate(kind, path, start):
+    """Run what is pending, record each step and stop at the first failure. Return the record."""
+    mode = 0o644 if kind == 'system' else 0o600
+    state = load(path, start)
+    environment = {'PATH': '/usr/local/bin:/usr/bin', 'LANG': 'C.UTF-8',
+                   'HOME': '/root' if kind == 'system' else str(Path.home())}
+    if kind == 'user':
+        environment |= {key: os.environ[key] for key in ('XDG_STATE_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR')
+                        if key in os.environ}
+    changed, failed = not path.exists(), None
+    end = time.monotonic() + LIMITS[kind]
+    for name in pending(kind, state['position']):
+        print(f'Kazeni step {name}', flush=True)
+        try:
+            left = end - time.monotonic()
+            reason = (execute(MIGRATIONS / kind / name, left, environment) if left >= 1
+                      else 'The steps before it took all of the time.')
+        except OSError as exc:
+            reason = exc.strerror or str(exc)
+        now = int(time.time())
+        if reason:
+            failed = dict(name=name, at=now, message=reason)
+            break
+        state['position'] = name
+        state['done'].append(dict(name=name, at=now))
+        write(path, json.dumps(dict(state, failed=None)), mode)
+    if changed or failed != state['failed']:
+        write(path, json.dumps(dict(state, failed=failed)), mode)
+    return dict(state, failed=failed)
+
+
+def explain(failed, kind):
+    again = 'at the next start or update' if kind == 'system' else 'when you sign in again'
+    return f'The Kazeni step {failed["name"]} failed: {failed["message"]} It is tried again {again}.'
+
+
+def system_failure():
+    try:
+        return load(SYSTEM_STATE, installed_version())['failed']
+    except OSError:
+        return None
+
+
+def notice():
+    """The desktop starts after the user's migrations, so wait until it can show a notification."""
+    try:
+        if failed := system_failure():
+            message = explain(failed, 'system')
+        elif failed := load(user_state(), installed_version())['failed']:
+            message = explain(failed, 'user')
+        else:
+            return 0
+    except ValueError as exc:
+        message = str(exc)
+    for _ in range(120):
+        owner = subprocess.run(['/usr/bin/busctl', '--user', '--quiet', 'status', 'org.freedesktop.Notifications'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if owner.returncode == 0:
+            break
+        time.sleep(2)
+    return subprocess.run(['/usr/bin/notify-send', '-a', 'Kazeni', '-u', 'critical', '-t', '0', '--',
+                           'A part of the Kazeni update failed', message]).returncode
+
+
+def main(arguments):
+    if len(arguments) != 1 or arguments[0] not in ('system', 'user', 'notice'):
+        sys.exit(__doc__.strip())
+    # Neither the image build nor a live system or an agent's guest has anything to migrate.
+    if not INSTALLED.is_file():
+        return 0
+    kind = arguments[0]
+    if (os.geteuid() == 0) != (kind == 'system'):
+        sys.exit('Run kazeni-migrate system as root, and the others as the signed-in user.')
+    if kind == 'notice':
+        return notice()
+    version = installed_version()
+    path = SYSTEM_STATE if kind == 'system' else user_state()
+    path.parent.mkdir(mode=0o755 if kind == 'system' else 0o700, parents=True, exist_ok=True)
+    # Only its owner may open it. Any other user could hold the lock otherwise, and block the updates.
+    fd = os.open(path.with_name('migrations.lock'), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(fd, 'r+') as lock:
+        os.fchmod(fd, 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        # The installer wrote the first version there, so a system starts from the version it was installed with.
+        start = INSTALLED.read_text().strip() if kind == 'system' else version
+        failed = migrate(kind, path, start if VERSION.fullmatch(start) else version)['failed']
+        if kind == 'system' and start != version:
+            write(INSTALLED, version + '\n', 0o644)
+    if failed:
+        print(explain(failed, kind), file=sys.stderr)
+    elif kind == 'user' and (failed := system_failure()):
+        print(explain(failed, 'system'), file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError) as error:
+        sys.exit(f'kazeni-migrate stopped: {error}')

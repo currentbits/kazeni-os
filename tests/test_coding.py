@@ -7,6 +7,7 @@ import time
 import unittest
 from unittest.mock import patch, Mock
 
+import guest_iso
 from kazeni import coding, controller, desktop_capture, inputs, mcp, vm
 
 
@@ -136,7 +137,7 @@ class CodingTests(unittest.TestCase):
         firmware.write_bytes(b"vars")
         with patch.object(vm, "find_firmware", return_value=(firmware, firmware)), \
                 patch.object(vm.confine, "launch") as start:
-            vm.launch(self.task, self.root / "iso", False, coding=True)
+            vm.launch(self.task, guest_iso.write(self.root / "iso"), False, coding=True)
         args = start.call_args.args[0]
         self.assertIn("virtserialport,chardev=agent,name=org.kazeni.agent", args)
         self.assertIn("virtserialport,chardev=packages,name=org.kazeni.packages", args)

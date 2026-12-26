@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build Quickshell for the Qt that Arch offers now, as an unprivileged user. Run it after pacman -Syu.
+# Usage: build-quickshell SOURCE OUTPUT [PREVIOUS]
+# A package of the same version in PREVIOUS is used again. Computers compare only the version, so
+# the same version must always have the same contents. Only put files there that scripts/signed-quickshell accepted.
+set -euo pipefail
+[[ -f /.dockerenv || -f /run/.containerenv ]] && [[ $EUID == 0 && $# -ge 2 ]]
+source=$1 output=$2 previous=${3:-}
+work=$(mktemp -d /var/tmp/quickshell.XXXXXX)
+trap 'rm -rf --one-file-system "$work"' EXIT
+cp "$source/packaging/quickshell/PKGBUILD" "$work/"
+chmod 755 "$work"
+chown -R nobody "$work"
+cd "$work"
+build() {
+    runuser -u nobody -- env HOME="$work" PKGDEST="$work" SRCDEST="$work" QT_VERSION="$qt" \
+        SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}" PACKAGER='Kazeni OS <https://kazenios.org>' makepkg "$@"
+}
+qt=$(LC_ALL=C pacman -Si extra/qt6-base | sed -n 's/^Version *: \(.*\)-.*/\1/p')
+package=$(basename "$(build --packagelist)")
+archive=$(sed -n 's/^pkgver=/quickshell-/p' PKGBUILD).tar.gz
+version=${package#quickshell-} version=${version%-*}
+# The name of a file proves nothing about its contents, also if it is signed.
+if [[ -n $previous && -f $previous/$package ]] &&
+    [[ $(LC_ALL=C pacman -Qp "$previous/$package") == "quickshell $version" ]]; then
+    echo "Using $package again."
+    cp "$previous/$package" "$work/"
+    pacman -S --noconfirm --needed git >/dev/null
+    build --nobuild --nodeps
+else
+    pacman -S --noconfirm --needed base-devel git quickshell cli11 cmake ninja qt6-shadertools spirv-tools vulkan-headers \
+        wayland-protocols
+    build --noconfirm
+fi
+# The source goes beside the package, as the licence asks. It always comes from the pinned commit.
+runuser -u nobody -- git -C src/quickshell archive --prefix=quickshell/ -o "$work/$archive" HEAD
+install -m644 -t "$output" "$package" "$archive"

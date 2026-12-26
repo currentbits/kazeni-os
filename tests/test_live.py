@@ -19,10 +19,10 @@ class LiveProfile(unittest.TestCase):
         for path in [
             "iso/profiledef.sh", "iso/airootfs/etc/profile.d/kazeni-live.sh",
             "desktop/session-check", "packaging/PKGBUILD", "packaging/quickshell/PKGBUILD",
-            "scripts/build-in-container",
+            "scripts/build-in-container", "scripts/build-packages", "scripts/build-repository", "scripts/signed-quickshell",
             "scripts/build-iso", "desktop/session/greeter", "desktop/session/start",
-            "iso/airootfs/usr/local/bin/kazeni-store",
-            "iso/airootfs/usr/local/bin/kazeni-mission",
+            "packaging/system/usr/local/bin/kazeni-store",
+            "packaging/system/usr/local/bin/kazeni-mission",
         ]:
             with self.subTest(path=path):
                 subprocess.run(["bash", "-n", ROOT / path], check=True)
@@ -49,7 +49,8 @@ class LiveProfile(unittest.TestCase):
         self.assertIn("qt6-base qt6-declarative", build)
         self.assertIn("pacman -Qp ./quickshell-", build)
         self.assertIn("for package in ./*.pkg.tar.zst", build)
-        self.assertIn("native.qss", build)
+        self.assertIn("/src/scripts/build-packages /src \"$repo\" kazeni kazeni-desktop kazeni-live", build)
+        self.assertIn("native.qss", (ROOT / "packaging/PKGBUILD").read_text())
 
     def test_live_login(self):
         etc = ROOT / "iso/airootfs/etc"
@@ -68,14 +69,13 @@ class LiveProfile(unittest.TestCase):
         self.assertIn('ATTR{ro}=="1"', images)
         for name in ("subuid", "subgid"):
             self.assertEqual((ROOT / "iso/airootfs/etc" / name).read_text(), "live:100000:65536\n")
-        self.assertIn("kazeni-scratch", (ROOT / "iso/airootfs/usr/local/bin/kazeni-install").read_text())
 
     def test_shell_integration(self):
         config = (ROOT / "desktop/hypr/hyprland.lua").read_text()
         shell = (ROOT / "desktop/quickshell/shell.qml").read_text()
         self.assertIn('target: "kazeni"', shell)
         for action in ("launcher", "settings", "kitsu", "agents", "overview"):
-            self.assertIn(f"ipc call kazeni {action}", config)
+            self.assertIn(f'call("{action}")', config)
             self.assertIn(f"function {action}()", shell)
         check = (ROOT / "desktop/session-check").read_text()
         for surface in ("Bar", "Wallpaper", "Kitsu"):

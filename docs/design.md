@@ -40,7 +40,7 @@ Use the [desktop overview](overview.md) to switch windows, [agent commands](comm
 
 The installer and Settings share [native controls](../desktop/kazeni.qss). Their Wind palette uses cream text on charcoal, apricot focus indicators and mint secondary labels. Store and Mission Control use the same palette for their application-specific controls. The shell can switch accents independently. Third-party applications keep their own themes.
 
-Press **Super+N** or select the bell for the [notification centre](notifications.md#desktop-notification-centre). Banners hide message content. View live desktops in [Mission Control](mission.md#watch-live-desktops).
+Press **Super+N** or select the bell for the [notification centre](notifications.md#desktop-notification-centre). Banners hide message content, except for programs that [ask to show it](notifications.md#desktop-notification-centre), such as the screenshot tool. View live desktops in [Mission Control](mission.md#watch-live-desktops).
 
 The [offline study](../design/README.md) uses browser-friendly shortcuts. The following bindings are proposed for the native shell.
 

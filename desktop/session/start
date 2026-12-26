@@ -7,6 +7,19 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
 export QT_QPA_PLATFORM=wayland
 export LANG=C.UTF-8
+# The formats for dates, numbers and paper. The language of the interface stays English.
+# Read only the known names: a damaged file must never stop the sign-in.
+if [ -r /etc/locale.conf ]; then
+    while IFS='=' read -r name value || [ -n "$name" ]; do
+        value=${value#[\"\']}
+        value=${value%[\"\']}
+        case $value in *[!A-Za-z0-9_.@-]*) continue ;; esac
+        case $name in
+            LANG | LC_ADDRESS | LC_COLLATE | LC_CTYPE | LC_IDENTIFICATION | LC_MEASUREMENT | LC_MESSAGES | \
+                LC_MONETARY | LC_NAME | LC_NUMERIC | LC_PAPER | LC_TELEPHONE | LC_TIME) export "$name=$value" ;;
+        esac
+    done < /etc/locale.conf
+fi
 # Use a fixed set of drivers and rendering flags selected by hardware detection.
 unset LIBGL_ALWAYS_SOFTWARE AQ_NO_MODIFIERS QT_QUICK_BACKEND
 if [ "$(/usr/local/bin/kazeni-hardware --graphics)" != accelerated ]; then

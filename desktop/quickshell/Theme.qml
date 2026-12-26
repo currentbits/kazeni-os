@@ -17,7 +17,6 @@ Singleton {
                 mint: "#92d8bd",
                 muted: "#acb8b8",
                 text: "#f7f2e7",
-                canvas: "#f5f2ea",
                 wallpaper: "wind.webp",
                 note: "Morning light and evergreen ink"
             },
@@ -27,7 +26,6 @@ Singleton {
                 mint: "#8edfff",
                 muted: "#aaaec6",
                 text: "#f3f5ff",
-                canvas: "#10131e",
                 wallpaper: "orbit.webp",
                 note: "Midnight glass and soft violet"
             },
@@ -37,7 +35,6 @@ Singleton {
                 mint: "#b6dfed",
                 muted: "#bac3d1",
                 text: "#f9fbff",
-                canvas: "#f2f4f7",
                 wallpaper: "porcelain.webp",
                 note: "Pale ceramic and cobalt"
             }
@@ -54,7 +51,6 @@ Singleton {
     readonly property color mint: current.mint
     readonly property color muted: current.muted
     readonly property color text: current.text
-    readonly property color canvas: current.canvas
     readonly property string wallpaper: current.wallpaper
 
     readonly property color hair: "#1affffff"

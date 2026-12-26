@@ -13,7 +13,14 @@ PanelWindow {
     required property var modelData
     readonly property string screenName: modelData.name
     readonly property var monitor: Hyprland.monitorFor(modelData)
-    readonly property var activeWindow: ToplevelManager.activeToplevel
+    // The compositor names the active window a moment after it switches the workspace,
+    // so a window on a workspace that is out of sight does not count.
+    readonly property var activeWindow: {
+        const window = ToplevelManager.activeToplevel;
+        const known = Hyprland.toplevels.values.find(toplevel => toplevel.wayland === window);
+        const workspace = window && known ? known.workspace : null;
+        return workspace && workspace.id > 0 && !workspace.active ? null : window;
+    }
     readonly property var battery: UPower.displayDevice
     readonly property bool hasBattery: battery !== null && battery !== undefined && battery.isLaptopBattery === true
     readonly property int batteryPercent: hasBattery ? Math.round(battery.percentage <= 1 ? battery.percentage * 100 : battery.percentage) : 0

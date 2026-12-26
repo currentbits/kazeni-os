@@ -11,6 +11,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+import guest_iso
 from kazeni import artifact_cache, ci, ci_containers, ci_dispatch, ci_distributed, peers
 from kazeni.controller import acquire, record
 from kazeni.mission import Mission
@@ -40,7 +41,7 @@ class Dispatch(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.image = self.root / "image"
-        self.image.write_bytes(b"image")
+        guest_iso.write(self.image)
         self.worker_repo = self.root / "worker"
         self.worker_repo.mkdir()
         git(self.worker_repo, "init", "-q", "-b", "main")

@@ -10,7 +10,7 @@ import secrets
 import subprocess
 import time
 
-from . import ci_cache, ci_containers, ci_deps, ci_job_container, ci_values, job_inputs
+from . import ci_cache, ci_containers, ci_deps, ci_job_container, ci_values, guest_image, job_inputs
 from .controller import Controller, IMAGE, TASK_ID, acquire, git_env, read, record, reserve
 
 TERMINAL = {"success", "failed", "expired", "skipped", "cancelled"}
@@ -402,6 +402,8 @@ class CI:
             windows.check_image(paths["windows-x64"])
         if self.owner.prepare(manifest["commit"], image=next(iter(paths.values()))) != manifest["commit"]:
             raise ValueError("Commit changed")
+        if "linux-x64" in paths:
+            guest_image.check(paths["linux-x64"])
         images = {key: (image, image_identity(image)) for key, image in paths.items()}
         hashes = {key: windows_images.digest(self.owner.tasks.parent, path) if key == "windows-x64" else digest(path)
                   for key, path in paths.items()}

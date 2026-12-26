@@ -16,7 +16,7 @@ kind: home
   </div>
   <figure class="stage">
     {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, 88vw" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Firefox with the Get started page of this site."}}
-    <figcaption>An installed Kazeni OS. The browser was added from the Arch packages.</figcaption>
+    <figcaption>An installed Kazeni OS. The browser was chosen at the first start.</figcaption>
   </figure>
 </section>
 
@@ -26,7 +26,7 @@ kind: home
     <p class="intro">Windows arrange themselves below one slim bar. You open, find and move things with a few keys, and the mouse works as well.</p>
     <div class="row">
       <figure>
-        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Bluetooth Adapters and Volume Control."}}
+        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Advanced Network Configuration, Bluetooth Adapters, Thunar Preferences and Volume Control."}}
       </figure>
       <div>
         <h3>One place to search</h3>
@@ -42,6 +42,12 @@ kind: home
         <p>Press <kbd>Super</kbd> <kbd>Tab</kbd> for the overview. Drag a window to another workspace, or walk through them with the arrow keys.</p>
       </div>
     </div>
+    <dl class="facts">
+      <div><dt>Screenshots</dt><dd>Print Screen takes an area, a window or the whole screen, saves it and copies it.</dd></div>
+      <div><dt>Clipboard</dt><dd>Earlier copies stay in a list until you sign out. What a password manager marks as secret is left out.</dd></div>
+      <div><dt>Night light</dt><dd>Warmer colours in the evening, or when you turn them on.</dd></div>
+      <div><dt>Your shortcuts</dt><dd>See every key in one list, and add your own in a file that updates leave alone. <a href="{{file docs/daily-use.md}}">Everyday keys</a></dd></div>
+    </dl>
   </div>
 </section>
 
@@ -78,7 +84,7 @@ kind: home
       </figure>
       <div>
         <h3>Settings in one window</h3>
-        <p>Wi-Fi, Bluetooth, sound, displays and appearance are together, with a check of your hardware and the way back after an update.</p>
+        <p>Wi-Fi, Bluetooth, sound, displays, keyboard and appearance are together, with a check of your hardware and the way back after an update.</p>
       </div>
     </div>
   </div>
@@ -88,7 +94,7 @@ kind: home
   <div class="wrap">
     <h2>Encrypted, and easy to undo</h2>
     <figure>
-      {{image login sizes="(max-width: 40rem) 92vw, 88vw" alt="The sign-in screen over the Orbit landscape, with the time, an account with a fox as its picture, and a password field."}}
+      {{image login sizes="(max-width: 40rem) 92vw, 88vw" alt="The sign-in screen over the Orbit landscape, with the time, an account with a fox as its picture, a password field and the keyboard layout."}}
     </figure>
     <dl class="facts">
       <div><dt>Encrypted</dt><dd>The installer encrypts your system and files by default and gives you a recovery key. It needs no network. <a href="{{file docs/install.md}}">Installation</a></dd></div>
@@ -143,7 +149,8 @@ kind: home
         <h3>Works in the preview</h3>
         <ul>
           <li>The desktop with its launcher, overview, themes, Store and settings.</li>
-          <li>Encrypted installation, updates with checkpoints and starting from a checkpoint.</li>
+          <li>Encrypted installation with your own keyboard, time zone and formats.</li>
+          <li>Updates of Arch and Kazeni together, with a checkpoint to go back to. For now you build the Kazeni packages yourself.</li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>
           <li>CI jobs on Linux and on Windows Server 2022.</li>
@@ -153,8 +160,8 @@ kind: home
         <h3>Still open</h3>
         <ul>
           <li>Tests on physical computers: graphics, Wi-Fi, sound and sleep.</li>
-          <li>Keyboard layouts other than US English, and a browser that is there from the start. You add one from the Store.</li>
-          <li>Updates for Kazeni's own parts. The Arch packages update, but a new Kazeni version needs a new image.</li>
+          <li>A public source for Kazeni updates.</li>
+          <li>Translations. You choose the keyboard and formats, but the interface is in English.</li>
           <li>A security audit by an outside specialist.</li>
           <li>Signed releases and an ISO to download.</li>
           <li>Remote access and workers across several real machines.</li>

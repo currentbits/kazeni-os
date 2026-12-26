@@ -364,9 +364,9 @@ class Inventory(unittest.TestCase):
                 self.assertGreater(len(entry["why"]), 30)
 
     def test_the_iso_build_includes_the_windows_builder(self):
-        script = (ROOT / "scripts/build-in-container").read_text()
-        for name in ("windows-image.py", "windows-tools.json", "windows-js"):
-            self.assertIn("scripts/" + name, script)
+        script = (ROOT / "scripts/build-packages").read_text()
+        self.assertIn("scripts/{kazeni-mcp,windows-image.py,windows-tools.json,windows-js}", script)
+        self.assertIn("scripts/windows-{image.py,tools.json}", (ROOT / "packaging/PKGBUILD").read_text())
         self.assertIn("libisoburn", (ROOT / "iso/packages.x86_64").read_text().split())
 
 
