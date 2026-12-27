@@ -1,17 +1,72 @@
 # System settings
 
-On an installed Kazeni desktop, press **Super+Space** and open **System settings**. You can also open it from the **Control centre** with **Super+S**.
+On an installed Kazeni desktop, press **Super+Space** and open **System settings**. You can also open it from the **Control centre** with **Super+S**. To open one page directly, type its name in the same search, or what you want to change, such as "touchpad".
 
 - **Wi-Fi** lists nearby access points and lets you scan again, connect, or turn the Wi-Fi radio on and off. **Connect** opens a terminal for NetworkManager to prompt for credentials. Use **Saved connections** to edit profiles, including hidden networks, wired connections and enterprise Wi-Fi.
 - **Bluetooth** shows the adapter’s power state. **Manage Bluetooth devices** opens Blueman for discovery, pairing and connecting. The controls need a supported Bluetooth adapter.
 - **Audio** controls default output volume and mute. **Audio devices and applications** opens the PipeWire audio mixer for device selection and per-application levels.
-- **Display** sets the mode and scale of each active output. Accept the new settings within 15 seconds to keep them for the current Hyprland session. Reloading Hyprland or signing out restores the configured defaults. [Hyprland display configuration](https://wiki.hypr.land/configuring/core/monitors/modes/)
+- **Display** sets the mode and scale of each active output, and with several monitors where each one goes. See [Displays](#displays).
+
+The choices on the pages Shortcuts, Keyboard & pointer and Display, and the update check, are kept in [one readable file](#the-settings-file). Startup apps are kept in the [standard autostart folder](#startup-apps). Updates do not change either.
+
+## Displays
+
+Choose a monitor, then its mode and scale, and choose **Apply display settings**. Choose **Yes** within 15 seconds to keep the new settings, or they go back. Kazeni keeps what you confirm. It knows the monitor by its make, model and serial number, so the settings stay when you plug it into another port. A monitor that does not report these is known by its port, such as `HDMI-A-1`.
+
+With several monitors, **Position** places the chosen monitor left of, right of, above or below the others. Hyprland works out the exact place.
+
+- A monitor that is not connected keeps its settings until it comes back. The page lists such monitors, and **Forget monitors that are not connected** removes them.
+- Kazeni only asks a monitor for a mode that the monitor lists. When it does not list the saved mode, it uses its preferred mode and the page says so. The saved mode comes back when the monitor lists it again, for example after you plug it in again.
+- Two monitors of the same make and model without serial numbers are told apart by their ports. When one of them is away, the other one keeps its own settings, and saving it keeps the settings of the one that is away.
+- A mode without a rate, such as `1920x1080`, means the rate that the monitor lists for it, near 60 Hz.
+- A rule in your own `hyprland.lua` for a monitor wins over the settings from this page. So does a rule that you set while the desktop runs, for example with `hyprctl eval`. Kazeni then leaves that monitor alone, and the page says so when you try to change it. A reload forgets the rules that you set while the desktop runs.
+- Kazeni does not use a scale that leaves a desktop smaller than 640 by 360. It uses the automatic scale instead.
+- **Use the monitor's own settings** forgets the saved settings of the chosen monitor.
+- The page cannot turn a monitor off or mirror one, so it cannot leave you without a screen. Your own `hyprland.lua` can do both, with the [protection described there](daily-use.md#your-own-shortcuts-and-monitor-settings).
+
+[Hyprland display configuration](https://wiki.hypr.land/configuring/core/monitors/modes/)
+
+## Shortcuts
+
+The page lists every shortcut by group, in the same words as the list on **Super+F1**. Type in the search field to find one. Select a shortcut to see what it does.
+
+- **Change keys…** waits up to nine seconds for the new keys. Hold Super, Ctrl, Alt or Shift and press a letter from A to Z or another key. On a layout with another alphabet, such as Russian, a letter key counts as the letter at its place on a US English keyboard. Escape or **Cancel** stops. Meanwhile the desktop pauses its own shortcuts, so you can choose keys that are in use. The pause always ends by itself after ten seconds, also when the window closes.
+- When the keys are already used, the page names the shortcut that uses them and asks before it takes them over. That shortcut then has no keys.
+- **Turn off** removes the keys of a shortcut. **Reset** gives back Kazeni's keys, and **Reset all of Kazeni's shortcuts** does that for all of them. Your own shortcuts stay. When one of them uses the usual keys of a Kazeni shortcut, the page names it, so you can change it first.
+- **Super+Space** opens the search, and from there all apps and settings. It can move to other keys but not be turned off. Turning off the keys for Terminal or the Control centre asks first.
+- **Add your own shortcut** starts an installed app, also one that runs in Terminal, or runs a command. Type the command as in a terminal. It runs directly, without a shell, so pipes and `$HOME` do not work. For those, write `sh -c '...'`.
+- Letters, F1 to F24, Enter, Space, Tab, Escape, Backspace, Delete, Insert, Home, End, Page Up, Page Down, Print Screen and Pause can be used. Letters and the keys that move or type need Super, Ctrl or Alt. Ctrl+Alt+F1 to F12 switch to a text console and cannot be used.
+- Media keys, mouse buttons, the number row and the arrow keys cannot be changed on this page. They come in families or are printed on the keys. Shortcuts from your own `hyprland.lua` cannot be changed here either. The page shows them, and when you choose their keys it says that your own file uses them.
+
+A change works at once. **Super+F1** shows the new keys.
+
+## Keyboard and pointer
+
+- **Repeat speed** and **Delay before a held key repeats** set how a held key types.
+- **Turn Num Lock on at sign-in** for the number pad.
+- **The Caps Lock key acts as** Caps Lock, another Ctrl key, Escape, a compose key for accents, or nothing. When the keyboard of the whole system already changes Caps Lock, the page says so. Another choice here changes it for your account.
+- **Pointer speed** and **Faster pointer when the mouse moves faster** set how far the pointer moves. **Left-handed** swaps the buttons. **Natural scrolling** turns the direction of the wheel around.
+- The **Touchpad** part appears only when the desktop finds a touchpad. It has **Tap to click**, natural scrolling and the scrolling speed.
+
+Changes work at once. Try them in the field at the bottom. A click beside the handle of a slider moves it only a little toward the click, not to the place of the click. Drag the handle, or use the arrow keys, to set it exactly. **Restore keyboard and pointer defaults** removes all these choices.
+
+The keyboard layout stays on [Keyboard & region](#keyboard-and-region), which the button on this page opens. The layout is for the whole system, the choices here are for your account. A Caps Lock choice replaces only the Caps Lock part of the layout's options. A layout that you try or apply on Keyboard & region keeps your Caps Lock choice.
+
+## Startup apps
+
+The page lists the apps in `~/.config/autostart` that start when you sign in. Apps that start by themselves put a file there too, so they appear on the page.
+
+- **Add an app** chooses from the installed apps. It leaves out apps that would not start here, such as apps only for another desktop.
+- **Turn off** keeps the entry but does not start it. **Turn on** starts it again at the next sign-in.
+- **Remove** deletes the entry. The app stays installed.
+
+Kazeni starts each entry once per session, only on an installed system, and not in the desktops of agents. It follows the [Autostart specification](https://specifications.freedesktop.org/autostart-spec/latest/): it skips entries with `Hidden=true`, entries that `OnlyShowIn` or `NotShowIn` exclude for Hyprland, and entries whose `TryExec` program is missing. `Exec` runs directly, without a shell. An app that fails to start does not stop the others. Each app runs in its own systemd scope that belongs to this sign-in, so an app that stops takes no other with it. Signing out stops the apps that are still running, so that they do not run twice after the next sign-in. An app that has not stopped after 5 seconds is ended, so it cannot hold up signing out. `journalctl --user -t kazeni-autostart` shows what started and why something did not. System-wide entries in `/etc/xdg/autostart` are not started.
 
 ## Appearance
 
 Choose **Wind**, **Orbit** or **Porcelain** to change the shell colors. Select a thumbnail to pin that wallpaper, or choose **Follow theme** from the **Wallpaper** menu. The highlighted thumbnail shows the active image. The page also controls Kitsu’s desktop visibility and reduces shell animations. Changes appear immediately and carry over to future sign-ins. **Restore appearance defaults** selects Wind, follows the theme wallpaper, shows Kitsu, enables shell animations and turns off [night light](daily-use.md#night-light).
 
-These preferences are saved per user in `${XDG_STATE_HOME:-~/.local/state}/kazeni/shell.json`. The Control centre uses the same theme, Kitsu and motion preferences.
+These preferences are saved per user in `${XDG_STATE_HOME:-~/.local/state}/kazeni/shell.json`. The Control centre uses the same theme, Kitsu and motion preferences. They are not part of the [settings file](#the-settings-file).
 
 New accounts receive dark GTK 3 controls and the Manrope font. Mission Control, Setup, Store and System settings share dark menus, tooltips and dialogs. Native application colors stay consistent when changing the shell wallpaper and theme. Applications with their own styles may override these defaults.
 
@@ -45,6 +100,87 @@ Select **Qualification report…** to review virtualization detection, UEFI, CPU
 
 **Install updates** starts the guarded Kazeni updater in a terminal with an administrator prompt. It saves a bootable checkpoint, then runs the full package upgrade after you confirm the package transaction. **Create checkpoint** saves a recovery point independently of package mirrors. Both actions require the main system.
 
-The **Kazeni OS** card shows the version of Kazeni, where its updates come from and which image virtual machines use. There is [no public source for Kazeni's own updates yet](package-source.md). A step of an update that failed is shown here too.
+The **Kazeni OS** card shows the version of Kazeni, where its updates come from and which image virtual machines use. There is [no public source for Kazeni's own updates yet](package-source.md). With a source, the card also shows whether a new release is ready, its day of Arch, whether it is urgent, and the result of the last check. **Check now** looks again and installs nothing. A [small arrow in the bar](package-source.md#the-notice) leads to this page when a release is ready. A step of an update that failed is shown here too, and so is [news about the key of the source](package-source.md#the-notice) or a release that has become old.
+
+**Check for updates every day** lets Kazeni look for a new release by itself, if a package source is set. It only tells you when one is ready, with one notification and the arrow in the bar. Nothing is installed by itself. The switch is on unless you turn it off. Then there is no daily check and no notice, also not about the key of the source. **Check now** still works, and this page shows what it found. Your choice is kept as `updates.check` in the [settings file](#the-settings-file).
 
 **Show boot entries** opens an administrator terminal to list the choices on the EFI partition. Save your work before choosing **Restart into boot menu**, then select **Kazeni recovery** for the relevant UTC timestamp. Choose **Kazeni** to return to the main system. Both systems use the same home directory. See the [recovery guide](recovery.md) for storage requirements and recovery behavior. The boot menu can also be opened by holding **Space** during boot. [systemd-boot menu](https://www.freedesktop.org/software/systemd/man/latest/systemd-boot.html)
+
+## The settings file
+
+System settings keeps your choices in `~/.config/kazeni/settings.json`, or in `$XDG_CONFIG_HOME/kazeni/settings.json` when that variable is set. If you set it, do so in `/etc/environment`, because the desktop and the daily check for updates both read that file. It is plain JSON that you can read, edit and copy. Updates never change it. Kazeni does not include a text editor yet, so install one first to edit the file, for example with `sudo pacman -S nano`.
+
+The file holds only what differs from Kazeni's defaults. So when a later version of Kazeni improves a default, you get it, unless you chose something else. Values that Kazeni does not know stay in the file when System settings changes it.
+
+```json
+{
+  "version": 1,
+  "keyboard": { "repeat_rate": 40, "repeat_delay": 250, "numlock": true, "caps_lock": "ctrl" },
+  "pointer": {
+    "speed": -0.25, "acceleration": false, "left_handed": false, "natural_scroll": false,
+    "touchpad": { "tap_to_click": true, "natural_scroll": true, "scroll_speed": 0.5 }
+  },
+  "displays": [
+    { "description": "Dell Inc. DELL U2720Q ABC123", "connector": "DP-1",
+      "mode": "3840x2160@60.00", "scale": 1.5, "position": "auto-left" }
+  ],
+  "shortcuts": { "files": "SUPER + T", "lock": "" },
+  "commands": [
+    { "name": "Browser", "keys": "SUPER + B", "app": "firefox.desktop" },
+    { "name": "Processes", "keys": "CTRL + ALT + P", "command": ["foot", "-e", "htop"] }
+  ],
+  "updates": { "check": true }
+}
+```
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `version` | `1` | `1` |
+| `keyboard.repeat_rate` | whole number from 1 to 100, characters per second | 25 |
+| `keyboard.repeat_delay` | whole number from 100 to 2000, milliseconds | 600 |
+| `keyboard.numlock` | `true` or `false` | `false` |
+| `keyboard.caps_lock` | `caps`, `ctrl`, `escape`, `compose` or `off` | `caps` |
+| `pointer.speed` | number from -1 to 1 | 0 |
+| `pointer.acceleration`, `pointer.left_handed`, `pointer.natural_scroll` | `true` or `false` | `true`, `false`, `false` |
+| `pointer.touchpad.tap_to_click`, `pointer.touchpad.natural_scroll` | `true` or `false` | `true`, `false` |
+| `pointer.touchpad.scroll_speed` | number from 0.1 to 5 | 1 |
+| `displays` | a list of monitors, up to 16 | none |
+| `shortcuts` | an object of shortcut names and keys, `""` for off | none |
+| `commands` | a list of your own shortcuts, up to 50 | none |
+| `updates.check` | `true` or `false` | `true` |
+
+- **A monitor** has a `description` (make, model and serial number as `hyprctl monitors` shows them, without commas, matched whole), a `connector` (such as `DP-1`), or both. With a description the monitor keeps its settings on any port. `mode` is `preferred` or a mode such as `1920x1080@60`. `scale` is from 0.5 to 4, and without it Hyprland chooses. `position` is `auto`, `auto-left`, `auto-right`, `auto-up` or `auto-down`.
+- **Keys** are written as modifiers and one key, such as `SUPER + SHIFT + E`. The modifiers are `SUPER`, `CTRL`, `ALT` and `SHIFT`. The keys are those listed under [Shortcuts](#shortcuts), with Hyprland's names: `Return`, `Space`, `Tab`, `BackSpace`, `Escape`, `Delete`, `Insert`, `Home`, `End`, `Prior` (Page Up), `Next` (Page Down), `Print`, `Pause`, `F1` to `F24` and the letters.
+- **Shortcut names** are in [`desktop/hypr/shortcuts.lua`](../desktop/hypr/shortcuts.lua), for example `terminal`, `files`, `launcher` and `close`. They stay the same when the words in the list change. `launcher` cannot be `""`.
+- **Your own shortcut** has a `name` of up to 40 characters, `keys`, and either `app`, the file name of an installed app such as `firefox.desktop`, or `command`, a list of words. The command runs without a shell.
+- When two entries use the same keys, the first one wins: Kazeni's shortcuts in the order of their names, then your own shortcuts. A Kazeni shortcut whose keys another entry takes has no keys. Nothing may take the keys of `launcher`.
+
+### What happens with a mistake
+
+Kazeni checks every value. A wrong value, such as a misspelled key, is skipped. Everything else in the file still works, and one notice lists what was skipped. An empty file holds no settings. A file that is not valid JSON, or holds something other than one object, changes nothing: Kazeni uses its defaults and says so. System settings shows the problem on its pages and never overwrites such a file unless you choose to. Then it keeps a copy named `settings.json.broken-` with the date and time.
+
+The desktop reloads when the file changes, so a change by hand works as soon as you save it. While System settings is open, it shows the new values and keeps your change when you change something on its pages. When you save by hand while System settings saves the file, it reads your version again before it writes.
+
+The file may be a link, for example to a folder of your own configuration files. System settings then writes the file that the link points to, and the link stays. The copy of a file that cannot be read is kept next to the link. When you point the link to another file, the desktop reads that file within 5 seconds.
+
+### Your own hyprland.lua has the last word
+
+Kazeni loads its own settings first, then `settings.json`, and then your own [`~/.config/kazeni/hyprland.lua`](daily-use.md#your-own-shortcuts-and-monitor-settings). So the Lua file can change anything that the settings file sets. Use the settings file for the choices that System settings offers, and the Lua file for everything else. A shortcut in the Lua file on the same keys as one in the settings file adds a second action to those keys, so change one of them.
+
+### Copy your settings to another computer
+
+Copy `~/.config/kazeni/settings.json` to the same place on the other computer. Copy `~/.config/autostart` for the startup apps, `~/.config/kazeni/hyprland.lua` for your own Hyprland settings and `~/.local/state/kazeni/shell.json` for the appearance. Monitors that the other computer does not have are ignored. Own shortcuts that start an app that is missing there do nothing.
+
+### Repair the file without the desktop
+
+Press **Ctrl+Alt+F3** and sign in with your name and password. Then:
+
+```sh
+python3 /usr/share/kazeni/user_settings.py check     # list the problems
+python3 /usr/share/kazeni/user_settings.py reset shortcuts   # forget one part
+python3 /usr/share/kazeni/user_settings.py reset     # or keep a copy and start again
+```
+
+`show` prints all values in use, including the defaults. With a text editor installed you can also repair the file by hand. `reset` without a part keeps a copy of a file that cannot be read and starts again. For a file that can be read it forgets all choices of Kazeni and keeps values that Kazeni does not know. **Ctrl+Alt+F1** goes back to the sign-in screen.
+
+The file is not used in the desktops of agents.

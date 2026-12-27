@@ -108,12 +108,15 @@ hl.layer_rule({ match = { namespace = "^selection$" }, no_anim = true })
 -- Bindings with the same description become one line there. kazeni_shortcut lets that list
 -- run a shortcut by its description.
 local actions = {}
+-- Each binding by its keys, so that settings.lua can change the keys that the user changed.
+local bound = {}
 
 local function bind(keys, description, dispatcher, options)
     options = options or {}
     options.description = description
     actions[description] = dispatcher
-    hl.bind(keys, dispatcher, options)
+    bound[keys] = { description = description, dispatcher = dispatcher, options = options,
+        object = hl.bind(keys, dispatcher, options) }
 end
 
 function kazeni_shortcut(description)
@@ -197,7 +200,13 @@ for _, key in ipairs({
         { locked = true, repeating = key[4] or false })
 end
 
--- Personal settings come last, so that a mistake in them cannot remove anything above.
+-- Personal settings come last, so that a mistake in them cannot remove anything above: first the
+-- choices from System settings, then the user's own file, which has the last word.
 if not agent_guest then
+    -- A mistake in the module itself makes require return an empty table.
+    local settings = require("/usr/share/kazeni/hypr/settings")
+    if type(settings.apply) == "function" then
+        settings.apply(bind, bound)
+    end
     dofile("/usr/share/kazeni/hypr/personal.lua")
 end

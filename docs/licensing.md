@@ -60,7 +60,7 @@ Do not share or publish the image, copies of it, or a disk or backup that includ
 make release-check
 ```
 
-This checks the working tree, every version of every file in the Git history, and the ISO named in the Makefile. It takes about 40 seconds, starts nothing in the ISO and needs no root access. It fails if it finds a disk or disc image, a Windows installer, program, library or driver, or a virtio-win or Visual Studio file. It also fails for a private key in text form, a Windows answer file with a password, and 7z or RAR archives, which it cannot open. It looks for keys and passwords in the first 64 KiB of a file, and not for other secrets, such as tokens. Files are recognised by their contents as well as their names, also inside archives and the boot files. An archive inside another archive is judged by its name and type only.
+This checks the working tree, every version of every file in the Git history, and the ISO named in the Makefile. It also fails if the ISO is not smaller than 2 GiB, the limit of GitHub for one file. It takes about 40 seconds, starts nothing in the ISO and needs no root access. It fails if it finds a disk or disc image, a Windows installer, program, library or driver, or a virtio-win or Visual Studio file. It also fails for a private key in text form, a public key with `TEST ONLY` in its name, a Windows answer file with a password, and 7z or RAR archives, which it cannot open. It looks for keys and passwords in the first 64 KiB of a file, and not for other secrets, such as tokens. Files are recognised by their contents as well as their names, also inside archives and the boot files. An archive inside another archive is judged by its name and type only.
 
 [release-allowlist.json](../scripts/release-allowlist.json) lists each accepted file by package and exact path, with a reason. An entry applies only if that Arch package owns the file and the file matches the package's checksum.
 
@@ -69,23 +69,24 @@ This checks the working tree, every version of every file in the Git history, an
 | `python3 scripts/release-check.py` | Source and history only |
 | `python3 scripts/release-check.py --iso IMAGE.iso` | Source, history and an ISO |
 | `python3 scripts/release-check.py --all-refs` | The history of every branch and tag in the clone |
+| `--allow-test-key`, with any of these | The same, but it accepts the public key of a [package source for tests](package-source.md#build-an-image-that-has-a-source) |
 
 It exits with 0 if nothing was found, 1 if something was found and 2 if the check could not finish. A shallow clone or a damaged ISO counts as unfinished.
 
-On 25 December 2026 the source, its history and the 0.51.0 ISO passed.
+On 25 December 2026 the source, its history and the 0.52.0 ISO passed. On 27 December 2026 the 0.53.0 ISO with the basic apps passed too.
 
 ### Licence inventory
 
-`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.51.0 they contain 574 packages: 570 from Arch, of which two are bundled for offline use and not installed, and four built by Kazeni.
+`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.52.0 they contain 587 packages: 583 from Arch, of which two are bundled for offline use and not installed, and four built by Kazeni. The 0.53.0 ISO contains 627 packages: 623 from Arch, again with two bundled and not installed, and four built by Kazeni.
 
-| Mark | Packages in 0.51.0 | Examples |
-| --- | --- | --- |
-| Own licence text (`custom` or `LicenseRef`) | 71 | `libfdk-aac` (Fraunhofer), `sudo`, `krb5` |
-| Commercial or limited terms named | 8 | Qt packages. They name the commercial licence next to GPL and LGPL |
-| No licence stated | 2 | `iana-etc` and `licenses`, which state "none" |
-| Older or unspecific licence names | 35 | `base` ("GPL"), `libogg` ("BSD") |
-| Device firmware | 12 | The `linux-firmware` packages. Their `WHENCE` file lists the terms for each file |
-| Copyleft | 299 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
+| Mark | Packages in 0.52.0 | In 0.53.0 | Examples |
+| --- | --- | --- | --- |
+| Own licence text (`custom` or `LicenseRef`) | 73 | 74 | `libfdk-aac` (Fraunhofer), `sudo`, `krb5` |
+| Commercial or limited terms named | 8 | 8 | Qt packages. They name the commercial licence next to GPL and LGPL |
+| No licence stated | 2 | 2 | `iana-etc` and `licenses`, which state "none" |
+| Older or unspecific licence names | 35 | 36 | `base` ("GPL"), `libogg` ("BSD") |
+| Device firmware | 12 | 12 | The `linux-firmware` packages. Their `WHENCE` file lists the terms for each file |
+| Copyleft | 308 | 331 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
 
 The inventory links each Arch package to its build recipe for that version. The recipe names the upstream source. The links are generated from Arch's naming rules, and nothing checks that they work.
 
@@ -96,6 +97,7 @@ Copyright © 2026 Grumpy Heron Studio.
 - **Code and documentation** are under [GPL-3.0-or-later](../LICENSE). If you distribute a changed version, you must offer its source under the same licence. Running a changed version as an online service does not require that.
 - **The Manrope font** is under the [SIL Open Font License](../design/assets/Manrope-OFL.txt).
 - **The fox and the wallpapers** were made with an image generator. [The prompts are published](../design/artwork.md). To the extent that rights exist in them, they are under the same licence as the code.
+- Each version in a [package source](package-source.md) has its complete source code beside it, and the upstream source of the Quickshell package.
 - **PySide6**, which Kazeni uses but does not include in its source, is available under LGPL-3.0 and GPL-3.0.
 
 ## Names
@@ -110,3 +112,14 @@ The project publishes source code and build scripts. It does not offer an ISO fo
 
 - **Offer the source of copyleft packages.** Links to Arch may stop working when packages are updated. Archive the matching sources for each release and offer them beside the ISO.
 - **Check firmware and codecs.** The device firmware packages have their own terms. Codecs such as `x264`, `x265` and `libfdk-aac` can raise patent questions, depending on where you publish.
+
+### The apps in the ISO
+
+Since 0.53 the ISO contains basic apps and fonts. These notes say what their packages state. They are not legal advice.
+
+- **Chromium** is under BSD-3-Clause, and it contains many other projects with their own licences. Arch lists them in `/usr/share/licenses/chromium`, and Chromium shows them at `chrome://credits`. Arch builds Chromium from source with support for H.264 and AAC through FFmpeg. "Chromium" and its logo are names of their owner. Kazeni changes nothing in the package and adds no settings that send anything anywhere.
+- **Codecs.** FFmpeg was in the ISO before. New is `openh264`, built by Arch from Cisco's source. Cisco says on [openh264.org](https://www.openh264.org/) that it pays the patent licence fees for H.264 only for the binaries that Cisco itself distributes. The ISO contains Arch's build, not Cisco's binary. mpv plays through FFmpeg too. As above, codecs can raise patent questions, depending on where you publish.
+- **Fonts.** `noto-fonts`, `noto-fonts-cjk`, `noto-fonts-emoji` and `ttf-liberation` are under the SIL Open Font License 1.1. It allows bundling the fonts with software and passing them on. It does not allow selling the fonts by themselves. The `-no-RFN` variant of Noto has no reserved font name.
+- **Copyleft apps.** mpv, Papers, Xournal++, Text Editor, Calculator and File Roller are under the GPL. Their source must be offered with the ISO like that of the other copyleft packages.
+
+The apps of [Add your apps](session.md#first-start) are not in the ISO. Each computer downloads them from the Arch mirrors when its user chooses them, so whoever publishes the ISO does not pass them on. Obsidian is among them. Its package names its own licence, `LicenseRef-Obsidian`, and it is not open source. The page says so and does not tick it.

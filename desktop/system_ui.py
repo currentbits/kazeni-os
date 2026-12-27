@@ -19,8 +19,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from setup_region import (  # noqa: E402 - an isolated interpreter does not search this folder
     FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
 )
+from settings_pages import POSITION_CHOICES, UserPages  # noqa: E402
+import user_settings  # noqa: E402
 
-STYLE = Path(__file__).with_name("kazeni.qss").read_text() + """
+STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
+    "url(check.svg)", f"url({Path(__file__).with_name('check.svg')})") + """
 QWidget { background: #131a1c; }
 QListWidget { background: #1c2729; border: 1px solid #293638; border-radius: 14px; padding: 8px; outline: 0; }
 QListWidget::item { padding: 12px 9px; border-radius: 8px; }
@@ -28,6 +31,13 @@ QListWidget::item:hover { background: #273639; }
 QListWidget::item:selected { background: #3a302a; color: #ffbf96; }
 QListWidget:focus { border-color: #ffb17a; }
 QListWidget#picker { background: #182124; border-radius: 10px; padding: 5px; }
+QTreeWidget { background: #1c2729; border: 1px solid #293638; border-radius: 14px; padding: 8px; outline: 0; }
+QTreeWidget::item { padding: 5px 4px; border-radius: 6px; }
+QTreeWidget::item:selected { background: #3a302a; color: #ffbf96; }
+QTreeWidget, QListWidget { selection-background-color: #3a302a; selection-color: #ffbf96; }
+QTreeWidget::branch, QTreeWidget::branch:selected { background: transparent; }
+QTreeWidget:focus { border-color: #ffb17a; }
+QHeaderView::section { background: #1c2729; color: #acb8b8; border: 0; padding: 4px; }
 QListWidget#picker::item { padding: 4px 8px; border-radius: 6px; }
 QListWidget#picker::item:selected { background: #243d38; color: #92d8bd; }
 QLabel#wordmark { font-weight: 800; font-size: 20px; }
@@ -48,6 +58,9 @@ ICONS = {
     "Bluetooth": "M6 6l12 12-6 4V2l6 4L6 18",
     "Audio": "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
     "Display": "M2 4h20v13H2z M12 17v4 M8 21h8",
+    "Shortcuts": "M3 6h18v12H3z M6 9h2 M10 9h2 M14 9h2 M18 9h.1 M6 12h.1 M9 12h6 M18 12h.1 M7 15h10",
+    "Keyboard & pointer": "M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6 M12 3v7 M6 10h12",
+    "Startup apps": "M5 3l14 9-14 9z",
     "Appearance": "M2 4h20v16H2z M3 18l6-7 4 5 3-3 5 5 M16 8h.1",
     "Keyboard & region": "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M3 12h18 M12 3q-5 9 0 18 M12 3q5 9 0 18",
     "Hardware": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3 M9 19v3m6-3v3 M2 9h3m-3 6h3 M19 9h3m-3 6h3",
@@ -147,10 +160,11 @@ def monitor_command(output, mode, position, scale):
     mode = mode.removesuffix("Hz")
     if not re.fullmatch(r"\d+x\d+@\d+(?:\.\d+)?", mode):
         raise ValueError("Invalid monitor mode")
-    if not re.fullmatch(r"-?\d+x-?\d+", position) or not 0.1 <= scale <= 8:
+    if not re.fullmatch(r"-?\d+x-?\d+|auto(?:-(?:left|right|up|down))?", position) or not 0.1 <= scale <= 8:
         raise ValueError("Invalid monitor position or scale")
+    # Kazeni's settings give kazeni_display, so that the user's own monitor rules keep the last word.
     return ["/usr/bin/hyprctl", "eval",
-            f'hl.monitor({{ output = "{output}", mode = "{mode}", '
+            f'(kazeni_display or hl.monitor)({{ output = "{output}", mode = "{mode}", '
             f'position = "{position}", scale = {scale:g} }})']
 
 
@@ -162,7 +176,7 @@ def label(value, name="detail"):
     return widget
 
 
-class Settings(QWidget):
+class Settings(UserPages, QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Kazeni · System settings")
@@ -199,10 +213,14 @@ class Settings(QWidget):
         main.addWidget(self.feedback)
         shell.addLayout(main, 1)
         self.refreshers = []
+        self.init_user_settings()
         self.build_wifi()
         self.build_bluetooth()
         self.build_audio()
         self.build_display()
+        self.build_shortcuts()
+        self.build_input()
+        self.build_startup()
         self.build_appearance()
         self.build_region()
         self.build_hardware()
@@ -412,8 +430,9 @@ class Settings(QWidget):
         self.query(["/usr/bin/wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], received)
 
     def build_display(self):
-        page = self.page("Display", "Display", "Change a connected display’s mode and scale for this session.",
-                         self.refresh_display)
+        page = self.page("Display", "Display",
+                         "Change a connected display’s mode and scale. Kazeni keeps what you confirm, also when "
+                         "the monitor moves to another port.", self.refresh_display)
         card = self.card(page, "Connected displays")
         self.display = QComboBox()
         self.display.setAccessibleName("Connected display")
@@ -426,9 +445,22 @@ class Settings(QWidget):
         card.addWidget(self.mode)
         card.addWidget(label("Scale"))
         card.addWidget(self.scale)
+        self.position_label = label("Position")
+        card.addWidget(self.position_label)
+        self.position = QComboBox()
+        self.position.setAccessibleName("Position of the display")
+        for value, text in POSITION_CHOICES:
+            self.position.addItem(text, value)
+        card.addWidget(self.position)
+        self.display_note = label("")
+        card.addWidget(self.display_note)
         self.apply_display = self.button(card, "Apply display settings", self.change_display)
+        self.default_display = self.button(card, "Use the monitor’s own settings", self.forget_this_display)
         self.button(card, "Refresh displays", self.refresh_display)
         self.display.currentIndexChanged.connect(self.select_display)
+        self.missing_note = label("")
+        page.addWidget(self.missing_note)
+        self.forget_missing = self.button(page, "Forget monitors that are not connected", self.forget_missing_displays)
         page.addStretch()
 
     def refresh_display(self):
@@ -447,8 +479,34 @@ class Settings(QWidget):
                 self.feedback.setText(result)
             if selected and self.display.findText(selected) >= 0:
                 self.display.setCurrentText(selected)
+            # The position is offered only with several monitors, which the first item cannot know.
+            self.select_display()
+            self.describe_saved_displays()
 
         self.query(["/usr/bin/hyprctl", "-j", "monitors"], received)
+
+    def connected_monitors(self):
+        return [self.display.itemData(i) for i in range(self.display.count())]
+
+    def describe_saved_displays(self):
+        """Saved monitors that are not here now keep their settings until they come back."""
+        connected = self.connected_monitors()
+        missing = [entry.get("description") or entry.get("connector") for entry in self.user.values()[0]["displays"]
+                   if not any(self.saved_display(m, {"displays": [entry]}) for m in connected)]
+        self.missing_note.setText("Kazeni keeps settings for monitors that are not connected now: "
+                                  + ", ".join(missing) + "." if missing else "")
+        self.missing_note.setVisible(bool(missing))
+        self.forget_missing.setVisible(bool(missing))
+
+    def forget_this_display(self):
+        monitor = self.display.currentData()
+        if monitor and self.forget_display(monitor):
+            self.report("This monitor now uses its own settings.")
+            self.select_display()
+
+    def forget_missing_displays(self):
+        if self.forget_display(connected=self.connected_monitors()):
+            self.describe_saved_displays()
 
     def select_display(self):
         self.mode.clear()
@@ -463,6 +521,18 @@ class Settings(QWidget):
         for value in sorted({1, 1.25, 1.5, 1.75, 2, 2.5, 3, scale}):
             self.scale.addItem(f"{value:g}×", value)
         self.scale.setCurrentIndex(self.scale.findData(scale))
+        saved = self.saved_display(monitor)
+        several = self.display.count() > 1
+        self.position_label.setVisible(several)
+        self.position.setVisible(several)
+        self.position.setCurrentIndex(max(0, self.position.findData((saved or {}).get("position", "auto"))))
+        offered = not saved or saved.get("mode", "preferred") == "preferred" or user_settings.offered_mode(
+            saved["mode"], monitor.get("availableModes", []))
+        self.display_note.setText(
+            "Kazeni keeps the settings of this monitor." if saved and offered else
+            "This monitor no longer offers the saved mode, so it uses its preferred mode. Choose a mode to "
+            "keep a new one." if saved else "This monitor uses its own settings.")
+        self.default_display.setEnabled(bool(saved))
         self.apply_display.setEnabled(True)
 
     @staticmethod
@@ -473,8 +543,15 @@ class Settings(QWidget):
         monitor = self.display.currentData()
         output = monitor["name"]
         position = f'{monitor["x"]}x{monitor["y"]}'
+        several = not self.position.isHidden()
+        arrangement = self.position.currentData() if several else "auto"
+        mode, scale = self.mode.currentText(), self.scale.currentData()
+        size = user_settings.offered_mode(mode.removesuffix("Hz"), monitor.get("availableModes", []))
+        if size and not user_settings.usable_scale(size[0], size[1], scale):
+            self.feedback.setText("This scale leaves too little room on this monitor. Choose a smaller scale.")
+            return
         try:
-            requested = monitor_command(output, self.mode.currentText(), position, self.scale.currentData())
+            requested = monitor_command(output, mode, arrangement if several else position, scale)
             previous = monitor_command(output, self.current_mode(monitor), position, monitor["scale"])
         except ValueError as exc:
             self.feedback.setText(str(exc))
@@ -483,15 +560,25 @@ class Settings(QWidget):
 
         def applied(ok, result):
             if not ok or result != "ok":
-                self.feedback.setText(result or "Hyprland did not apply the display settings.")
+                # hyprctl eval answers a refusal of Kazeni's settings only with "Unknown error", and
+                # can end with a failure status and no text, which Qt also names "Unknown error".
+                refused = ok or result in ("", "Unknown error")
+                self.feedback.setText(
+                    "Hyprland did not take these display settings. When your own hyprland.lua sets this "
+                    "monitor, its rule wins, so change the monitor there." if refused else
+                    result or "Hyprland did not apply the display settings.")
                 self.refresh_display()
                 return
+            # The desktop shows no window titles, so the question is in the text.
             dialog = QMessageBox(QMessageBox.Icon.Question, "Keep display settings?",
-                                 "The previous settings will be restored in 15 seconds.",
+                                 "Keep these display settings? The previous settings come back in 15 seconds "
+                                 "unless you choose Yes.",
                                  QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
             QTimer.singleShot(15000, dialog, dialog.reject)
             if dialog.exec() == QMessageBox.StandardButton.Yes:
+                if self.save_display(monitor, mode, scale, arrangement):
+                    self.report("Saved. Kazeni uses these settings whenever this monitor is connected.")
                 self.refresh_display()
             else:
                 self.change(previous, self.refresh_display)
@@ -673,7 +760,7 @@ class Settings(QWidget):
 
     def try_keyboard(self, keyboard):
         """Use the layout in this session at once. It is kept only after Apply."""
-        error = switch_layout(keyboard)
+        error = switch_layout(keyboard, user_settings.caps_lock_option())
         if error:
             self.pickers["keyboard"].select(self.session_keyboard)
         else:
@@ -684,7 +771,7 @@ class Settings(QWidget):
 
     def undo_keyboard(self):
         if self.region and self.region_process is None and self.session_keyboard != self.region["keyboard"]:
-            if not switch_layout(self.region["keyboard"]):
+            if not switch_layout(self.region["keyboard"], user_settings.caps_lock_option()):
                 self.session_keyboard = self.region["keyboard"]
 
     def region_changes(self):
@@ -821,7 +908,7 @@ class Settings(QWidget):
             self.read_region()
             # After a repair the desktop may still use the layout that an earlier window tried.
             if not request or self.session_keyboard != self.region["keyboard"]:
-                message = switch_layout(self.region["keyboard"]) or message
+                message = switch_layout(self.region["keyboard"], user_settings.caps_lock_option()) or message
                 self.session_keyboard = self.region["keyboard"]
         elif not self.region_started and SUDO_PROMPT in self.region_errors:
             reason = " ".join(line for line in lines if not SUDO_NOISE.search(line))
@@ -957,6 +1044,9 @@ class Settings(QWidget):
         self.kazeni_texts = label("Reading the installed version…")
         self.kazeni_texts.setAccessibleName("Kazeni version and update source")
         card.addWidget(self.kazeni_texts)
+        # This only looks. Installing is the button below.
+        self.look = self.button(card, "Check now", self.look_for_updates)
+        self.look.setEnabled(False)
         self.recovery_buttons = {}
         for title, names in (
             ("Package updates", ("Install updates", "Create checkpoint")),
@@ -968,9 +1058,12 @@ class Settings(QWidget):
                 self.recovery_buttons[name] = self.button(
                     card, name, lambda checked=False, name=name: self.confirm_action(name))
                 self.recovery_buttons[name].setEnabled(False)
+        self.build_update_check(page)
         page.addStretch()
 
     def refresh_recovery(self):
+        self.refresh_update_check()
+
         def received(ok, result):
             main = ok and result == "btrfs /@"
             recovery = ok and result.startswith("btrfs /kazeni-recovery-")
@@ -981,16 +1074,32 @@ class Settings(QWidget):
             for name, button in self.recovery_buttons.items():
                 button.setEnabled(main or (recovery and ACTIONS[name][1][0] != UPDATE))
 
-        self.query([UPDATE, "status", "--json"], self.show_kazeni, 20000)
+        self.read_kazeni()
         self.query(["/usr/bin/findmnt", "-nro", "FSTYPE,FSROOT", "--mountpoint", "/"], received)
+
+    def read_kazeni(self):
+        self.query([UPDATE, "status", "--json"], self.show_kazeni, 20000)
 
     def show_kazeni(self, ok, result):
         try:
             texts = json.loads(result)["texts"] if ok else {}
-            lines = [texts[name] for name in ("state", "problem", "origin", "machines") if texts[name]]
+            lines = [texts[name] for name in ("state", "problem", "checked", "origin", "machines") if texts[name]]
+            self.look.setEnabled(bool(texts["checked"]))  # Empty without a source, because there is nothing to ask.
         except (KeyError, TypeError, ValueError):
             lines = ["The version of Kazeni is unknown. Run kazeni-update status in Terminal to see why."]
         self.kazeni_texts.setText("\n\n".join(lines))
+
+    def look_for_updates(self):
+        self.look.setEnabled(False)
+        self.feedback.setText("Looking for a new release…")
+
+        def received(ok, result):
+            # The page shows the outcome and the reason of a failure, exactly as after the daily check.
+            self.feedback.setText("" if ok else "The check failed. The reason is above.")
+            self.look.setEnabled(True)
+            self.read_kazeni()
+
+        self.query([UPDATE, "check"], received, 90000)
 
     def confirm_action(self, name):
         reply = QMessageBox.question(
@@ -1010,6 +1119,10 @@ def main():
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet((Path(__file__).with_name("native.qss")).read_text() + STYLE)
     window = Settings()
+    # The launcher and the bar name a page. An unknown name opens the first one.
+    wanted = " ".join(sys.argv[1:])
+    for item in window.nav.findItems("Updates & recovery" if wanted == "updates" else wanted, Qt.MatchFlag.MatchFixedString):
+        window.nav.setCurrentItem(item)
     window.show()
     return app.exec()
 

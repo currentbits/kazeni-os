@@ -4,11 +4,24 @@ Kazeni opens on the Orbit landscape with Kitsu beside your account name. Type yo
 
 ## First start
 
-Kitsu setup has two short steps. Choose a theme, whether Kitsu shows, and motion. Then add **Firefox**, **Chromium** or no browser. The browser comes from the signed Arch packages through the same guarded helper as the [Store](store.md). Terminal opens, asks for your password, shows the list of packages and the download progress. When it finishes, the browser becomes the default for web links.
+Kitsu setup has two short steps. Choose a theme, whether Kitsu shows, and motion. Then **Add your apps**.
 
-Without a network the step says so and offers the Wi-Fi settings. You can skip it and use the Store later. If the image is older than the packages on the mirror, the download fails. The step then offers to install the system updates first.
+Kazeni already has the basics: [Chromium as the browser, mpv, Papers, Xournal++, Text Editor, Calculator, File Roller, btop and fonts](daily-use.md#apps-and-default-programs). The page offers more, in groups with a short description. These are ticked: LibreOffice, Thunderbird, GIMP, Kdenlive, OBS Studio, Signal, KeePassXC, Neovim and lazygit. Obsidian is offered but not ticked, because it is not open source. Apps that are already installed are named and cannot be ticked. An app that your package lists do not have is shown, but cannot be ticked.
 
-The setup is complete when you finish or skip the browser step. If you close it before that, for example to connect to a network, it opens again at the next sign-in.
+Below the apps, the page shows the download and the disk space for your choice, from pacman's own data. It refuses to start if the disk does not have enough free space. **Install** installs nothing until you click it. Everything comes from the signed Arch packages in one transaction through the guarded helper of the [Store](store.md), with one recovery entry. Terminal opens, asks for your password once, shows the list of packages and the download progress. Pacman may ask which of two packages should provide something, such as a sound backend for Qt. Press **Enter** for its default. Terminal stays open when pacman has finished, so that you can read the result. Close it to return to the page. If you close it earlier, pacman still finishes its work, and the page waits for it. **Skip** installs nothing.
+
+- Without a network the page says so and offers the Wi-Fi settings. **Install** waits for a network. You can still skip.
+- If the download stops, pacman installs nothing. The page names the apps that are missing. Choose **Install** again. If the mirror has moved on, it offers to install the system updates first.
+- If system updates are waiting, the page says so and offers them, because the Store never makes a partial upgrade.
+- A new installation has the package lists of the date of its image. When they are more than three days old, the mirror has usually replaced some packages, and their old versions cannot be downloaded. The page then suggests to install the system updates first. You can still choose **Install**.
+
+The setup is complete when you finish or skip this step. If you close it before that, for example to connect to a network, it opens again at the next sign-in. Search **Add your apps** in the launcher, or choose it on the Discover page of the Store, to open the page again later.
+
+### After an update from 0.52
+
+An update adds no apps, and it never brings back an app that you removed. At the first sign-in after the update, an account sees **Add your apps** once. The basics of a new installation that the computer does not have are listed there too, but not ticked, because you may have removed them on purpose. Skip or closing the window answers the offer for good. The launcher and the Store still open it.
+
+The live system and the desktops of agents never show this page.
 
 New and existing accounts get the folders Documents, Downloads, Music, Pictures and Videos. They are recorded with [xdg-user-dirs](https://www.freedesktop.org/wiki/Software/xdg-user-dirs/), so applications agree on them.
 

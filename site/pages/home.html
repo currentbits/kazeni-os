@@ -7,7 +7,7 @@ kind: home
   <div class="wrap">
     <h1>A desktop for you. <span>And for the agents you work with.</span></h1>
     <div class="lead">
-      <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It has its own look, an app store, an encrypted installer and a way back after a bad update. Your AI agents can work on it too, and use virtual machines for the risky parts.</p>
+      <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It comes with its own look, the basic apps, an app store, an encrypted installer and a way back after a bad update. Your AI agents can work on it too, and use virtual machines for the risky parts.</p>
       <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#desktop">See the desktop</a></p>
       <p class="note">Version {{version}} is a development preview. There is source code, and no ISO to download yet.</p>
     </div>
@@ -15,8 +15,8 @@ kind: home
   <div class="print">{{image wind narrow="wind-tall" dark="wind-night" sizes="100vw" eager="yes" alt=""}}</div>
   </div>
   <figure class="stage">
-    {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, 88vw" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Firefox with the Get started page of this site."}}
-    <figcaption>An installed Kazeni OS. The browser was chosen at the first start.</figcaption>
+    {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, 88vw" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Chromium with the Get started page of this site."}}
+    <figcaption>An installed Kazeni OS with the browser it comes with.</figcaption>
   </figure>
 </section>
 
@@ -26,16 +26,16 @@ kind: home
     <p class="intro">Windows arrange themselves below one slim bar. You open, find and move things with a few keys, and the mouse works as well.</p>
     <div class="row">
       <figure>
-        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre, Welcome to Kazeni, Advanced Network Configuration, Bluetooth Adapters, Thunar Preferences and Volume Control."}}
+        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre and the settings pages for Wi-Fi, Bluetooth, audio, display, shortcuts, keyboard and pointer, and startup apps."}}
       </figure>
       <div>
         <h3>One place to search</h3>
-        <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type. The launcher finds apps, settings, actions and themes.</p>
+        <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type. The launcher finds apps, actions, themes and every page of the settings.</p>
       </div>
     </div>
     <div class="row turned">
       <figure>
-        {{image overview sizes="(max-width: 60rem) 92vw, 56vw" alt="The overview. Four workspaces are in a row at the top. Below them, workspace 1 shows a file manager, a terminal and Firefox as cards in their real positions."}}
+        {{image overview sizes="(max-width: 60rem) 92vw, 56vw" alt="The overview. Four workspaces are in a row at the top. Below them, workspace 1 shows a file manager, a terminal and Chromium as cards in their real positions."}}
       </figure>
       <div>
         <h3>Every workspace at once</h3>
@@ -46,7 +46,7 @@ kind: home
       <div><dt>Screenshots</dt><dd>Print Screen takes an area, a window or the whole screen, saves it and copies it.</dd></div>
       <div><dt>Clipboard</dt><dd>Earlier copies stay in a list until you sign out. What a password manager marks as secret is left out.</dd></div>
       <div><dt>Night light</dt><dd>Warmer colours in the evening, or when you turn them on.</dd></div>
-      <div><dt>Your shortcuts</dt><dd>See every key in one list, and add your own in a file that updates leave alone. <a href="{{file docs/daily-use.md}}">Everyday keys</a></dd></div>
+      <div><dt>Your shortcuts</dt><dd>See every key in one list, change the ones you want, and add your own for an app or a command. <a href="{{file docs/settings.md}}#shortcuts">Shortcuts</a></dd></div>
     </dl>
   </div>
 </section>
@@ -72,19 +72,28 @@ kind: home
 
 <section class="apps">
   <div class="wrap">
-    <h2>Add what you need</h2>
-    <p class="intro">The Kazeni Store opens with 45 applications that we picked, such as Firefox, LibreOffice and GIMP. Search reaches every package in the core and extra repositories of Arch Linux.</p>
-    <figure class="broad">
-      {{image store sizes="(max-width: 40rem) 92vw, 88vw" alt="The Kazeni Store. The Discover page shows Firefox as installed, with Chromium, Thunderbird and Transmission beside it. A panel gives the version, size, licence and website of Firefox."}}
-      <figcaption>The Store installs signed packages from Arch Linux and asks before it changes anything.</figcaption>
-    </figure>
+    <h2>Ready to use, with room for more</h2>
+    <p class="intro">A new installation can open web pages, PDF documents, videos, music, pictures, text and archives. It shows emoji, Chinese, Japanese and Korean. You can remove each of these apps.</p>
     <div class="row">
       <figure>
-        {{image settings sizes="(max-width: 60rem) 92vw, 56vw" alt="System settings on the Appearance page, with a choice of theme and wallpaper and switches for Kitsu and motion."}}
+        {{image add-apps sizes="(max-width: 60rem) 92vw, 56vw" alt="The page Add your apps at the first start, beside Kitsu the fox. LibreOffice, Thunderbird, GIMP, Kdenlive and OBS Studio are ticked, with a short description of each. Above them are the size of the download and a button to install system updates first."}}
+      </figure>
+      <div>
+        <h3>Add your apps at the first start</h3>
+        <p>Kazeni suggests apps for office work, mail, pictures, video and code. Tick what you want and see the size first. They install together, with your password once.</p>
+      </div>
+    </div>
+    <figure class="broad">
+      {{image store sizes="(max-width: 40rem) 92vw, 88vw" alt="The Kazeni Store. The Discover page shows Chromium as installed, and Firefox, Thunderbird and Transmission as available. A panel gives the version, size, licence and website of Firefox."}}
+      <figcaption>The Store opens with 49 apps that we picked. Search reaches every package in the core and extra repositories of Arch Linux. It installs signed packages and asks before it changes anything.</figcaption>
+    </figure>
+    <div class="row turned">
+      <figure>
+        {{image settings sizes="(max-width: 60rem) 92vw, 56vw" alt="System settings on the Shortcuts page. A list shows each action with its keys. Below it are buttons to change the keys of the selected shortcut, turn it off or reset it."}}
       </figure>
       <div>
         <h3>Settings in one window</h3>
-        <p>Wi-Fi, Bluetooth, sound, displays, keyboard and appearance are together, with a check of your hardware and the way back after an update.</p>
+        <p>Wi-Fi, sound, displays, shortcuts, keyboard, mouse, startup apps and appearance are together. Your choices stay when you update, most of them in one file that you can read and copy. <a href="{{file docs/settings.md}}">All settings</a></p>
       </div>
     </div>
   </div>
@@ -149,8 +158,9 @@ kind: home
         <h3>Works in the preview</h3>
         <ul>
           <li>The desktop with its launcher, overview, themes, Store and settings.</li>
-          <li>Encrypted installation with your own keyboard, time zone and formats.</li>
-          <li>Updates of Arch and Kazeni together, with a checkpoint to go back to. For now you build the Kazeni packages yourself.</li>
+          <li>Encrypted installation on an empty or a used disk, with your own keyboard, time zone and formats. It erases the whole disk.</li>
+          <li>The basic apps, and more to choose at the first start.</li>
+          <li>Updates of Arch and Kazeni that were tested together, with a checkpoint to go back to. For now you build the Kazeni packages yourself.</li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>
           <li>CI jobs on Linux and on Windows Server 2022.</li>

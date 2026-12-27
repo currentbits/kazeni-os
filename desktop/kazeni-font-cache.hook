@@ -1,0 +1,17 @@
+# The image build sets SOURCE_DATE_EPOCH to its start, before the folders of the fonts were made. fc-cache then writes
+# no cache at all, so it runs without that date. Each cache records the time of its folder, and fontconfig ignores a
+# cache whose folder has another time. The build gives every file of the image the time SOURCE_DATE_EPOCH after this
+# hook, so the folders get that time first. Without that the live system and every agent's machine read all fonts, more
+# than 300 MiB, at each sign-in. Only the image has this package. The cache that it builds stays in an installed system.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/share/fonts/*
+Target = etc/fonts/conf.d/*
+
+[Action]
+Description = Building the font cache of the image...
+When = PostTransaction
+Exec = /bin/sh -c 'case "${SOURCE_DATE_EPOCH:-x}" in *[!0-9]*) ;; *) find /usr/share/fonts -type d -exec touch -d "@$SOURCE_DATE_EPOCH" {} + ;; esac; exec env -u SOURCE_DATE_EPOCH /usr/bin/fc-cache -s'

@@ -168,7 +168,14 @@ Rectangle {
                 glyph: "settings",
                 keywords: "network wireless display monitor sound update recovery checkpoint diagnostics hardware appearance wallpaper",
                 run: () => Kazeni.run(["kazeni-settings"])
-            });
+            }, ...Search.PAGES.map(entry => ({
+                title: entry.title || entry.page,
+                sub: "System settings",
+                glyph: entry.glyph,
+                keywords: entry.keywords,
+                hidden: true,
+                run: () => Kazeni.run(["kazeni-settings", entry.page])
+            })));
         if (root.systemSettingsAvailable)
             list.push({
                 title: "Kazeni Store",
@@ -176,6 +183,20 @@ Rectangle {
                 glyph: "files",
                 keywords: "applications software store pacman packages install remove",
                 run: () => Kazeni.run(["kazeni-store"])
+            }, {
+                title: "Add your apps",
+                sub: "LibreOffice, Thunderbird, GIMP, Signal and more",
+                glyph: "files",
+                keywords: "applications software install office mail pictures video passwords notes first start libreoffice thunderbird gimp kdenlive obs signal keepassxc neovim lazygit obsidian",
+                run: () => Kazeni.run(["kazeni-setup", "--apps"])
+            });
+        if (root.systemSettingsAvailable && Updates.ready)
+            list.push({
+                title: "See the new release",
+                sub: Updates.label,
+                glyph: "update",
+                keywords: "update upgrade install kazeni version urgent",
+                run: () => Updates.open()
             });
         if (root.setupMode === "install")
             list.push({
@@ -311,7 +332,8 @@ Rectangle {
                 sub: e.genericName || e.comment || "",
                 source: e.icon ? Quickshell.iconPath(e.icon, true) : "",
                 keywords: Array.prototype.join.call(e.keywords || [], " ") + " " + e.id,
-                run: () => entry.execute()
+                // execute() ignores Terminal=true, so programs such as btop and Neovim get a window of their own.
+                run: () => entry.runInTerminal ? Kazeni.run(["foot"].concat(entry.workingDirectory ? ["--working-directory=" + entry.workingDirectory] : [], ["--"], Array.prototype.slice.call(entry.command))) : entry.execute()
             });
         }
         out.sort((a, b) => a.title.localeCompare(b.title));
@@ -697,7 +719,8 @@ Rectangle {
             KText {
                 Layout.fillWidth: true
                 text: root.view === "clipboard" ? "Kept in memory until you sign out"
-                    : root.view === "shortcuts" ? "Your own shortcuts: ~/.config/kazeni/hyprland.lua"
+                    : root.view === "shortcuts" ? root.systemSettingsAvailable
+                        ? "Change them in System settings" : "Your own shortcuts: ~/.config/kazeni/hyprland.lua"
                     : root.commands.length ? "Choose a project when prompted" : "Local desktop controls"
                 color: Theme.muted
                 font.pixelSize: 12

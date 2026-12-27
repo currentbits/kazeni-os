@@ -28,17 +28,17 @@ class GuestImage(unittest.TestCase):
 
     def test_older_and_newer_images(self):
         guest_iso.write(self.iso)
-        self.assertEqual(guest_image.check(self.iso), dict(version="0.51.0", protocol=1, built="2026-12-24"))
+        self.assertEqual(guest_image.check(self.iso), dict(version="0.53.0", protocol=1, built="2026-12-24"))
         with patch.multiple(guest_image, PROTOCOL=3, OLDEST=1):
             self.assertEqual(guest_image.check(self.iso)["protocol"], 1)
-        with patch.multiple(guest_image, PROTOCOL=3, OLDEST=2), self.assertRaisesRegex(ValueError, "0.51.0 is too old.*A new image"):
+        with patch.multiple(guest_image, PROTOCOL=3, OLDEST=2), self.assertRaisesRegex(ValueError, "0.53.0 is too old.*A new image"):
             guest_image.check(self.iso)
         guest_iso.write(self.iso, "KAZENI 9.0.0, GUEST PROTOCOL 99")
         with self.assertRaisesRegex(ValueError, "newer than these tools.*Update Kazeni first"):
             guest_image.check(self.iso)
 
     def test_other_files_are_refused(self):
-        for name in ("KAZENI LIVE DESKTOP", "KAZENI 0.51.0, GUEST PROTOCOL 1 AND MORE", ""):
+        for name in ("KAZENI LIVE DESKTOP", "KAZENI 0.53.0, GUEST PROTOCOL 1 AND MORE", ""):
             guest_iso.write(self.iso, name)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "does not state its guest protocol"):
                 guest_image.check(self.iso)

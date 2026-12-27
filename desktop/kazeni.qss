@@ -19,6 +19,18 @@ QPushButton:focus, QLineEdit:focus, QComboBox:focus, QRadioButton:focus, QCheckB
 }
 QPushButton#primary:focus, QPushButton#destructive:focus { border-color: #fff3e1; }
 QCheckBox { spacing: 9px; padding: 4px; border-radius: 6px; border: 1px solid transparent; }
+/* An unticked box must be easy to see on the dark background, also when focused or disabled.
+   check.svg stands for the file next to this one: the programs that load this file fill in its place.
+   native.qss has a plainer box for the windows without this file, so size and border are set here again. */
+QCheckBox::indicator { width: 16px; height: 16px; border: 2px solid #9db5aa; border-radius: 4px; background: #131a1c; }
+QCheckBox::indicator:hover { border-color: #e3efe9; }
+QCheckBox::indicator:focus { border-color: #ffb17a; }
+QCheckBox::indicator:checked { width: 16px; height: 16px; border: 2px solid #92d8bd; background: #92d8bd; image: url(check.svg); }
+QCheckBox::indicator:checked:hover { background: #b3e7d2; border-color: #b3e7d2; }
+QCheckBox::indicator:checked:focus { border-color: #ffb17a; }
+QCheckBox::indicator:disabled { border-color: #5f7072; background: #1b2325; }
+QCheckBox::indicator:checked:disabled { background: #5f7072; border-color: #5f7072; }
+QCheckBox:disabled { color: #90a0a1; }
 QComboBox QAbstractItemView { background: #1c2729; selection-background-color: #345049; }
 QScrollBar:vertical { background: transparent; width: 9px; }
 QScrollBar::handle:vertical { background: #405155; border-radius: 4px; min-height: 36px; }

@@ -1,11 +1,17 @@
 """Exercise the recovery entry, guard ordering, and desktop retry without an installed VM."""
 
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import fcntl
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
+import sys
+import time
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -190,6 +196,156 @@ class RecoveryTests(unittest.TestCase):
                 with update.package_db_lock():
                     self.fail('checkpoint started while pacman holds the database lock')
             self.assertEqual(lock.read_text(), 'existing')
+
+    @contextmanager
+    def database(self):
+        """A folder of pacman with nothing in it, and its lock."""
+        with tempfile.TemporaryDirectory() as work, patch.multiple(
+                update, DATABASE=Path(work), DB_LOCK=Path(work) / 'db.lck', UPDATE_LOCK=Path(work) / 'run.lock',
+                CACHE=Path(work) / 'cache', installed_root=lambda: UUID):
+            update.CACHE.mkdir()
+            yield update.DB_LOCK
+
+    def child(self, work):
+        """Do the work in a process of its own, which can be killed."""
+        process = os.fork()
+        if process == 0:
+            code = 1
+            try:
+                sys.stdout = sys.stderr = open(os.devnull, 'w')
+                code = work() or 0
+            finally:
+                os._exit(code)
+        return process
+
+    def mark_of_an_ended_run(self):
+        """The mark of a process that has ended, whose status nobody has asked for yet. It lives until its mark is read."""
+        wait, end = os.pipe()
+        process = self.child(lambda: (os.close(end), os.read(wait, 1)) and 0)
+        os.close(wait)
+        mark = update.lock_mark(process)
+        os.close(end)
+        self.assertRegex(mark, update.LOCK_MARK)
+        return process, mark
+
+    def test_a_kill_at_any_step_leaves_no_lock_or_one_that_the_next_run_removes(self):
+        names = ('open', 'write', 'fsync', 'link', 'unlink', 'close')
+        left = []
+        for step in range(1, 99):
+            with self.database() as lock:
+                def work():
+                    done = 0
+
+                    def counted(function):
+                        def call(*args, **options):
+                            nonlocal done
+                            done += 1
+                            if done == step:
+                                os.kill(os.getpid(), signal.SIGKILL)
+                            return function(*args, **options)
+                        return call
+                    for name in names:
+                        setattr(os, name, counted(getattr(os, name)))
+                    with update.package_db_lock():
+                        os.close(os.open(os.devnull, os.O_RDONLY))  # The checkpoint and the new lists.
+                _, status = os.waitpid(self.child(work), 0)
+                left.append(lock.exists())
+                if lock.exists():
+                    self.assertRegex(lock.read_text(), update.LOCK_MARK)
+                with redirect_stdout(io.StringIO()) as output:
+                    update.recover_lock()
+                self.assertEqual('Its lock is removed' in output.getvalue(), left[-1])
+                with update.package_db_lock():
+                    self.assertEqual(lock.read_text(), update.lock_mark(os.getpid()))
+                self.assertEqual([path.name for path in lock.parent.iterdir()], ['cache'])
+            if not os.WIFSIGNALED(status):
+                break
+        self.assertEqual((os.waitstatus_to_exitcode(status), left[0], left[-1]), (0, False, False))
+        self.assertGreater(left.count(True), 2)
+
+    def test_only_an_old_lock_of_the_updater_is_removed(self):
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        ended, mark = self.mark_of_an_ended_run()
+        os.waitid(os.P_PID, ended, os.WEXITED | os.WNOWAIT)  # It has ended, but its status is still there.
+        self.assertIsNone(update.started(ended))
+        os.waitpid(ended, 0)
+        start = update.started(os.getpid())
+        self.assertEqual(update.lock_mark(os.getpid()), f'kazeni-update {boot} {os.getpid()} {start}\n')
+        old = (mark, f'kazeni-update {boot} {os.getpid()} {int(start) - 1}\n',
+               f'kazeni-update {UUID} {os.getpid()} {start}\n')
+        kept = ('', '\n', '4711', f'kazeni-update {boot} {os.getpid()} {start}\n', mark.rstrip(), mark[:30], mark + mark,
+                f'pacman {boot} 1 1\n', 'kazeni-update  1 1\n', '\0' * 80)
+        for text in old + kept:
+            with self.subTest(text=text), self.database() as lock, redirect_stdout(io.StringIO()):
+                lock.write_text(text)
+                update.recover_lock()
+                self.assertEqual(lock.exists(), text in kept)
+                if text in kept:
+                    self.assertEqual(lock.read_text(), text)
+                    with patch.object(update.time, 'sleep'), self.assertRaisesRegex(update.UpdateError, 'did not finish'):
+                        with update.package_db_lock():
+                            self.fail('took the lock of another program')
+        with self.database() as lock, redirect_stdout(io.StringIO()):
+            other = lock.with_name('other')
+            other.write_text(mark)
+            lock.symlink_to(other)
+            update.recover_lock()
+            self.assertTrue(lock.is_symlink() and other.exists())
+            lock.unlink()
+            update.recover_lock()
+
+    def test_two_runs_that_start_together_never_both_have_the_lock(self):
+        with self.database() as lock:
+            log = lock.with_name('log')
+
+            def checkpoint(_):
+                with log.open('a') as stream:
+                    stream.write(f'begin {os.getpid()}\n')
+                    stream.flush()
+                    time.sleep(.02)
+                    stream.write(f'end {os.getpid()}\n')
+                return 'entry.conf'
+            ended, mark = self.mark_of_an_ended_run()
+            os.waitpid(ended, 0)
+            for _ in range(15):
+                lock.write_text(mark)
+                begin = time.monotonic() + .02
+
+                def work():
+                    while time.monotonic() < begin:
+                        pass
+                    with patch.object(update, 'create_checkpoint', checkpoint):
+                        return update.main(['--checkpoint-only'])
+                runs = [self.child(work) for _ in range(4)]
+                codes = [os.waitstatus_to_exitcode(os.waitpid(run, 0)[1]) for run in runs]
+                self.assertIn(0, codes)
+                self.assertFalse(lock.exists())
+            lines = log.read_text().splitlines()
+            for begin, end in zip(lines[::2], lines[1::2], strict=True):
+                self.assertEqual((begin.split()[0], end), ('begin', 'end ' + begin.split()[1]))
+
+    def test_leftovers_go_at_the_start_and_only_with_the_lock_of_the_updates(self):
+        with self.database() as lock, patch.object(update, 'create_checkpoint', return_value='entry.conf'):
+            local = lock.with_name('local')
+            local.mkdir()
+            (local / 'record').touch()
+            mine, other = update.CACHE / 'kazeni-lists-ab_c1234', update.CACHE / 'pacman'
+            for folder in (mine / 'sync', other):
+                folder.mkdir(parents=True)
+                (folder / 'x').touch()
+            (mine / 'local').symlink_to(local)
+            link = update.CACHE / 'kazeni-lists-link'
+            link.symlink_to(other)
+            lock.write_text(f'kazeni-update {UUID} 1 1\n')
+            with update.UPDATE_LOCK.open('a') as running, redirect_stderr(io.StringIO()) as output:
+                fcntl.flock(running, fcntl.LOCK_EX)
+                self.assertEqual(update.main(['--checkpoint-only']), 1)
+                self.assertIn('Another Kazeni update is in progress', output.getvalue())
+                self.assertTrue(lock.exists() and (mine / 'sync/x').exists())
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(update.main(['--checkpoint-only']), 0)
+            self.assertFalse(lock.exists() or mine.exists())
+            self.assertTrue(link.is_symlink() and (other / 'x').exists() and (local / 'record').exists())
 
     def test_checkpoint_error_releases_database_lock(self):
         with tempfile.TemporaryDirectory() as work:

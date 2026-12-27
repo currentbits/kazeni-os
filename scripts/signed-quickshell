@@ -16,10 +16,13 @@ signed() {  # Exactly one signature, which is good now, by the chosen key.
             END { exit !(count==1 && good==1 && signer==key) }'
 }
 
-for found in "$directory"/quickshell-*.pkg.tar.zst; do
-    [[ -f $found && ! -L $found ]] || continue
+# A source has the packages of each release in a directory of its own, and a computer keeps them side by side.
+declare -A accepted=()
+for found in "$directory"/{,*/}quickshell-*.pkg.tar.zst; do
     name=${found##*/}
+    [[ -f $found && ! -L $found && -z ${accepted[$name]:-} ]] || continue
     if [[ -f $found.sig && ! -L $found.sig ]] && cp -- "$found" "$found.sig" "$output/" && signed "$output/$name"; then
+        accepted[$name]=yes
         continue
     fi
     rm -f -- "$output/$name" "$output/$name.sig"

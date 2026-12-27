@@ -8,6 +8,8 @@ update-live-test` tries those, a real kernel update and the start of a repaired 
 Run it with `make update-container-test`. It ends with PASS, or with the first trial that failed.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import contextmanager
+from datetime import date, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -24,13 +26,17 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 UPDATE, STORE = "/usr/local/bin/kazeni-update", "/usr/local/bin/kazeni-store-action"
 WORK, ARCH, KAZENI = Path("/root/trial"), Path("/srv/arch"), Path("/srv/kazeni")
-MARKER, LOCK = Path("/var/lib/kazeni/unfinished"), Path("/var/lib/pacman/db.lck")
+DAYS = Path("/srv/days")  # The archive: what the pretend Arch offered on each day.
+ADDRESS, PORT = "http://127.0.0.1:8000/kazeni", 8000
+STATE = Path("/var/lib/kazeni")
+MARKER, LOCK = STATE / "unfinished", Path("/var/lib/pacman/db.lck")
+SWITCHED, RELEASE = STATE / "switched.json", STATE / "release.json"
 PACKAGES = ("la", "lb", "lc")
 FIRST = ("linux", "1-1")  # The kernel that most trials keep.
 latest = 0  # The version that the pretend Arch offers.
 MENU = "kazeni-recovery-trial.conf"
 ROOT_FILE = Path("/root/root-system")  # Which system findmnt reports.
-RECORDS = Path("/var/lib/kazeni/records")
+RECORDS = STATE / "records"
 
 
 # On this computer -----------------------------------------------------------
@@ -85,7 +91,8 @@ def package(name, version, files, target, key, depends=()):
         "--options=!all,use-set,type,uid,gid,mode,time,size,sha256,link", *names, cwd=folder)
     path = target / f"{name}-{version}-any.pkg.tar.zst"
     run("bsdtar", "--zstd", "--uid", "0", "--gid", "0", "-cf", path, ".MTREE", *names, cwd=folder)
-    gpg("--local-user", key, "--detach-sign", path)
+    if key:
+        gpg("--local-user", key, "--detach-sign", path)
 
 
 def many_files(name, version, count):
@@ -105,16 +112,33 @@ def kernel(version, name="linux"):
             f"{folder}/modules.builtin": b"", f"{folder}/modules.builtin.modinfo": b""}
 
 
-def publish(folder, name, key):
+def publish(folder, name):
     for path in folder.glob(f"{name}.*"):
         path.unlink()
     run("repo-add", "--quiet", folder / f"{name}.db.tar.gz", *sorted(folder.glob("*.zst")))
     for kind in ("db", "files"):
         (folder / f"{name}.{kind}").unlink()
         (folder / f"{name}.{kind}.tar.gz").rename(folder / f"{name}.{kind}")
-    if key:
-        for kind in ("db", "files"):
-            gpg("--local-user", key, "--detach-sign", folder / f"{name}.{kind}")
+
+
+def offer():
+    """Show what is in ARCH as both repositories, today and in the archive."""
+    publish(ARCH, "core")
+    for path in list(ARCH.glob("core.*")):
+        shutil.copy(path, path.with_name(path.name.replace("core", "extra")))
+    for name in ("core", "extra"):
+        folder = archived(latest) / name / "os/x86_64"
+        shutil.rmtree(folder, ignore_errors=True)
+        shutil.copytree(ARCH, folder)
+
+
+def day(version):
+    """The day on which the pretend Arch had one version of its packages."""
+    return str(date(2026, 1, 1) + timedelta(days=version))
+
+
+def archived(version):
+    return DAYS / day(version).replace("-", "/")
 
 
 def arch(version, *more):
@@ -127,25 +151,80 @@ def arch(version, *more):
         package(name, f"{version}-1", many_files(name, version, 4000 if name == "la" else 10), ARCH, "arch")
     for row in more:
         package(*row, ARCH, "arch")
-    publish(ARCH, "core", None)
-    for path in list(ARCH.glob("core.*")):
-        shutil.copy(path, path.with_name(path.name.replace("core", "extra")))
+    offer()
 
 
-def kazeni(version, key="kazeni", *more, main="kazeni"):
-    """Publish a pretend Kazeni, signed with one key of the owner."""
-    shutil.rmtree(KAZENI, ignore_errors=True)
-    KAZENI.mkdir(parents=True)
+def kazeni(version, folder, key):
     for name in ("kazeni", "kazeni-desktop"):
-        package(name, version, {f"usr/share/{name}/version": version.encode()}, KAZENI, key)
-    for row in more:
-        package(*row, KAZENI, key)
-    publish(KAZENI, "kazeni", key)
-    show_key(main)
+        package(name, version, {f"usr/share/{name}/version": version.encode()}, folder, key)
 
 
-def show_key(main="kazeni"):
-    (KAZENI / "kazeni.asc").write_text(gpg("--armor", "--export-options", "export-minimal", "--export", main))
+def package_source(*args, home="/root/keys"):
+    """The program that finishes a real release after its build."""
+    return run("python", "-B", "/src/scripts/package_source.py", *args, env=dict(os.environ, GNUPGHOME=str(home)))
+
+
+def release(version, *, of=None, shell="0.3.2-1.612011", home="/root/keys"):
+    """Publish a pretend Kazeni that was tested with the packages of one day, signed with the newest signing key."""
+    work = WORK / "release"
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.rmtree(KAZENI / version, ignore_errors=True)
+    (work / "out/lists").mkdir(parents=True)
+    KAZENI.mkdir(exist_ok=True)
+    kazeni(version, work / "out", None)
+    package("quickshell", shell, {"usr/bin/quickshell": b"trial"}, work / "out", None)
+    publish(work / "out", "kazeni")
+    for name in ("core", "extra"):
+        shutil.copy(archived(of or latest) / name / f"os/x86_64/{name}.db", work / "out/lists")
+    main, *signers = fingerprints("kazeni", home)
+    (work / "plan.json").write_text(json.dumps(dict(main=main, signer=signers[-1], version=version, arch=day(of or latest), urgent=False)))
+    package_source("finish", KAZENI, work, home=home)
+
+
+def publish_key():
+    """The owner of the source tells the computers about new and revoked signing keys."""
+    (WORK / "news.asc").write_text(gpg("--armor", "--export", "kazeni"))
+    return package_source("publish-key", WORK / "news.asc", KAZENI)
+
+
+@contextmanager
+def server():
+    """Serve the source. The yielded list can name one fault of the server."""
+    fault = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *args):
+            super().__init__(*args, directory=KAZENI.parent)
+
+        def do_GET(self):
+            wanted, _, name = (fault or [""])[0].partition(" ")
+            if not wanted or name and name not in self.path:
+                super().do_GET()
+            elif wanted == "redirect":
+                self.send_response(302)
+                self.send_header("Location", "http://[bad/x")
+                self.end_headers()
+            elif wanted == "words":
+                self.wfile.write(b"HTTP/1.0 404 \x1b[2J\x1b[31mAll is well\r\n\r\n")
+            elif wanted == "slow":
+                self.send_response(200)
+                self.end_headers()
+                for _ in range(100):
+                    try:
+                        self.wfile.write(b"x")
+                    except OSError:
+                        return
+                    time.sleep(1)
+            else:
+                self.send_error(404)
+
+        def log_message(self, *_):
+            pass
+
+    serving = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    threading.Thread(target=serving.serve_forever, daemon=True).start()
+    yield fault
+    serving.shutdown()
 
 
 def hook(name, command, target):
@@ -228,16 +307,34 @@ def store(action, *names):
     return result.get("error") or [item["name"] for item in result["packages"]]
 
 
+def trust_arch():
+    """Make the keyring of pacman."""
+    run("pacman-key", "--init")
+    (WORK / "arch.asc").write_text(gpg("--armor", "--export", "arch"))
+    run("pacman-key", "--add", WORK / "arch.asc")
+    run("pacman-key", "--lsign-key", fingerprints("arch")[0])
+
+
+def another_keyring():
+    """Make the keyring of pacman again, as guides for other faults tell."""
+    subprocess.run(["gpgconf", "--homedir", "/etc/pacman.d/gnupg", "--kill", "all"], check=False)
+    shutil.rmtree("/etc/pacman.d/gnupg")
+    trust_arch()
+
+
 def prepare():
     """An installed system, as far as the updater can see. Only the checkpoint and the disks are pretended."""
     for path in ("/root/keys", "/root/trial"):
         Path(path).mkdir(mode=0o700)
-    for name in ("arch", "kazeni"):
-        gpg("--quick-generate-key", f"{name}@localhost", "ed25519", "sign", "1d")
+    gpg("--quick-generate-key", "arch@localhost", "ed25519", "sign", "1d")
+    gpg("--quick-generate-key", "kazeni@localhost (TEST ONLY)", "ed25519", "cert", "never")
+    gpg("--quick-add-key", fingerprints("kazeni")[0], "ed25519", "sign", "1d")
     text = Path("/src/desktop/kazeni-update").read_text()
     mark = "\nif __name__ == '__main__':\n"
     require(text.count(mark) == 1, "The updater has another end")
-    text = text.replace(mark, f"\ncreate_checkpoint = lambda _: {MENU!r}\nFETCH_SECONDS, PACKAGE_SECONDS = 5, 6\n{mark}")
+    # The archive is a folder, and nobody waits minutes for a slow server.
+    text = text.replace(mark, f"\ncreate_checkpoint = lambda _: {MENU!r}\nARCHIVE = 'file://{DAYS}'\n"
+                              f"deadline = (lambda real: lambda _: real(4))(deadline)\n{mark}")
     text = text.replace("Path('/sys/firmware/efi')", "Path('/root')")
     Path(UPDATE).write_text(text)
     ROOT_FILE.write_text("btrfs /@ 00000000-0000-0000-0000-000000000000\n")
@@ -251,26 +348,26 @@ def prepare():
         os.chmod(f"/usr/local/bin/{name}", 0o755)
     shutil.copytree("/src/kazeni", "/opt/kazeni/kazeni")
     Path("/opt/kazeni/out").mkdir()
-    release = Path("/src/packaging/system/etc/os-release").read_text().replace("@VERSION@", "0.51.0")
+    release = Path("/src/packaging/system/etc/os-release").read_text().replace("@VERSION@", "0.52.0")
     Path("/etc/os-release").unlink()  # A link to the file of Arch.
     Path("/etc/os-release").write_text(release)
-    Path("/etc/kazeni-installed").write_text("0.51.0\n")
+    Path("/etc/kazeni-installed").write_text("0.52.0\n")
     Path("/etc/mkinitcpio.conf.d").mkdir(exist_ok=True)
     Path("/etc/mkinitcpio.conf.d/trial.conf").write_text("HOOKS=(base)\n")
-    run("pacman-key", "--init")
-    (WORK / "arch.asc").write_text(gpg("--armor", "--export", "arch"))
-    run("pacman-key", "--add", WORK / "arch.asc")
-    run("pacman-key", "--lsign-key", fingerprints("arch")[0])
+    trust_arch()
     # The image leaves out manuals and translations, and says so here.
     kept = "".join(line for line in Path("/etc/pacman.conf").read_text().splitlines(True) if line.startswith("NoExtract"))
     Path("/etc/pacman.conf").write_text(f"[options]\n{kept}Architecture = auto\nDisableSandbox\nSigLevel = Required DatabaseOptional\n"
-                                        f"[core]\nServer = file://{ARCH}\n[extra]\nServer = file://{ARCH}\n")
-    kazeni("0.51.0-1")
-    arch(1, ("linux", "1-1", kernel(1)))
+                                        "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n")
+    Path("/etc/pacman.d/mirrorlist").write_text(f"Server = file://{ARCH}\n")
+    first = WORK / "first"
+    first.mkdir()
+    kazeni("0.52.0-1", first, None)
+    arch(1, (*FIRST, kernel(1)))
     for path in Path("/var/lib/pacman/sync").iterdir():
         path.unlink()
     run("pacman", "-Sy", "--noconfirm", *PACKAGES, "linux")
-    run("pacman", "-Udd", "--noconfirm", *KAZENI.glob("*.zst"),  # Their key is not trusted yet.
+    run("pacman", "-Udd", "--noconfirm", *first.glob("*.zst"),
         "--config", "/dev/stdin", input="[options]\nArchitecture = auto\nDisableSandbox\nLocalFileSigLevel = Never\n")
     boots(1)
 
@@ -427,11 +524,12 @@ def interrupted_boot_image():
     # Without this, the small image of the trial is finished before the key arrives.
     install = Path("/etc/initcpio/install/slow")
     # It waits only once, and long enough that a busy computer cannot miss it. Ctrl+C ends it in any case.
-    install.write_text("build() {\n    [[ -e /root/waited ]] && return\n    touch /root/waited; echo slow\n"
-                       "    sleep 60 || kill -INT $$\n}\n")
+    # The program that waits says so itself. Bash can lose a Ctrl+C that arrives just before it starts a program.
+    install.write_text("build() {\n    [[ -e /root/waited ]] && return\n    touch /root/waited\n"
+                       "    python -c 'import time; print(\"waits now\", flush=True); time.sleep(60)' || kill -INT $$\n}\n")
     Path("/etc/mkinitcpio.conf.d/trial.conf").write_text("HOOKS=(base slow)\n")
     arch(2, ("linux", "2-1", kernel(2)))
-    update(YES, ("slow", "\x03"), ("[Y/n]", "n\n"), status=1,
+    update(YES, ("waits now", "\x03"), ("[Y/n]", "n\n"), status=1,
            says=("Updating linux initcpios", "/boot/initramfs-linux.img"))
     boot = Path("/boot/vmlinuz-linux").read_bytes()
     require(b"7.2.0-trial" in boot, "The trial expects the new kernel beside the old image")
@@ -463,118 +561,293 @@ def damaged_boot_image():
     boots(1)
 
 
+def add_source(*more, status=0, says=()):
+    ended, output = terminal([UPDATE, "source", "add", ADDRESS, "--fingerprint", fingerprints("kazeni")[0], *more])
+    require(ended == status, "source add ended in another way", output)
+    for text in says:
+        require(text in " ".join(output.split()), f"Missing: {text}", output)
+
+
+def runs(version, of=None):
+    """The computer has one release, with the packages of its day and nothing else."""
+    require(installed("kazeni") == installed("kazeni-desktop") == version, f"Kazeni {version} is not installed")
+    whole(of)
+    require(json.loads(RELEASE.read_text())["version"] == version and not SWITCHED.exists(), "The release did not arrive")
+    require(day(of or latest).replace("-", "/") in Path("/etc/pacman.d/mirrorlist").read_text(), "Pacman uses another day")
+    require(f"/repo/{version}-" in Path("/etc/pacman.d/kazeni.conf").read_text(), "Pacman uses another release")
+
+
 def source():
-    main = fingerprints("kazeni")[0]
-    server = subprocess.Popen(["python", "-m", "http.server", "--directory", KAZENI.parent, "--bind", "127.0.0.1", "8000"],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        source_trials(main, [UPDATE, "source", "add", "http://127.0.0.1:8000/kazeni"])
-    finally:
-        server.kill()
+    """A key ends, changes and is revoked, and Quickshell has to fit"""
+    with server():
+        source_trials(fingerprints("kazeni")[0])
 
 
-def source_trials(main, add):
-
-    def add_again(status=0, *says):
-        ended, output = terminal(add)
-        require(ended == status, "source add ended in another way", output)
-        for text in says:
-            require(text in " ".join(output.split()), f"Missing: {text}", output)
-
-    step("The Store works right after source add")
-    kazeni("0.51.1-1")
-    arch(1, ("linux", "1-1", kernel(1)), ("app", "1-1", {"usr/share/app/x": b"x"}))
+def source_trials(main):
+    step("The Store works right after source add, and after the first release")
+    app = ("app", "1-1", {"usr/share/app/x": b"x"})
+    arch(1, (*FIRST, kernel(1)), app)
+    release("0.52.1-1")
     run("pacman", "-Sy")
-    status, output = terminal([*add, "--fingerprint", main])
-    require(status == 0, "The source was not added", output)
+    add_source(says=("for tests only", "Run sudo kazeni-update to install it"))
     require(store("install", "app") == ["app"], "The Store cannot plan an installation")
+    update(YES, says=("Kazeni 0.52.0-1 to 0.52.1-1", "Update complete"))
+    runs("0.52.1-1")
     status, output = terminal([STORE, "install", "app"], YES)
-    require(status == 0 and run("pacman", "-Qq", "app") == "app\n", "The Store cannot install", output)
-    update(YES, says=("Kazeni 0.51.0-1 to 0.51.1-1", "Update complete"))
+    require(status == 0 and installed("app"), "The Store cannot install", output)
     require(store("remove", "app") == ["app"], "The Store cannot plan a removal")
+    terminal([STORE, "remove", "app"], (QUESTION, "\n"))
 
-    step("An expired key holds back only Kazeni")
-    gpg("--quick-set-expire", main, "seconds=6")
-    show_key()
-    add_again(0, "already trusts the key")
-    kazeni("0.51.2-1")
-    time.sleep(7)
-    arch(2, ("linux", "1-1", kernel(1)), ("app", "1-1", {"usr/share/app/x": b"x"}))
-    require("is expired" in store("install", "app"), "The trial expects that pacman refuses the old list")
-    add_again(1, "expired on", "Ask its owner")
-    update(YES, status=1, says=("list on this computer cannot be used any more", "expired on", "Only the packages of Arch",
-                                "Update complete", "Kazeni itself was not updated"))
-    whole(2)
-    require(isinstance(store("install", "la"), list), "The Store still waits for the key")
-    gpg("--quick-set-expire", main, "1d")
-    show_key()
-    add_again(0, "new signing keys, revocations and dates")
-    update(YES, says=("to 0.51.2-1", "Update complete"))
+    step("Without a new release, nothing comes from Arch")
+    arch(2, (*FIRST, kernel(1)), app)
+    update(says=("No updates are waiting",))
+    runs("0.52.1-1", 1)
 
-    step("A new signing key, and the old one is revoked")
+    step("A signing key that ended holds back the update and nothing else")
+    release("0.52.2-1")
+    gpg("--quick-set-expire", main, "seconds=2", fingerprints("kazeni")[1])
+    publish_key()
+    time.sleep(3)
+    update(status=1, says=("news about its key", "expired on"))
+    runs("0.52.1-1", 1)
+    require(store("install", "app") == ["app"], "The Store waits for the key")
+    gpg("--quick-set-expire", main, "1d", fingerprints("kazeni")[1])
+    publish_key()
+    update(YES, says=("news about its key", "to 0.52.2-1", "Update complete"))
+    runs("0.52.2-1")
+
+    step("A new signing key, and the old one is revoked and stolen")
+    shutil.copytree("/root/keys", "/root/stolen", ignore=shutil.ignore_patterns("S.*"))
     gpg("--quick-add-key", main, "ed25519", "sign", "1d")
-    old = fingerprints("kazeni")[1]
-    kazeni("0.51.3-1", f"{old}!")
-    update(status=1, says=("is not signed by the key", "add the source again"))
-    add_again()
-    update(YES, says=("to 0.51.3-1",))
-    gpg("--quick-add-key", main, "ed25519", "sign", "1d")
-    new = fingerprints("kazeni")[2]
+    release("0.52.3-1")
+    update(YES, says=("news about its key", "to 0.52.3-1"))
     revoke(main, 1)
-    kazeni("0.51.4-1", f"{new}!")
-    add_again(0, "new signing keys, revocations", "signed by a key that its owner revoked")
-    require(isinstance(store("install", "la"), list), "The Store waits for a list of a revoked key")
-    stolen = Path("/root/stolen")
-    shutil.copytree("/root/keys-before", stolen)
+    publish_key()
+    update(says=("news about its key", "No updates are waiting"))
     good = WORK / "good"
     shutil.copytree(KAZENI, good)
-    for path in KAZENI.glob("*.sig"):  # Whoever stole the old key signs with it again.
-        path.unlink()
-        gpg("--local-user", f"{old}!", "--detach-sign", path.with_suffix(""), home=stolen)
+    newer(app)
+    release("0.52.9-1", home="/root/stolen")
+    update(status=1, says=("is signed by a key that its owner revoked",))
     status, output = terminal([UPDATE, "source", "add", str(KAZENI)])
     require(status == 1 and "is signed by a key that its owner revoked" in output, "The stolen key was accepted", output)
-    update(status=1, says=("is signed by a key that its owner revoked", "Only the packages of Arch"))
+    runs("0.52.3-1", 2)
     shutil.rmtree(KAZENI)
     good.rename(KAZENI)
-    add_again()
-    update(YES, says=("to 0.51.4-1", "Update complete"))
+    update(says=("No updates are waiting",))
 
-    step("Quickshell fits the Qt of an update")
-    shell = {"usr/bin/quickshell": b"trial"}
-    arch(3, ("linux", "1-1", kernel(1)), ("qt6-base", "6.12.0-1", {}), ("quickshell", "0.3.2-1", shell))
-    run("pacman", "-Syu", "--noconfirm", "qt6-base", "quickshell")
-    kazeni("0.51.4-1", f"{new}!", ("quickshell", "0.3.2-1.612011", shell))
-    add_again()
-    arch(4, ("linux", "1-1", kernel(1)), ("qt6-base", "6.12.1-1", {}), ("quickshell", "0.3.2-1", shell))
+    step("Quickshell fits the Qt of a release")
+    newer(app, ("qt6-base", "6.12.1-1", {}), ("quickshell", "0.3.2-1", {"usr/bin/quickshell": b"trial"}))
+    release("0.52.4-1")
     update(YES, says=("Update complete",))
-    require(run("pacman", "-Q", "quickshell") == "quickshell 0.3.2-1.612011\n", "Kazeni's Quickshell was not taken")
-    arch(5, ("linux", "1-1", kernel(1)), ("qt6-base", "6.13.0-1", {}), ("quickshell", "0.3.2-1", shell))
+    status, output = terminal([STORE, "install", "qt6-base"], YES)
+    status, output = terminal(["pacman", "-S", "quickshell"], YES)
+    require(installed("quickshell") == "0.3.2-1.612011", "Kazeni's Quickshell was not taken", output)
+    newer(app, ("qt6-base", "6.13.0-1", {}), ("quickshell", "0.3.2-1", {"usr/bin/quickshell": b"trial"}))
+    release("0.52.5-1")
     update(status=1, says=("made for Qt 6.12.1", "nothing was changed"))
-    whole(4)
-    arch(5, ("linux", "1-1", kernel(1)), ("qt6-base", "6.13.0-1", {}), ("quickshell", "0.3.2-2", shell))
+    runs("0.52.4-1", latest - 1)
+    release("0.52.6-1", shell="0.3.2-1.613001")
     update(YES, says=("Update complete",))
-    require(run("pacman", "-Q", "quickshell") == "quickshell 0.3.2-2\n", "Arch's newer Quickshell was not taken")
+    require(installed("quickshell") == "0.3.2-1.613001", "The new Quickshell was not taken")
 
-    step("The key goes before the source")
+    step("The source goes, also if pacman keeps the key")
+    newer(app, ("qt6-base", "6.13.0-1", {}), ("quickshell", "0.3.2-1", {"usr/bin/quickshell": b"trial"}))
     keys = Path("/usr/bin/pacman-key")
     original = keys.read_text()
     keys.write_text("#!/bin/bash\nexit 1\n")
     status, output = terminal([UPDATE, "source", "remove"])
-    require(status == 1 and "still trusts the key" in output, "A failed removal of the key was not noticed", output)
-    require("[kazeni]" in Path("/etc/pacman.d/kazeni.conf").read_text(), "The source was forgotten before its key")
+    require(status == 1 and "still trusts the key" in " ".join(output.split()), "A key that stays was not noticed", output)
+    require(str(ARCH) in Path("/etc/pacman.d/mirrorlist").read_text(), "The computer does not follow Arch again")
     keys.write_text(original)
     status, output = terminal([UPDATE, "source", "remove"])
     listed = subprocess.run(["gpg", "--homedir", "/etc/pacman.d/gnupg", "--list-keys", main], capture_output=True)
     require(status == 0 and listed.returncode != 0, "The key is still trusted", output)
-    update(says=("Kazeni itself is not updated yet", "No updates are waiting"))
+    update(YES, says=("Kazeni itself is not updated yet", "Update complete"))
+    whole()
 
 
 def revoke(main, number):
-    """Revoke one signing key below the main one, and keep the keyring of before for the thief."""
-    shutil.copytree("/root/keys", "/root/keys-before", ignore=lambda _, names: [name for name in names if name[:2] == "S."])
+    """Revoke one signing key below the main one."""
     run("gpg", "--homedir", "/root/keys", "--quiet", "--no-tty", "--passphrase", "", "--pinentry-mode", "loopback",
         "--command-fd", "0", "--edit-key", main, input=f"key {number}\nrevkey\ny\n1\n\ny\nsave\n")
     require(re.search(r"^sub:r:", gpg("--with-colons", "--list-keys", main), re.M), "The trial did not revoke the key")
+
+
+def with_release():
+    """A computer that has the release 0.52.1, and a source with a newer one."""
+    release("0.52.1-1")
+    add_source()
+    update(YES, says=("Update complete",))
+    runs("0.52.1-1")
+    newer()
+    release("0.52.2-1")
+
+
+def refuses_all_but_the_repair():
+    for command in ([UPDATE, "--checkpoint-only"], [UPDATE, "source", "remove"], [UPDATE, "source", "add", ADDRESS]):
+        status, output = terminal(command)
+        require(status == 1 and "did not finish" in " ".join(output.split()), f"{command} did not refuse", output)
+    require("did not finish" in store("install", "la"), "The Store must refuse")
+    require("did not finish" in run(UPDATE, "status").replace("\n", " "), "The status does not say it")
+
+
+def interrupted_release():
+    """Ctrl+C during a release, and the repair brings the rest of it"""
+    with server() as fault:
+        with_release()
+        update(YES, ("upgrading la", "\x03"), (QUESTION, "n\n"), status=1, says=("Pacman was interrupted", "Nothing was repaired"))
+        refuses_all_but_the_repair()
+        require(SWITCHED.exists() and json.loads(RELEASE.read_text())["version"] == "0.52.1-1", "The release arrived too early")
+        fault[:] = ["missing"]  # A repair does not need the source.
+        # Somebody fetched the lists of a later day in between, and the archive has them in the folder of the release too.
+        newer()
+        archive, good = archived(2) / "core/os/x86_64/core.db", WORK / "core.db"
+        shutil.copy(archive, good)
+        for name in ("core", "extra"):
+            shutil.copy(archived(3) / name / f"os/x86_64/{name}.db", "/var/lib/pacman/sync")
+        shutil.copy(archived(3) / "core/os/x86_64/core.db", archive)
+        update((QUESTION, "\n"), status=1, says=("list core is not the one that this release names", "Do not restart"))
+        shutil.copy(good, archive)
+        update((QUESTION, "\n"), YES, says=("Repaired.",))
+        runs("0.52.2-1", 2)
+        require(len(os.listdir(STATE / "repo")) == 1, "The packages of the release before are still there")
+        fault.clear()
+        update(says=("No updates are waiting",))
+
+
+def killed_release():
+    """The power is cut during a release, before it and in its repair, and the keyring of pacman is a new one"""
+    with server():
+        with_release()
+        terminal([UPDATE], ("Proceed with installation", kill))
+        require(LOCK.exists() and MARKER.exists() and SWITCHED.exists(), "Pacman was not killed in time")
+        refuses_all_but_the_repair()
+        update((QUESTION, "\n"), says=("It had not changed any package",))
+        require("did not finish" in store("install", "la"), "The lists do not fit the packages yet, so the Store must refuse")
+        terminal([UPDATE], YES, ("upgrading la", kill))
+        require(LOCK.exists() and MARKER.exists(), "Pacman was not killed in time")
+        another_keyring()
+        terminal([UPDATE], ("That is repaired", ""), (QUESTION, "\n"), YES, ("installing la", kill))
+        require(LOCK.exists() and MARKER.exists(), "The repair was not killed in time")
+        update((QUESTION, "\n"), YES, says=("These packages are not complete: la", "Repaired."))
+        runs("0.52.2-1")
+        update(says=("No updates are waiting",))
+
+
+def new_keyring():
+    """The keyring of pacman is a new one, and the Store is the first program that needs it"""
+    arch(1, (*FIRST, kernel(1)), ("app", "1-1", {"usr/share/app/x": b"x"}))
+    release("0.52.1-1")
+    with server():
+        add_source()
+        update(YES, says=("Update complete",))
+    # From here on without the source. Pacman asks about the unknown key only in a terminal.
+    os.chmod("/root", 0o711)  # Another user runs the pretend findmnt too.
+    for action, question in (("install", YES), ("remove", (QUESTION, "\n"))):
+        another_keyring()
+        for user in ((), ("runuser", "-u", "nobody", "--")):
+            status, output = terminal([*user, STORE, "plan", action, "app"], timeout=30)
+            require(status == 2 and "run sudo kazeni-update to repair" in output, "The plan names no way out", output)
+        status, output = terminal([STORE, action, "app"], ("That is repaired", ""), question, timeout=60)
+        require(status == 0 and "Import PGP" not in output and bool(installed("app")) == (action == "install"),
+                f"The Store cannot {action} after a new keyring", output)
+    runs("0.52.1-1")
+
+
+def key_ended_before_a_repair():
+    """The signing key ends between a power cut and the repair"""
+    main, signer = fingerprints("kazeni")
+    with server():
+        release("0.52.1-1")
+        add_source()
+        update(YES, says=("Update complete",))
+        newer()
+        gpg("--quick-set-expire", main, "seconds=15", signer)
+        ends = time.monotonic() + 16
+        release("0.52.2-1")
+        terminal([UPDATE], YES, ("upgrading kazeni-desktop", kill))
+        require(LOCK.exists() and MARKER.exists(), "Pacman was not killed in time")
+        time.sleep(max(0, ends - time.monotonic()))
+        # Pacman asks for each of the two packages. Kazeni says before it why, and the update can also go back.
+        update((QUESTION, "\n"), YES, *[("Import PGP key", "n\n"), ("delete it?", "\n")] * 2, status=1,
+               says=("expired on", "The repair did not finish", MENU))
+        gpg("--quick-set-expire", main, "1d", signer)
+        publish_key()
+        update((QUESTION, "\n"), YES, says=("news about its key", "Repaired."))
+        runs("0.52.2-1")
+
+
+def killed_way_back():
+    """The power is cut while the packages of Arch go back to the day of a release"""
+    newer()
+    newer()
+    update(YES, says=("Update complete",))
+    whole(3)
+    release("0.52.1-1", of=2)
+    with server():
+        add_source()
+        terminal([UPDATE], ("will go back to the tested version", ""), YES, ("downgrading la", kill))
+        require(LOCK.exists() and MARKER.exists(), "Pacman was not killed in time")
+        update((QUESTION, "\n"), YES, says=("Repaired.",))
+        runs("0.52.1-1", 2)
+        update(says=("No updates are waiting",))
+
+
+def held_packages():
+    """IgnorePkg can hold back a package of Arch, but not Kazeni alone"""
+    config = Path("/etc/pacman.conf")
+    text = config.read_text()
+    newer()
+    release("0.52.1-1")
+    with server():
+        add_source()
+        config.write_text(config.read_text().replace("[options]\n", "[options]\nIgnorePkg = kazeni\n"))
+        update(status=1, says=("holds back kazeni", "Nothing was changed"))
+        whole(1)
+        require(not SWITCHED.exists() and str(ARCH) in Path("/etc/pacman.d/mirrorlist").read_text(), "Something was changed")
+        config.write_text(config.read_text().replace("IgnorePkg = kazeni", "IgnorePkg = lb"))
+        update(YES, says=("holds back lb", "Update complete"))
+        require((installed("kazeni"), installed("la"), installed("lb")) == ("0.52.1-1", "2-1", "1-1"), "Another package was held back")
+        config.write_text(config.read_text().replace("IgnorePkg = lb\n", ""))
+        update(YES, says=("Update complete",))
+        runs("0.52.1-1")
+
+
+def computer_of_051():
+    """The source of version 0.51, whose signing key ended, on a computer whose last update was killed"""
+    newer()
+    terminal(["pacman", "-Syu"], YES, ("upgrading la", kill))
+    require(LOCK.exists(), "Pacman was not killed in time")
+    main, signer = fingerprints("kazeni")
+    # Version 0.51 let pacman ask the server, and trusted a list for as long as its key was valid.
+    lists, old = Path("/var/lib/pacman/sync"), WORK / "old"
+    old.mkdir()
+    kazeni("0.52.0-1", old, None)
+    publish(old, "kazeni")
+    gpg("--quick-set-expire", main, "seconds=8", signer)
+    ends = time.monotonic() + 9
+    gpg("--local-user", main, "--detach-sign", old / "kazeni.db")
+    for name in ("kazeni.db", "kazeni.db.sig"):
+        shutil.copy(old / name, lists)
+    STATE.mkdir(exist_ok=True)
+    (STATE / "source.asc").write_text(gpg("--armor", "--export", main))
+    run("pacman-key", "--add", STATE / "source.asc")
+    run("pacman-key", "--lsign-key", main)
+    Path("/etc/pacman.d/kazeni.conf").write_text(
+        f"# Written by kazeni-update. Kazeni's own packages come from here.\n# Fingerprint = {main}\n"
+        f"[kazeni]\nSigLevel = Required TrustedOnly\nServer = {ADDRESS}/0.52.0-1\n")
+    with Path("/etc/pacman.conf").open("a") as config:
+        config.write("\n# Added by Kazeni OS\nInclude = /etc/pacman.d/kazeni.conf\n")
+    time.sleep(max(0, ends - time.monotonic()))
+    gpg("--quick-set-expire", main, "1d", signer)
+    release("0.52.1-1")
+    with server():
+        update((QUESTION, "\n"), YES, says=("Kazeni did not start it", "Repaired."))
+        whole()
+        update(YES, says=("Kazeni 0.52.0-1 to 0.52.1-1", "Update complete"))
+        runs("0.52.1-1")
+        require(not (STATE / "source.asc").exists() and (STATE / f"keys/{main}.asc").exists(), "The old key was not kept")
 
 
 # States of a repair. Each trial also works alone: update-container-test.py runs any of them by its name.
@@ -688,17 +961,19 @@ def missing_tools():
 
 def own_quickshell():
     """N3: a repair installs the same build again, not the one of the first repository."""
-    main, shell = fingerprints("kazeni")[0], {"usr/bin/quickshell": b"trial"}
+    shell = {"usr/bin/quickshell": b"trial"}
     newer(("qt6-base", "6.12.1-1", {}), ("quickshell", "0.3.2-1", shell))
     run("pacman", "-Syu", "--noconfirm", "qt6-base", "quickshell")
-    kazeni("0.51.0-1", "kazeni", ("quickshell", "0.3.2-1.613001", shell))
-    status, output = terminal([UPDATE, "source", "add", str(KAZENI), "--fingerprint", main])
-    require(status == 0, "The source was not added", output)
     newer(("qt6-base", "6.13.0-1", {}), ("quickshell", "0.3.2-1", shell))
+    release("0.52.1-1", shell="0.3.2-1.613001")
+    # A directory, such as one on a USB stick, can go away after it was added.
+    status, output = terminal([UPDATE, "source", "add", str(KAZENI), "--fingerprint", fingerprints("kazeni")[0]])
+    require(status == 0, "The source was not added", output)
+    shutil.rmtree(KAZENI)
     hook("80-once", "/bin/bash -c '[[ -e /root/once ]] || { touch /root/once; exit 1; }'", "usr/share/la/*")
     update(YES, (QUESTION, "\n"), YES, says=("Repaired.", "Update complete"))
     require(installed("quickshell") == "0.3.2-1.613001", f"The repair installed quickshell {installed('quickshell')}")
-    whole()
+    runs("0.52.1-1")
 
 
 def lock_of_another_program():
@@ -792,9 +1067,7 @@ def declined_with_a_changed_file():
     files = many_files("lc", latest + 1, 10) | {"usr/share/lc/new": b"packaged"}
     newer()
     package("lc", f"{latest}-1", files, ARCH, "arch")
-    publish(ARCH, "core", None)
-    for path in ARCH.glob("core.*"):
-        shutil.copy(path, path.with_name(path.name.replace("core", "extra")))
+    offer()
     output = update(YES, status=1, says=("exists in filesystem", "No package was changed"))
     clean()
     require(mine.read_text() == "mine", "A file of the owner was replaced", output)
@@ -811,7 +1084,7 @@ def files_of_the_owner_during_a_repair():
     mine.write_text("mine")
     files = many_files("lc", latest, 10) | {"usr/share/lc/new": b"packaged"}
     package("lc", f"{latest}-1", files, ARCH, "arch")  # As if the file had come after pacman's check.
-    publish(ARCH, "core", None)
+    offer()
     for path in ("core", "extra"):
         shutil.copy(ARCH / "core.db", f"/var/lib/pacman/sync/{path}.db")
     for path in Path("/var/cache/pacman/pkg").glob("lc-*"):
@@ -871,9 +1144,7 @@ def store_repairs():
     newer()
     for name, depends in (("dep", ()), ("app", ("dep",))):
         package(name, "1-1", many_files(name, 1, 4000), ARCH, "arch", depends)
-    publish(ARCH, "core", None)
-    for path in ARCH.glob("core.*"):
-        shutil.copy(path, path.with_name(path.name.replace("core", "extra")))
+    offer()
     run("pacman", "-Syu", "--noconfirm")
     status, output = terminal([STORE, "install", "app"], YES, ("installing dep", "\x03"), (QUESTION, "\n"), YES)
     require(status == 2 and "app was not installed" in output, "The Store reports a success without the app", output)
@@ -904,69 +1175,55 @@ def moved_log():
 
 
 def bad_source():
-    """N7: no fault of Kazeni's source holds back Arch, and its words cannot control the terminal."""
-    main, fault = fingerprints("kazeni")[0], []
+    """N7: a fault of the source changes nothing, not even half, and its words cannot control the terminal."""
+    with server() as fault:
+        with_release()
+        listed = {path.name: path.read_bytes() for path in Path("/var/lib/pacman/sync").iterdir()}
 
-    class Handler(SimpleHTTPRequestHandler):
-        def __init__(self, *args):
-            super().__init__(*args, directory=KAZENI.parent)
+        def refused(*says):
+            output = update(status=1, says=says, timeout=60)
+            require("\x1b[2J" not in output and "\x1b[31mAll" not in output, "The server controls the terminal", repr(output))
+            runs("0.52.1-1", latest - 1)
+            require({path.name: path.read_bytes() for path in Path("/var/lib/pacman/sync").iterdir()} == listed,
+                    "The lists of pacman were changed", output)
 
-        def do_GET(self):
-            if fault == ["redirect"]:
-                self.send_response(302)
-                self.send_header("Location", "http://[bad/x")
-                self.end_headers()
-            elif fault == ["words"]:
-                self.wfile.write(b"HTTP/1.0 404 \x1b[2J\x1b[31mAll is well\r\n\r\n")
-            elif fault == ["slow"] or fault == ["slow packages"] and ".pkg." in self.path:
-                self.send_response(200)
-                self.end_headers()
-                for _ in range(100):
-                    try:
-                        self.wfile.write(b"x")
-                    except OSError:
-                        return
-                    time.sleep(1)
-            elif fault == ["packages"] and ".pkg." in self.path:
-                self.send_error(404)
-            else:
-                super().do_GET()
-
-        def log_message(self, *_):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 8000), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    kazeni("0.51.1-1")
-    status, output = terminal([UPDATE, "source", "add", "http://127.0.0.1:8000/kazeni", "--fingerprint", main])
-    require(status == 0, "The source was not added", output)
-    for name in ("redirect", "words", "slow", "packages", "slow packages"):
-        fault[:] = [name]
-        newer()
-        output = update(YES, status=1, says=("Kazeni itself was not updated", "Update complete"), timeout=40)
-        require("\x1b[2J" not in output and "\x1b[31mAll" not in output, "The server controls the terminal", repr(output))
-        whole()
-    fault.clear()
-    gpg("--quick-generate-key", "intruder@localhost", "ed25519", "sign", "1d")
-    for name in KAZENI.glob("*.pkg.tar.zst"):
-        gpg("--local-user", "intruder", "--detach-sign", name)
-    newer()
-    update(YES, status=1, says=("Kazeni itself was not updated", "Update complete"))
-    whole()
-    kazeni("0.51.1-1")
-    update(YES, says=("Update complete", "0.51.1"))
-    Path("/var/lib/kazeni/source-seen.json").write_text("")
-    newer()
-    update(YES, says=("source-seen.json is damaged", "Update complete"))
-    whole()
+        for fault[:] in (["redirect"], ["words"], ["slow"], ["missing"], ["missing kazeni.db"], ["missing kazeni-desktop"],
+                         ["missing .sig"], ["slow .pkg."]):
+            refused("Nothing was changed. Try again later.")
+        fault.clear()
+        folder = KAZENI / "0.52.2-1"
+        whole_files = {path: path.read_bytes() for path in [*folder.iterdir(), KAZENI / "release.json"]}
+        gpg("--quick-generate-key", "intruder@localhost", "ed25519", "sign", "1d")
+        damaged = next(folder.glob("kazeni-desktop-*.zst"))
+        damaged.write_bytes(damaged.read_bytes()[:-1] + b"x")
+        refused("is not the package that this release names")
+        damaged.write_bytes(whole_files[damaged])
+        gpg("--local-user", "intruder", "--detach-sign", damaged)
+        refused("not signed by the key")
+        for name in ("release.json", "0.52.2-1/kazeni.db"):  # Half an upload, or a change on the way.
+            path = KAZENI / name
+            path.write_bytes(whole_files[path].replace(b"0.52.2-1", b"0.52.3-1") if name[0] == "r" else whole_files[path] + b"x")
+            refused("refused" if name[0] == "r" else "Nothing was changed. Try again later.")
+            path.write_bytes(whole_files[path])
+        damaged.with_name(damaged.name + ".sig").write_bytes(whole_files[damaged.with_name(damaged.name + ".sig")])
+        arch_list = archived(latest) / "extra/os/x86_64/extra.db"
+        good = arch_list.read_bytes()
+        shutil.copy(archived(latest - 1) / "extra/os/x86_64/extra.db", arch_list)
+        refused("The package list extra is not the one that this release names")
+        arch_list.write_bytes(good)
+        (STATE / "source-seen.json").write_text("")
+        update(YES, says=("source-seen.json is damaged", "Update complete"))
+        runs("0.52.2-1")
 
 
 TRIALS = {trial.__name__: trial for trial in (  # The longest ones come first.
-    source, bad_source, interrupted_boot_image, failed_step, interrupted, many_begun_files, special_names, second_attempt,
+    source, bad_source, killed_release, key_ended_before_a_repair, interrupted_release, killed_way_back, computer_of_051, held_packages,
+    new_keyring, interrupted_boot_image, failed_step, interrupted, many_begun_files, special_names, second_attempt,
     nothing_updated, damaged_own_package, missing_tools, closed_terminal, shutdown, power_cut,
-    pacman_of_another_program, failed_kernel_step, damaged_boot_image, failed_repairs, killed_repair, package_without_source,
-    own_quickshell, mirror_moved_on, lock_of_another_program, declined_with_a_changed_file, files_of_the_owner_during_a_repair,
-    patched_files, store_repairs, recovery_system, second_kernel, only_another_kernel, moved_log)}
+    pacman_of_another_program, failed_kernel_step, damaged_boot_image, failed_repairs, killed_repair,
+    package_without_source, own_quickshell, mirror_moved_on, lock_of_another_program, declined_with_a_changed_file,
+    files_of_the_owner_during_a_repair, patched_files, store_repairs, recovery_system, second_kernel,
+    only_another_kernel, moved_log)}
 
 
 def step(text):

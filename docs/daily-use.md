@@ -58,13 +58,43 @@ Press **Super+Shift+V** to see the last 50 texts that you copied. Type to search
 
 Open the **Control centre** with **Super+S**. **Night light** makes the colours warmer. **Automatic** turns it on at 20:00 and off at 07:00. You can still use the switch by hand in between. Your choice then stays until the next change at 20:00 or 07:00, also when you sign out. Night light needs a graphics driver with colour correction. Many virtual machines do not have it.
 
+## Apps and default programs
+
+A new installation has these apps. The installer needs no network for them.
+
+| App | For |
+| --- | --- |
+| Chromium | Web pages and links |
+| mpv | Videos and music |
+| Papers | PDF documents |
+| Xournal++ | Handwritten notes, also on PDF documents |
+| Text Editor | Plain text files |
+| Calculator | Sums and conversions |
+| File Roller | Archives such as zip and tar |
+| btop | What uses the processor, memory and disks. It opens in Terminal |
+| Ristretto | Pictures |
+
+Noto fonts show most languages of the world, emoji, and Chinese, Japanese and Korean in the terminal, the shell and other programs. Chinese, Japanese and Korean share many characters with different forms. Kazeni chooses the forms of the language of the text or of the system, for example Japanese forms when the system language is Japanese. The rule is `/etc/fonts/conf.d/64-kazeni-cjk.conf`. Delete that link to use fontconfig's own choice. More apps come from [Add your apps](session.md#first-start) or the [Store](store.md). Each app can be removed in the Store, and an update does not bring it back.
+
+Opening a file in Files uses the program in the table above. These defaults are in `/usr/share/applications/hyprland-mimeapps.list` and apply to every account. Your own choices come first: choose **Open With** in Files, or run for example `xdg-mime default firefox.desktop x-scheme-handler/https`. They are saved in `~/.config/mimeapps.list`, which updates never change.
+
+### mpv
+
+`/etc/mpv/mpv.conf` lets mpv use the graphics card to decode video where the driver can. It also lets mpv draw with the processor when there is no graphics acceleration, as in many virtual machines. Without that, mpv plays only the sound there. Your own `~/.config/mpv/mpv.conf` comes after it.
+
+### Chromium
+
+Chromium runs natively on Wayland and follows the dark theme. A new account gets `~/.config/chromium-flags.conf`, which asks Chromium to decode video on the graphics card where a VA-API driver exists. Change or delete that file as you like. Kazeni adds no account, bookmark, extension or service to Chromium, and sends nothing itself. Chromium has its own defaults: it can still contact Google and other services, for example for search suggestions and updates of its components. You can change that in its settings.
+
+Kazeni starts no keyring service, so Chromium does not ask for a keyring password. Chromium then keeps saved passwords in its profile in your home directory, encrypted with a key that is the same on every computer. This is Chromium's own choice when no keyring runs. Disk encryption protects them while the computer is off. Any program that runs as your user can read them. If you prefer, keep passwords in KeePassXC, or start Chromium with `--password-store=gnome-libsecret` after you install a keyring such as `gnome-keyring`.
+
 ## Previews in the file manager
 
-Thunar shows previews of pictures and videos. Pictures open in Ristretto. PDF files have no preview, because the needed library takes another 11 MiB.
+Thunar shows previews of pictures, videos and PDF files. Pictures open in Ristretto.
 
 ## Your own shortcuts and monitor settings
 
-Create the file `~/.config/kazeni/hyprland.lua`. Kazeni loads it after its own settings, and updates never change it.
+[System settings](settings.md#shortcuts) changes Kazeni's shortcuts, adds your own and keeps your monitor settings, without code. For everything else, create the file `~/.config/kazeni/hyprland.lua`. Kazeni loads it after its own settings and after the [choices of System settings](settings.md#the-settings-file), so it has the last word. Updates never change it.
 
 ```lua
 -- A new shortcut. The description appears in the list on Super+F1.

@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.51.0
+pkgver=0.53.0
 pkgrel=1
 arch=('any')
 url='https://kazenios.org'
@@ -23,8 +23,10 @@ package_kazeni() {
     install -d "$pkgdir"/usr/lib/systemd/{system/multi-user,user/basic}.target.wants
     ln -s ../kazeni-migrate.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
     ln -s ../kazeni-migrate.service "$pkgdir/usr/lib/systemd/user/basic.target.wants/"
+    install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
+    ln -s ../kazeni-update-check.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/"
     install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{update,migrate}
-    install -Dm644 -t "$pkgdir/usr/share/kazeni" "$tree/packaging/source.conf"
+    install -Dm644 -t "$pkgdir/usr/share/kazeni" "$tree"/packaging/{source.conf,arch-date}
     install -d "$pkgdir"/usr/share/kazeni/migrations/{system,user}
     cp -R "$tree"/packaging/migrations/{system,user} "$pkgdir/usr/share/kazeni/migrations/"
     install -Dm644 "$tree/design/assets/kazeni.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/kazeni.svg"
@@ -51,12 +53,12 @@ package_kazeni-desktop() {
              ristretto slurp thunar ttf-dejavu tumbler upower wireplumber wl-clipboard xdg-user-dirs)
     # An owner may change what new accounts start with. The migration record there has to follow the version.
     backup=(etc/skel/.config/foot/foot.ini etc/skel/.config/gtk-3.0/{settings.ini,gtk.css}
-            etc/skel/.local/state/kazeni/shell.json)
+            etc/skel/.config/chromium-flags.conf etc/skel/.local/state/kazeni/shell.json etc/mpv/mpv.conf)
     local tree="$startdir/tree" share="$pkgdir/usr/share/kazeni"
     install -d "$share/assets"
-    install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree"/desktop/setup_*.py \
-        "$tree"/desktop/{system_ui,store_ui}.py "$share/"
-    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region}
+    install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree/desktop/check.svg" "$tree"/desktop/setup_*.py \
+        "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart}.py "$share/"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart}
     install -dm750 "$pkgdir/etc/sudoers.d"
     install -m440 "$tree/desktop/kazeni-region.sudoers" "$pkgdir/etc/sudoers.d/kazeni-region"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-region-repair.service"
@@ -76,6 +78,13 @@ package_kazeni-desktop() {
 
     install -Dm644 -t "$pkgdir/etc/skel/.config/foot" "$tree/desktop/foot/foot.ini"
     install -Dm644 -t "$pkgdir/etc/skel/.config/gtk-3.0" "$tree"/desktop/gtk/{settings.ini,gtk.css}
+    install -Dm644 -t "$pkgdir/etc/skel/.config" "$tree/desktop/chromium-flags.conf"
+    install -Dm644 -t "$pkgdir/etc/mpv" "$tree/desktop/mpv.conf"
+    # Arch's convention: fontconfig's hook links what conf.default has into /etc/fonts/conf.d once. A link of our own there
+    # would come back with every update after somebody removed it.
+    install -Dm644 -t "$pkgdir/usr/share/fontconfig/conf.avail" "$tree/desktop/64-kazeni-cjk.conf"
+    install -d "$pkgdir/usr/share/fontconfig/conf.default"
+    ln -s ../conf.avail/64-kazeni-cjk.conf "$pkgdir/usr/share/fontconfig/conf.default/64-kazeni-cjk.conf"
     install -d -m700 "$pkgdir/etc/skel/.local/state/kazeni"
     echo '{}' > "$pkgdir/etc/skel/.local/state/kazeni/shell.json"
     # A new account starts with the settings of this version, so earlier migrations are not for it.
@@ -93,5 +102,7 @@ package_kazeni-live() {
     chmod 440 "$pkgdir/etc/sudoers.d/kazeni-live"
     install -Dm755 "$tree/desktop/task-agent" "$pkgdir/usr/bin/kazeni-task-agent"
     install -Dm755 "$tree/desktop/coding-agent" "$pkgdir/usr/bin/kazeni-coding-agent"
+    # Runs after fontconfig's own hook, whose cache the image build loses. See the file.
+    install -Dm644 "$tree/desktop/kazeni-font-cache.hook" "$pkgdir/usr/share/libalpm/hooks/zz-kazeni-font-cache.hook"
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$tree/LICENSE"
 }

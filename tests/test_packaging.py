@@ -14,6 +14,10 @@ RECIPE = (ROOT / "packaging/PKGBUILD").read_text()
 # The base system, drivers and tools of the image. An update of Kazeni does not need to add these.
 IMAGE_ONLY = {"base", "linux", "linux-firmware", "mkinitcpio", "dbus-broker-units", "vulkan-intel", "vulkan-radeon",
               "vulkan-nouveau"}
+# The basic apps of the image. They are not dependencies, so that a user can remove each of them in the Store, and an
+# update neither forces them onto an older system nor brings back one that its user removed.
+APPS = {"chromium", "mpv", "papers", "xournalpp", "gnome-text-editor", "gnome-calculator", "file-roller", "btop",
+        "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"}
 
 
 def depends(name):
@@ -28,8 +32,10 @@ class Packages(unittest.TestCase):
         named = set().union(*map(depends, ours))
         wanted = set((ROOT / "iso/packages.x86_64").read_text().split())
         self.assertLessEqual(ours, wanted)
-        self.assertEqual(wanted - named - ours - IMAGE_ONLY, set(),
+        self.assertEqual(wanted - named - ours - IMAGE_ONLY - APPS, set(),
                          "Add these to depends in packaging/PKGBUILD, so that an installed system gets them too")
+        self.assertLessEqual(APPS, wanted)
+        self.assertEqual(named & APPS, set(), "An app that Kazeni depends on could not be removed in the Store")
         self.assertIn('depends=("kazeni=$pkgver-$pkgrel"', RECIPE)
 
     def test_the_live_overlay_has_only_files_for_the_live_image(self):
@@ -79,7 +85,7 @@ class Packages(unittest.TestCase):
 
     def test_the_private_key_stays_outside_the_container(self):
         script = (ROOT / "scripts/build-repository").read_text()
-        container = script[script.index('"$engine" run'):script.index("for package in")]
+        container = script[script.index('"$engine" run'):script.index("package_source.py finish")]
         for word in ("GNUPGHOME", "gpg ", "--privileged", "$key", "$name"):
             self.assertNotIn(word, container)
         self.assertNotIn("--export-secret", script)
@@ -117,6 +123,15 @@ class Packages(unittest.TestCase):
                 path.write_text(name + late)
                 return path.name
             good = package("good", "owner")
+            # A source has a directory for each release. A copy that is not signed never takes the place of a good one.
+            for number, name in (("0.52.0-1", good), ("0.51.0-1", good), ("0.52.0-1", package("inside", "owner"))):
+                (source / number).mkdir(exist_ok=True)
+                for ending in ("", ".sig"):
+                    shutil.copy(source / f"{name}{ending}", source / number)
+            (source / "0.51.0-1" / f"{good}.sig").write_text("junk")
+            inside = "quickshell-inside-1-x86_64.pkg.tar.zst"
+            for ending in ("", ".sig"):
+                (source / f"{inside}{ending}").unlink()
             package("changed", "owner", late="x")
             package("foreign", "stranger")
             package("both", "stranger", "owner")
@@ -127,7 +142,7 @@ class Packages(unittest.TestCase):
             def copy(key):
                 return subprocess.run([ROOT / "scripts/signed-quickshell", key, source, output], env=env, capture_output=True, text=True)
             result = copy("owner@test.invalid")
-            self.assertEqual((result.returncode, sorted(path.name for path in output.iterdir())), (0, [good, f"{good}.sig"]))
+            self.assertEqual((result.returncode, sorted(path.name for path in output.iterdir())), (0, [good, f"{good}.sig", inside, f"{inside}.sig"]))
             for name in ("changed", "foreign", "both", "unsigned"):
                 self.assertIn(f"quickshell-{name}-1-x86_64.pkg.tar.zst is not used again", result.stderr)
             self.assertNotEqual(copy("test.invalid").returncode, 0)  # Two keys match.

@@ -27,6 +27,21 @@ function score(entry, query) {
     return total;
 }
 
+// The pages of System settings by their names there, with the words that people may look for.
+const PAGES = [
+    { page: "Wi-Fi", glyph: "settings", keywords: "wifi wireless network internet connection" },
+    { page: "Bluetooth", glyph: "settings", keywords: "headphones pair device" },
+    { page: "Audio", glyph: "volume", keywords: "sound volume speaker output" },
+    { page: "Display", glyph: "desktop", keywords: "monitor screen resolution scale position" },
+    { page: "Shortcuts", title: "Change shortcuts", glyph: "keyboard", keywords: "keys bindings hotkeys own command" },
+    { page: "Keyboard & pointer", glyph: "keyboard", keywords: "and mouse touchpad repeat caps lock num lock speed scrolling" },
+    { page: "Startup apps", glyph: "app", keywords: "autostart login sign in start" },
+    { page: "Appearance", glyph: "palette", keywords: "theme wallpaper motion" },
+    { page: "Keyboard & region", glyph: "keyboard", keywords: "and layout language time zone formats locale" },
+    { page: "Hardware", glyph: "settings", keywords: "diagnostics drivers graphics report" },
+    { page: "Updates & recovery", glyph: "update", keywords: "and upgrade checkpoint restore boot version" }
+];
+
 const KEY_NAMES = {
     "return": "Enter", "print": "Print Screen", "prior": "Page Up", "next": "Page Down",
     "left": "←", "right": "→", "up": "↑", "down": "↓",
@@ -46,8 +61,8 @@ function keyName(bind) {
     return known || (key.length === 1 ? key.toUpperCase() : key.replace(/^XF86/, ""));
 }
 
-// The groups in hyprland.lua. Only their shortcuts are known to kazeni_shortcut there.
-const GROUPS = ["Desktop", "Screenshots", "Windows", "Workspaces", "Sound and screen"];
+// The groups in hyprland.lua and settings.lua. Only their shortcuts are known to kazeni_shortcut there.
+const GROUPS = ["Desktop", "Screenshots", "Windows", "Workspaces", "Sound and screen", "Your shortcuts"];
 
 // Turns the answer of `hyprctl -j binds` into one entry per description:
 // { group, title, keys, action }. `action` is the description that kazeni_shortcut

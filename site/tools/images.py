@@ -46,6 +46,7 @@ SHOTS = {
     "theme-orbit": ("theme-orbit.png", None, (900, 1720, 2560), 92),
     "theme-porcelain": ("theme-porcelain.png", None, (900, 1720, 2560), 94),
     "store": ("store.png", None, (900, 1720, 2560), LOSSLESS),
+    "add-apps": ("add-apps.png", None, (900, 1720, 2560), 94),
     "settings": ("settings.png", None, (900, 1720, 2560), LOSSLESS),
     "login": ("login.png", None, (900, 1720, 2560), 92),
 }

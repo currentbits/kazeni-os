@@ -14,7 +14,7 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Development preview, version 0.51.0.** Expect rough edges and changes that break things. Do not use it as your only computer.
+**Development preview, version 0.53.0.** Expect rough edges and changes that break things. Do not use it as your only computer.
 
 | | What to expect |
 | --- | --- |
@@ -37,7 +37,7 @@ These pictures come from automated trials of version 0.49. The browser trial use
 
 - Linux on an x86-64 processor with virtualization (KVM).
 - 16 GB of memory. A virtual machine for an agent or a Linux CI job uses 3 GiB, and one starts only when 4 to 5 GiB is free. A smaller computer may do for one at a time, but nobody has tried that yet.
-- 20 GB of free disk space. A build used 9 GB for a while, the finished image has 1.6 GB, and a Linux CI job starts only when 17 GiB is free.
+- 20 GB of free disk space. A build used 9 GB for a while, the finished image has 2.1 GB, and a Linux CI job starts only when 17 GiB is free.
 - Python 3.11 or later with PyYAML, Git, Make, QEMU 7.1 or later with OVMF, and Docker for the build.
 
 You do not need to install these by hand first. The check below names what is missing and prints the command for Arch, Debian, Ubuntu and Fedora.
@@ -66,7 +66,7 @@ make boot-test
 make live
 ```
 
-- `make iso` builds the image in `out/`. That took 9 minutes on our computer with 10 CPU threads. It downloads Arch packages and runs a **privileged Docker container**, because the build mounts file systems. Read [scripts/build-iso](scripts/build-iso) first if you want to know what it does.
+- `make iso` builds the image from the last commit into `out/`. That took 9 minutes on our computer with 10 CPU threads. To try changes that are not committed, run `scripts/build-iso --changed`. It downloads Arch packages and runs a **privileged Docker container**, because the build mounts file systems. Read [scripts/build-iso](scripts/build-iso) first if you want to know what it does.
 - `make boot-test` starts the image without a window, uses the desktop and saves pictures in `out/boot-*/`. That took one minute on the same computer.
 - `make live` opens the desktop in a window. Press **Super+Space** to search and **Super+Return** for a terminal. Close the window to end it. Nothing is written to your disks.
 

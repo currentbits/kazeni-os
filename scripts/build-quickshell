@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Quickshell for the Qt that Arch offers now, as an unprivileged user. Run it after pacman -Syu.
+# Build Quickshell for the Qt of the tested day, as an unprivileged user. Run it after builder-setup.
 # Usage: build-quickshell SOURCE OUTPUT [PREVIOUS]
 # A package of the same version in PREVIOUS is used again. Computers compare only the version, so
 # the same version must always have the same contents. Only put files there that scripts/signed-quickshell accepted.

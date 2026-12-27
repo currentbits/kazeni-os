@@ -13,10 +13,16 @@ HELPER = ROOT / "iso/airootfs/usr/local/bin/kazeni-install"
 loader = importlib.machinery.SourceFileLoader("setup_helper", str(HELPER))
 setup = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(setup)
-REQUEST = dict(token="reviewed", confirm="ERASE /dev/vda", username="trial-kazeni",
+REQUEST = dict(token="reviewed", disk="blank", confirm="ERASE /dev/vda", username="trial-kazeni",
                password="passphrase example", hostname="kazeni",
                keyboard="de", timezone="Europe/Berlin", locale="de_DE.UTF-8")
-TARGET = dict(path="/dev/vda", token="reviewed")
+TARGET = dict(path="/dev/vda", size=setup.MIN_SIZE, token="reviewed", state="blank", confirm="ERASE /dev/vda", serial="test-target",
+              model="Disk", note="", parts=[], table="")
+USED = dict(TARGET, path="/dev/sdb", token="used-disk", state="used", serial="WD-123", model="Old Laptop Disk",
+            confirm="ERASE /dev/sdb WD-123", table="GPT", parts=[
+                dict(name="sdb1", size=100 * 2**20, label="SYSTEM", kind="EFI", format="FAT"),
+                dict(name="sdb2", size=16 * 2**20, label="Microsoft reserved partition", kind="Windows", format=""),
+                dict(name="sdb3", size=200 * 2**30, label="Windows", kind="Windows", format="NTFS")])
 ENCRYPTED = dict(REQUEST, passphrase="independent disk secret",
                  recovery="12345-23456-34567-45678-56789-67890-78901-89012")
 
@@ -61,26 +67,14 @@ class Installation(unittest.TestCase):
         self.assertEqual(setup.boot_options("root-id", "volume-id"),
                          f"rd.luks.name=volume-id=kazeni-root {plain}")
 
-    def test_device_policy(self):
-        disk = dict(type="disk", path="/dev/vda", size=setup.MIN_SIZE, ro=False, rm=False,
-                    mountpoints=[None], fstype=None, pttype=None, serial="test-target")
-        for path in ("/dev/sdb", "/dev/nvme0n1", "/dev/vda"):
-            self.assertTrue(setup.eligible(dict(disk, path=path)))
-        for key, value in (("path", "/dev/sda1"), ("path", "/dev/loop0"), ("path", "/dev/vda/.."),
-                           ("type", "part"), ("size", setup.MIN_SIZE - 1), ("serial", None),
-                           ("serial", "  "), ("ro", True), ("rm", True), ("mountpoints", ["/boot"]),
-                           ("fstype", "ext4"), ("pttype", "gpt"), ("children", [{}])):
-            with self.subTest(key=key, value=value):
-                self.assertFalse(setup.eligible(dict(disk, **{key: value})))
-
     def test_exact_confirmation_and_unique_identity(self):
-        self.assertEqual(setup.select(REQUEST, [TARGET]), "/dev/vda")
+        self.assertEqual(setup.select(REQUEST, [(TARGET, {})])[0]["path"], "/dev/vda")
         for targets in ([], [TARGET, TARGET], [dict(TARGET, token="changed")],
-                        [dict(TARGET, path="/dev/vdb")]):
+                        [dict(TARGET, confirm="ERASE /dev/vdb")], [dict(TARGET, state="used")]):
             with self.assertRaises(ValueError):
-                setup.select(REQUEST, targets)
-        with patch.object(setup, "inventory", return_value=[TARGET]), patch.object(setup, "check_region"), \
-                patch("builtins.open") as opened:
+                setup.select(REQUEST, [(target, {}) for target in targets])
+        with patch.object(setup, "inventory", return_value=([(TARGET, {})], [])), \
+                patch.object(setup, "check_region"), patch("builtins.open") as opened:
             with self.assertRaisesRegex(ValueError, "Confirmation"):
                 setup.install(dict(REQUEST, confirm="erase /dev/vda"))
             opened.assert_not_called()
@@ -92,7 +86,8 @@ class Installation(unittest.TestCase):
                                  ("hostname", "demo-"), ("hostname", "two\nlines"),
                                  ("password", "short"), ("password", "secret\nroot:unsafe"),
                                  ("password", " " * 16), ("password", "x" * 129),
-                                 ("confirm", 123), ("script", "untrusted"), ("keyboard", 1)):
+                                 ("confirm", 123), ("script", "untrusted"), ("keyboard", 1),
+                                 ("disk", "any"), ("disk", "")):
                 with self.subTest(field=field), self.assertRaises(ValueError):
                     setup.install(dict(REQUEST, **{field: value}))
             scan.assert_not_called()
@@ -109,6 +104,16 @@ class Installation(unittest.TestCase):
         self.assertEqual(sent, dict(keyboard="xx", timezone="Europe/Berlin", locale="de_DE.UTF-8",
                                     passphrase=ENCRYPTED["passphrase"]))
         self.assertNotIn("passphrase", json.loads(setup.region_request(ENCRYPTED)))
+
+    def test_the_first_update_never_takes_an_old_list_for_a_new_one(self):
+        with tempfile.TemporaryDirectory() as work:
+            offline = Path(work) / "usr/local/share/kazeni/offline"
+            offline.mkdir(parents=True)
+            for repo in ("core.db", "extra.db"):
+                (offline / repo).write_text(repo)
+            setup.package_lists(Path(work))
+            for path in (Path(work) / "var/lib/pacman/sync").iterdir():
+                self.assertEqual((path.read_text(), path.stat().st_mtime), (path.name, 0))
 
     def test_cleanup_runs_on_copy_failure(self):
         with patch.object(setup, "run") as run:
@@ -288,9 +293,9 @@ class SetupUI(unittest.TestCase):
             window.kitsu.setChecked(False)
             window.motion.setChecked(True)
             window.next.click()
-            self.assertEqual(window.page, "browser")
+            self.assertEqual(window.page, "apps")
             self.assertEqual(setup_ui.read_preferences(), dict(theme="Orbit", showKitsu=False, reduceMotion=True))
-            # The browser offer comes back until its step ends, also after the window was closed.
+            # The offer of apps comes back until its step ends, also after the window was closed.
             complete = setup_ui.state_directory() / "welcome-complete"
             window.close()
             self.assertFalse(complete.exists())
@@ -329,39 +334,3 @@ class SetupUI(unittest.TestCase):
                 (Path(tmp) / "ipv6_route").write_text(route6)
                 self.assertIs(setup_ui.has_route(Path(tmp)), expected)
         self.assertFalse(setup_ui.has_route(Path("/nonexistent")))
-
-    def test_browser_step_needs_a_network_and_uses_the_store_helper(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, XDG_STATE_HOME=tmp), \
-                patch.object(setup_ui.shutil, "which", return_value=None) as which:
-            window = setup_ui.SetupWindow(True)
-            self.addCleanup(window.close)
-            window.next.click()
-            self.assertFalse(window.next.isEnabled())
-            route = patch.object(setup_ui, "has_route", return_value=False)
-            has_route = route.start()
-            self.addCleanup(route.stop)
-            # NetworkManager says "full" without a network card when its own check is off.
-            window.network_checked("full")
-            self.assertFalse(window.next.isEnabled())
-            self.assertFalse(window.wifi.isHidden())
-            self.assertIn("offline", window.network.text())
-            window.browsers.buttons()[2].click()
-            self.assertTrue(window.next.isEnabled())
-            window.browsers.buttons()[1].click()
-            has_route.return_value = True
-            window.network_checked("none")
-            self.assertFalse(window.next.isEnabled())
-            window.network_checked("full")
-            self.assertTrue(window.wifi.isHidden())
-            with patch.object(window, "run_terminal") as terminal:
-                window.next.click()
-            title, command, _, done = terminal.call_args.args
-            self.assertEqual(command, [setup_ui.STORE, "install", "--", "chromium"])
-            done(1)
-            self.assertIn("was not installed", window.error.text())
-            self.assertFalse(window.updates.isHidden())
-            which.return_value = "/usr/bin/chromium"
-            with patch.object(setup_ui.subprocess, "run") as run, patch.object(window, "close") as close:
-                done(0)
-            self.assertEqual(run.call_args.args[0][:3], ["/usr/bin/xdg-mime", "default", "chromium.desktop"])
-            close.assert_called_once()

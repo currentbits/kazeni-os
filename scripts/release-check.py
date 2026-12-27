@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that a release contains no Windows files or other binaries that must not be redistributed.
 
-Usage: python3 scripts/release-check.py [--iso IMAGE.iso] [--inventory DIRECTORY] [--all-refs]
+Usage: python3 scripts/release-check.py [--iso IMAGE.iso] [--inventory DIRECTORY] [--all-refs] [--allow-test-key]
 
 Checks every file in the working tree, every version of every file in the Git history, and every
 file in the ISO: its boot files, its EFI partition, its initramfs, its root file system and the
@@ -12,10 +12,14 @@ A few Arch packages contain EFI programs. scripts/release-allowlist.json names e
 and path. Such a file is only accepted if the package owns it and it matches the package's
 checksum. Copies elsewhere in the ISO must be identical to an accepted file.
 
+A public key with "TEST ONLY" in its name must not reach other people, because its private part is not
+kept safely. --allow-test-key accepts such a key, for an image that only a trial uses.
+
 --inventory also writes the licences of all packages and the bundled assets of the ISO.
 Exit status: 0 if nothing was found, 1 if something was found, 2 if something could not be checked.
 """
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -30,6 +34,7 @@ import release_inventory
 from release_image import HEAD, File, members
 
 ROOT = Path(__file__).resolve().parents[1]
+LIMIT = 2 * 1024**3
 ALLOWLIST = Path(__file__).with_name("release-allowlist.json")
 SUFFIXES = {
     "iso": "a disc image", "wim": "a Windows image", "esd": "a Windows image", "swm": "a Windows image",
@@ -62,6 +67,21 @@ PASSWORD = re.compile(rb"<(?:Administrator)?Password\b[^>]*>\s*(?:<PlainText>[^<
                       rb"<Value>(?!\$?\{\w+\}<)[^<]+</Value>", re.I)
 
 
+# Armored keys have a checksum line after the data, which some programs leave out.
+PUBLIC_KEY = re.compile(rb"-----BEGIN PGP PUBLIC KEY BLOCK-----\s*\n(?:[A-Za-z]+: [^\n]*\n)*\s*([A-Za-z0-9+/=\s]+?)"
+                        rb"(?:=[A-Za-z0-9+/]{4}\s*)?-----END PGP PUBLIC KEY BLOCK-----")
+TEST_KEY = "a file with a public key for tests only"
+
+
+def has_test_key(data):
+    for match in PUBLIC_KEY.finditer(data):
+        text = b"".join(match[1].split()).rstrip(b"=")
+        # The name in a key is plain text between the other parts.
+        if b"TEST ONLY" in base64.b64decode(text[:len(text) // 4 * 4]):
+            return True
+    return False
+
+
 def classify(name, head):
     """Say why a file must not be in a release, or return None."""
     if head[:2] == b"MZ" and len(head) >= 64:
@@ -74,6 +94,8 @@ def classify(name, head):
             return reason
     if head[:4] != b"\x7fELF" and PRIVATE_KEY.search(head):  # Demo programs contain public test keys.
         return "a file with a private key"
+    if has_test_key(head):
+        return TEST_KEY
     if PASSWORD.search(head.replace(b"\0", b"")):
         return "a Windows answer file with a password"
     last = name.rpartition("/")[2]
@@ -206,20 +228,32 @@ def main():
     parser.add_argument("--iso", type=Path, help="also check this image")
     parser.add_argument("--inventory", type=Path, metavar="DIRECTORY", help="write licences.json and licences.md for the ISO")
     parser.add_argument("--all-refs", action="store_true", help="check the history of every branch and tag, not only HEAD")
+    parser.add_argument("--allow-test-key", action="store_true", help="accept the public key of a package source for tests")
     parser.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.inventory and not args.iso:
         parser.error("--inventory needs --iso")
+
+    def refused(found):
+        return [(path, reason) for path, reason in found if reason != TEST_KEY or not args.allow_test_key]
     count, problems = check_tree(args.repo)
+    problems = refused(problems)
     report("Working tree", count, problems)
     count, found = check_history(args.repo, args.all_refs)
+    found = refused(found)
     report("Git history", count, found)
     problems += found
     if args.iso:
         entries = json.loads(ALLOWLIST.read_text())
+        size = args.iso.stat().st_size
+        print(f"Size: {size} bytes, {(LIMIT - size) / 2**20:.0f} MiB below the limit of a file on GitHub"
+              if size < LIMIT else f"Size: {size} bytes. GitHub accepts only files below {LIMIT} bytes")
+        if size >= LIMIT:
+            problems.append((args.iso, "too large"))
         with release_image.Image(args.iso) as image:
             packages = release_inventory.packages(image.root)
             count, found, accepted = check_iso(image, packages, entries)
+            found = refused(found)
             report(str(args.iso), count, found)
             problems += found
             for path, entry in accepted:

@@ -25,4 +25,11 @@ unset LIBGL_ALWAYS_SOFTWARE AQ_NO_MODIFIERS QT_QUICK_BACKEND
 if [ "$(/usr/local/bin/kazeni-hardware --graphics)" != accelerated ]; then
     export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1 QT_QUICK_BACKEND=software
 fi
-exec /usr/bin/systemd-cat -t kazeni-desktop /usr/bin/start-hyprland -- -c /usr/share/kazeni/hypr/hyprland.lua
+status=0
+/usr/bin/systemd-cat -t kazeni-desktop /usr/bin/start-hyprland -- -c /usr/share/kazeni/hypr/hyprland.lua || status=$?
+# Startup apps belong to this sign-in. Stop them, so that they do not run twice after the next one.
+case ${XDG_SESSION_ID:-} in
+    "" | *[!A-Za-z0-9]*) ;;
+    *) /usr/bin/systemctl --user stop "kazeni-apps-$XDG_SESSION_ID.slice" 2>/dev/null || true ;;
+esac
+exit "$status"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Starts the user's startup apps. Hyprland runs this once when the session starts.
+exec /usr/bin/python -I /usr/share/kazeni/autostart.py "$@"

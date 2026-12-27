@@ -57,7 +57,7 @@ ShellRoot {
     }
 
     // These services work while no panel is open.
-    readonly property var services: [Clipboard, NightLight, Brightness, Media, Volume]
+    readonly property var services: [Clipboard, NightLight, Brightness, Media, Volume, UserSettings]
 
     // qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni <function> [arg]
     IpcHandler {

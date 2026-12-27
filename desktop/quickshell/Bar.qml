@@ -171,6 +171,29 @@ PanelWindow {
             color: Theme.divider
         }
 
+        // A quiet mark. Nothing is installed until the user asks for it on the Updates page.
+        BarButton {
+            visible: Updates.ready
+            label: Updates.label
+            Layout.alignment: Qt.AlignVCenter
+            onClicked: Updates.open()
+
+            Icon {
+                name: "update"
+                size: 16
+                color: Updates.urgent ? Theme.warn : Theme.muted
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            KText {
+                visible: Updates.urgent && bar.wide
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.warn
+                font.pixelSize: 12
+                font.weight: Font.Medium
+                text: "Urgent update"
+            }
+        }
+
         BarButton {
             label: Notifications.quiet ? "Notifications, do not disturb"
                 : Notifications.unread ? "Notifications, " + Notifications.unread + " unread"

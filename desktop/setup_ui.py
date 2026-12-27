@@ -6,12 +6,10 @@ import os
 from pathlib import Path
 import re
 import secrets
-import shutil
-import subprocess
 import sys
 import tempfile
 
-from PySide6.QtCore import QLockFile, QProcess, QRectF, Qt, QTimer
+from PySide6.QtCore import QLockFile, QProcess, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout,
@@ -23,21 +21,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from setup_region import (  # noqa: E402 - an isolated interpreter does not search this folder
     FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
 )
+from setup_apps import OFFERED, AppsPage  # noqa: E402
 
 INSTALLED = Path("/etc/kazeni-installed")
 TASK = Path("/dev/kazeni-task")
 AGENT_PORT = Path("/dev/virtio-ports/org.kazeni.agent")
 ASSETS = Path(os.environ.get("KAZENI_ASSETS", "/usr/share/kazeni/assets"))
 INSTALLER = ["-n", "/usr/local/bin/kazeni-install"]
-STORE = "/usr/local/bin/kazeni-store-action"
-UPDATE = "/usr/local/bin/kazeni-update"
 NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,29}[a-z0-9])?")
 THEMES = ("Wind", "Orbit", "Porcelain")
-BROWSERS = (("firefox", "Firefox"), ("chromium", "Chromium"))
-WEB_TYPES = ("x-scheme-handler/http", "x-scheme-handler/https", "text/html", "application/xhtml+xml")
 KEYPAD = "Use the number row. The keypad may not work at startup."
 
-STYLE = Path(__file__).with_name("kazeni.qss").read_text() + """
+STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
+    "url(check.svg)", f"url({Path(__file__).with_name('check.svg')})") + """
 QWidget#setup, QScrollArea, QWidget#form { background: #131a1c; }
 QLabel#wordmark { font-size: 20px; font-weight: 800; }
 QLabel#heading { font-size: 34px; font-weight: 800; }
@@ -114,6 +110,54 @@ def has_route(tables=Path("/proc/net")):
     return False
 
 
+def size_text(value):
+    return f"{value / 2**30:.1f} GiB" if value >= 2**30 else f"{max(1, round(value / 2**20))} MiB"
+
+
+def isolate(text):
+    # Labels come from the disk. Keep right-to-left text from reordering the words around it.
+    return "\u2068" + text + "\u2069" if text else ""
+
+
+def disk_title(disk):
+    serial = f" · {disk['serial']}" if disk.get("serial") else ""
+    return f"{disk['path']} · {size_text(disk['size'])} · {isolate(disk.get('model') or 'Disk')}{serial}"
+
+
+def disk_contents(disk):
+    """What is on a used disk, one partition per line, as the helper found it."""
+    lines = [disk["note"]] if disk.get("note") else []
+    for part in disk.get("parts", []):
+        kind = part["kind"] + (f" · {part['format']}" if part["format"] and part["format"] not in part["kind"] else "")
+        name = f"    “{isolate(part['label'])}”" if part["label"] else ""
+        lines.append(f"{part['name']}    {size_text(part['size'])}    {kind}{name}")
+    return "\n".join(lines)
+
+
+def disk_summary(disk):
+    kinds = list(dict.fromkeys(part["kind"] for part in disk.get("parts", [])))
+    return ", ".join(kinds) or "unknown contents"
+
+
+def valid_disks(value):
+    """The scan result of the root helper: offered disks, and the others with a reason."""
+    if not isinstance(value, dict) or not isinstance(value.get("disks"), list) \
+            or not isinstance(value.get("hidden"), list):
+        return False
+    for disk in value["disks"]:
+        if not (isinstance(disk, dict) and isinstance(disk.get("path"), str) and disk["path"].startswith("/dev/")
+                and isinstance(disk.get("size"), int) and disk.get("state") in ("blank", "used")
+                and all(isinstance(disk.get(key), str) for key in ("token", "confirm", "model", "serial", "note"))
+                and isinstance(disk.get("parts"), list)
+                and all(isinstance(part, dict) and isinstance(part.get("size"), int)
+                        and all(isinstance(part.get(key), str) for key in ("name", "label", "kind", "format"))
+                        for part in disk["parts"])):
+            return False
+    return all(isinstance(item, dict) and isinstance(item.get("path"), str) and isinstance(item.get("size"), int)
+               and isinstance(item.get("reason"), str) and isinstance(item.get("model"), str)
+               for item in value["hidden"])
+
+
 def valid_password(value):
     return 12 <= len(value) <= 128 and ":" not in value and value.isprintable() and bool(value.strip())
 
@@ -162,11 +206,14 @@ class ArtPanel(QWidget):
             painter.drawPixmap(destination, self.fox, QRectF(self.fox.rect()))
 
 
-class SetupWindow(QWidget):
-    def __init__(self, welcome=False):
+class SetupWindow(AppsPage, QWidget):
+    def __init__(self, welcome=False, apps=False):
         super().__init__()
         self.setObjectName("setup")
-        self.setWindowTitle("Welcome to Kazeni" if welcome else "Install Kazeni")
+        # With apps, the window shows only the page "Add your apps": from the launcher, the Store, or once after an update.
+        self.apps_only = apps
+        self.guide = False
+        self.setWindowTitle("Add your apps" if apps else "Welcome to Kazeni" if welcome else "Install Kazeni")
         self.setWindowIcon(QIcon(str(ASSETS / "kazeni.svg")))
         self.resize(960, 630)
         self.setMinimumSize(720, 440)
@@ -176,14 +223,15 @@ class SetupWindow(QWidget):
         self.operation = ""
         self.output = bytearray()
         self.disks = []
+        self.hidden = []
         self.failure = ""
         self.busy = False
         self.account = ("", "kazeni")
         self.keys = {}
         self.region = {"keyboard": "us"}
         self.typable = frozenset()
-        self.page = "welcome" if welcome else "intro"
-        self.steps = {"intro": "Overview", "keyboard": "Keyboard", "region": "Region", "disk": "Destination", "account": "Account",
+        self.page = "apps" if apps else "welcome" if welcome else "intro"
+        self.steps = {"intro": "Overview", "keyboard": "Keyboard", "region": "Region", "disk": "Destination", "loss": "Destination", "account": "Account",
                       "storage": "Disk protection", "backup": "Recovery",
                       "review": "Confirmation", "progress": "Installation", "done": "Complete"}
         self.art = ArtPanel(welcome)
@@ -196,6 +244,9 @@ class SetupWindow(QWidget):
         frame.setSpacing(0)
         frame.addWidget(self.art, 4)
         frame.addWidget(self.form, 6)
+        if apps:
+            # Opened again from the launcher or the Store, the page often shares the screen with other windows.
+            self.setMinimumSize(430, 440)
         self.render()
 
     def render(self):
@@ -252,7 +303,8 @@ class SetupWindow(QWidget):
     def show_intro(self):
         self.heading("Install Kazeni", "Set up an offline desktop from this live session.")
         self.body.addWidget(label("UEFI required  ·  24 GiB minimum  ·  x86-64", "note"))
-        self.body.addWidget(label("Setup offers only blank disks and erases the entire selected disk. "
+        self.body.addWidget(label("Setup erases the entire selected disk. It offers blank disks first. "
+                                  "Before it erases a used disk, it shows you what is on it. "
                                   "LUKS2 encryption is selected by default."))
         self.body.addWidget(label("Keep this live media connected until installation completes.", "muted"))
         self.actions(("Close", self.close), ("Get started", lambda: self.navigate("keyboard")))
@@ -319,7 +371,7 @@ class SetupWindow(QWidget):
         self.zone.chosen.connect(self.use_region)
         self.formats.chosen.connect(self.use_region)
         self.use_region()
-        self.actions(("Back", lambda: self.navigate("keyboard")), ("Find blank disks", self.leave_region))
+        self.actions(("Back", lambda: self.navigate("keyboard")), ("Find disks", self.leave_region))
         self.zone.setFocus()
 
     def use_region(self):
@@ -336,42 +388,88 @@ class SetupWindow(QWidget):
 
     def scan(self):
         if self.process is not None:
+            # A scan is still running, for example after going back. Its result appears on the disk page.
+            if self.operation == "list":
+                self.navigate("disk")
             return
         self.disks = []
+        self.hidden = []
         self.failure = ""
-        self.navigate("disk")
         self.run_helper("list")
-        self.disk_status.setText("Checking for eligible blank disks…")
-        self.retry.setEnabled(False)
-        self.back.setEnabled(False)
+        self.navigate("disk")
 
     def show_disk(self):
-        self.heading("Choose a disk", "Select the blank disk to use for Kazeni.")
+        self.heading("Choose a disk", "Kazeni erases the whole disk that you choose. Blank disks come first.")
         self.disk = QComboBox()
         self.disk.setAccessibleName("Installation disk")
         self.disk.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.disk.setMinimumContentsLength(12)
-        self.disk.addItem("Select a blank disk")
-        for disk in self.disks:
-            size = disk["size"] / 2**30
-            model = disk.get("model") or "Disk"
-            serial = disk.get("serial")
-            suffix = f" · {serial}" if serial else ""
-            self.disk.addItem(f'{disk["path"]} · {size:.1f} GiB · {model}{suffix}', disk)
+        self.disk.addItem("Select a disk")
+        blank = [disk for disk in self.disks if disk["state"] == "blank"]
+        used = [disk for disk in self.disks if disk["state"] == "used"]
+        for disk in blank:
+            self.disk.addItem(f"{disk_title(disk)} · Blank", disk)
+        if blank and used:
+            self.disk.insertSeparator(self.disk.count())
+        for disk in used:
+            self.disk.addItem(f"{disk_title(disk)} · Used: {disk_summary(disk)}", disk)
         self.body.addWidget(self.disk)
-        self.disk_status = label(self.failure or "Only blank disks of at least 24 GiB appear here.", "muted")
+        self.disk_detail = label("", "note")
+        self.disk_detail.hide()
+        self.body.addWidget(self.disk_detail)
+        self.disk_status = label(self.failure or "Disks of at least 24 GiB appear here. "
+                                 "Nothing is changed until you confirm at the end.", "muted")
         self.body.addWidget(self.disk_status)
+        if self.hidden:
+            # A person who does not find their disk needs to know why.
+            self.body.addWidget(label("Not offered", "field"))
+            self.body.addWidget(label("\n".join(
+                f"{item['path']} · {size_text(item['size'])} · {isolate(item['model'])}: {item['reason']}"
+                for item in self.hidden), "muted"))
         self.retry = button("Scan again", self.scan)
         self.body.addWidget(self.retry, alignment=Qt.AlignmentFlag.AlignLeft)
         self.actions(("Back", lambda: self.navigate("region")), ("Continue", self.select_disk))
         self.next.setEnabled(False)
-        self.disk.currentIndexChanged.connect(lambda index: self.next.setEnabled(index > 0))
+        self.disk.currentIndexChanged.connect(self.describe_disk)
         self.disk.setEnabled(bool(self.disks))
         (self.disk if self.disks else self.retry).setFocus()
+        if self.process is not None and self.operation == "list":
+            # A failing disk can make a scan slow. The person may still go back.
+            self.disk_status.setText("Checking the disks…")
+            self.retry.setEnabled(False)
+            self.back.setFocus()
+
+    def describe_disk(self):
+        disk = self.disk.currentData()
+        self.next.setEnabled(disk is not None)
+        self.disk_detail.setVisible(disk is not None)
+        if disk is not None:
+            self.disk_detail.setText(disk_title(disk) + "\n" + (
+                "Blank: no partitions or known file systems were found." if disk["state"] == "blank"
+                else "Used. Everything on it will be erased:\n" + disk_contents(disk)))
 
     def select_disk(self):
         self.target = self.disk.currentData()
-        self.navigate("storage")
+        self.navigate("loss" if self.target["state"] == "used" else "storage")
+
+    def show_loss(self):
+        disk = self.target
+        self.heading("This disk has data on it", "Everything on it will be lost and cannot be brought back.")
+        self.body.addWidget(label(disk_title(disk) + "\n\n" + disk_contents(disk), "note"))
+        self.body.addWidget(label(
+            "Setup erases every partition listed here, including any other system, its files and "
+            "its recovery partition. Kazeni cannot look inside encrypted partitions. If an encrypted "
+            "or other volume here also uses other disks, it stops working there too. "
+            "Kazeni writes only to this disk."))
+        if any(part["kind"] == "Windows" for part in disk["parts"]):
+            self.body.addWidget(label("If the computer still tries to start Windows afterwards, "
+                                      "choose this disk in the firmware boot menu.", "muted"))
+        self.understood = QCheckBox("I have a backup, or I need nothing on this disk")
+        self.body.addWidget(self.understood)
+        self.actions(("Back", lambda: self.navigate("disk")), ("Continue", lambda: self.navigate("storage")))
+        self.next.setEnabled(False)
+        self.understood.toggled.connect(self.next.setEnabled)
+        self.understood.setFocus()
 
     def show_storage(self):
         self.keys = {}
@@ -387,7 +485,8 @@ class SetupWindow(QWidget):
         self.body.addWidget(self.error)
         for field in (self.phrase, self.again):
             field.keypad.connect(lambda: self.error.setText(KEYPAD))
-        self.actions(("Back", lambda: self.navigate("disk")), ("Continue", self.protect))
+        self.actions(("Back", lambda: self.navigate("loss" if self.target["state"] == "used" else "disk")),
+                     ("Continue", self.protect))
         self.encrypt.toggled.connect(self.encryption_mode)
         self.encryption_mode(True)
         self.phrase.setFocus()
@@ -493,20 +592,32 @@ class SetupWindow(QWidget):
         self.navigate("account")
 
     def show_review(self):
-        path = self.target["path"]
-        self.expected = f"ERASE {path}"
-        self.heading("Confirm disk erasure", f"This permanently erases {path}. Check the serial number and your backups before continuing.")
+        disk = self.target
+        path = disk["path"]
+        used = disk["state"] == "used"
+        self.expected = disk["confirm"]
+        if used:
+            self.heading("Erase a used disk", f"Everything on {path} is lost and cannot be brought back. "
+                         "Kazeni writes only to this disk.")
+        else:
+            self.heading("Confirm disk erasure", f"This permanently erases {path}. "
+                         "Check the serial number and your backups before continuing.")
         self.body.addWidget(label(
-            f'Target    {path} · {self.target["size"] / 2**30:.1f} GiB\n'
-            f"Serial    {self.target.get('serial', '')}\n"
-            f"Account    {self.account[0]} on {self.account[1]}\n"
+            f"Target    {path} · {size_text(disk['size'])} · {isolate(disk.get('model') or 'Disk')}\n"
+            f"Serial    {disk.get('serial', '')}\n"
+            + (f"Erases    {disk_summary(disk)}\n" if used else "")
+            + f"Account    {self.account[0]} on {self.account[1]}\n"
             "Storage    " + ("LUKS2 encrypted system and home" if self.keys else "Unencrypted")
             + f"\nKeyboard    {dict(region.keyboards()).get(self.region['keyboard'], '')}"
             + f"\nTime zone    {self.region_text}", "note"
         ))
-        self.body.addWidget(label(f"To confirm, type {self.expected} exactly."))
+        if used:
+            self.body.addWidget(label(disk_contents(disk), "muted"))
+        self.body.addWidget(label(f"To confirm, type {self.expected} exactly."
+                                  + (" It names the disk and its serial number." if used else "")))
         self.confirmation = self.field("&Confirmation")
-        self.actions(("Back", self.leave_review), ("Erase disk and install", self.start_install),
+        self.actions(("Back", self.leave_review),
+                     ("Erase used disk and install" if used else "Erase disk and install", self.start_install),
                      destructive=True)
         self.next.setEnabled(False)
         self.confirmation.textChanged.connect(lambda value: self.next.setEnabled(value == self.expected))
@@ -516,7 +627,8 @@ class SetupWindow(QWidget):
         confirm = self.confirmation.text()
         if confirm != self.expected:
             return
-        data = {"token": self.target["token"], "confirm": confirm, "username": self.account[0],
+        data = {"token": self.target["token"], "disk": self.target["state"], "confirm": confirm,
+                "username": self.account[0],
                 "password": self.secret, "hostname": self.account[1], **self.region, **self.keys}
         self.keys = {}
         self.secret = ""
@@ -549,6 +661,7 @@ class SetupWindow(QWidget):
     def run_helper(self, operation, data=None):
         self.operation = operation
         self.output.clear()
+        self.last_line = ""
         process = QProcess(self)
         self.process = process
         if data is not None:
@@ -575,7 +688,9 @@ class SetupWindow(QWidget):
             lines = self.output.split(b"\n")
             self.output = bytearray(lines.pop())
             for line in lines:
-                self.log.appendPlainText(line.decode(errors="replace").rstrip())
+                text = line.decode(errors="replace").rstrip()
+                self.log.appendPlainText(text)
+                self.last_line = text.strip() or self.last_line
 
     def helper_error(self, error):
         if error == QProcess.ProcessError.FailedToStart:
@@ -583,9 +698,13 @@ class SetupWindow(QWidget):
 
     def helper_finished(self, code, status):
         self.collect_output()
-        diagnostic = ""
+        # The helper ends a failure with one line that says what happened to the disk.
+        tail = bytes(self.output).decode(errors="replace").strip()
         if self.operation == "list":
-            diagnostic = bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
+            errors = bytes(self.process.readAllStandardError()).decode(errors="replace").strip()
+            diagnostic = errors or (tail.splitlines()[-1] if tail and not tail.startswith("{") else "")
+        else:
+            diagnostic = tail.splitlines()[-1] if tail else self.last_line
         self.complete_helper(code == 0 and status == QProcess.ExitStatus.NormalExit, diagnostic)
 
     def complete_helper(self, success, diagnostic):
@@ -594,22 +713,16 @@ class SetupWindow(QWidget):
         if self.operation == "list":
             if success:
                 try:
-                    disks = json.loads(self.output)
-                    if not isinstance(disks, list) or not all(
-                        isinstance(disk, dict)
-                        and isinstance(disk.get("path"), str)
-                        and disk["path"].startswith("/dev/")
-                        and isinstance(disk.get("size"), int)
-                        and isinstance(disk.get("token"), str)
-                        for disk in disks
-                    ):
+                    found = json.loads(self.output)
+                    if not valid_disks(found):
                         raise ValueError
-                    self.disks = disks
+                    self.disks, self.hidden = found["disks"], found["hidden"]
                 except ValueError:
                     self.failure = "The disk scan returned unreadable data."
                 else:
-                    if not disks:
-                        self.failure = "No eligible blank disk was found. Check UEFI boot and connect a blank disk of at least 24 GiB."
+                    if not self.disks:
+                        self.failure = ("No disk can be offered. Connect a disk of at least 24 GiB"
+                                        + (", or read below why the others are not offered." if self.hidden else "."))
             else:
                 self.failure = diagnostic[-420:] or "The disk scan failed. Check the live session and scan again."
             if self.page == "disk":
@@ -669,7 +782,8 @@ class SetupWindow(QWidget):
         return True
 
     def complete_welcome(self):
-        self.welcome_complete = self.write_state("welcome-complete", "1\n")
+        # Skipping the whole setup also answers the offer of apps.
+        self.welcome_complete = self.write_state(OFFERED, "1\n") and self.write_state("welcome-complete", "1\n")
         return self.welcome_complete
 
     def finish_welcome(self, save):
@@ -682,136 +796,14 @@ class SetupWindow(QWidget):
                            reduceMotion=self.motion.isChecked())
         if self.write_state("shell.json", json.dumps(preferences) + "\n"):
             self.guide = self.first_agent.isChecked()
-            # The setup is complete after the browser step. Until then it opens again at the next sign-in.
-            self.navigate("browser")
+            # The setup is complete after the apps step. Until then it opens again at the next sign-in.
+            self.navigate("apps")
 
-    def show_browser(self):
-        self.heading("Add a browser", "It comes from the signed Arch packages and becomes the default.")
-        self.browsers = QButtonGroup(self.form.widget())
-        for package, name in (*BROWSERS, ("", "None for now")):
-            choice = QRadioButton(name)
-            choice.setProperty("package", package)
-            choice.setChecked(package == BROWSERS[0][0])
-            self.browsers.addButton(choice)
-            self.body.addWidget(choice)
-        self.network = label("Checking the network…", "note")
-        self.body.addWidget(self.network)
-        self.wifi = button("Open Wi-Fi settings", self.open_wifi)
-        self.body.addWidget(self.wifi, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.wifi.hide()
-        self.updates = button("Install system updates", self.install_updates)
-        self.body.addWidget(self.updates, alignment=Qt.AlignmentFlag.AlignLeft)
-        self.updates.hide()
-        self.error = label("", "error")
-        self.body.addWidget(self.error)
-        self.actions(("Skip", self.finish_setup), ("Install", self.add_browser))
-        self.browsers.buttonToggled.connect(lambda *_: self.describe_browser())
-        self.online = None
-        self.busy = False
-        self.poll = QTimer(self.form.widget())
-        self.poll.timeout.connect(self.check_network)
-        self.poll.start(3000)
-        self.check_network()
-        self.describe_browser()
-        self.browsers.checkedButton().setFocus()
-
-    def browser(self):
-        choice = self.browsers.checkedButton()
-        return choice.property("package"), choice.text()
-
-    def check_network(self):
-        if self.busy:
-            return
-        process = QProcess(self.form.widget())
-        process.finished.connect(lambda *_: self.network_checked(
-            bytes(process.readAllStandardOutput()).decode(errors="replace").strip()))
-        process.finished.connect(process.deleteLater)
-        process.start("/usr/bin/nmcli", ["networking", "connectivity"])
-
-    def network_checked(self, state):
-        if self.page == "browser":
-            self.online = state != "none" and has_route()
-            self.limited = state in ("portal", "limited")
-            self.describe_browser()
-
-    def describe_browser(self):
-        package, name = self.browser()
-        present = package and shutil.which(package)
-        needs_network = bool(package and not present)
-        self.network.setText(
-            "You can add a browser later in Kazeni Store." if not package
-            else f"{name} is already installed." if present
-            else "Checking the network…" if self.online is None
-            else "You are offline. Connect to a network, or skip this step." if not self.online
-            else "The network does not reach the internet yet. It may want you to sign in." if self.limited
-            else "Terminal opens and asks for your password. Press Enter there to accept the list of packages.")
-        self.wifi.setVisible(needs_network and (self.online is False or bool(self.online and self.limited)))
-        self.next.setText("Finish" if not package else "Use as default" if present else "Install")
-        self.next.setEnabled(not self.busy and (not needs_network or bool(self.online)))
-
-    def open_wifi(self):
-        # System settings opens on its Wi-Fi page.
-        QProcess.startDetached("/usr/local/bin/kazeni-settings", [])
-
-    def add_browser(self):
-        package, name = self.browser()
-        if not package:
-            self.finish_setup()
-        elif shutil.which(package):
-            self.use_browser(package, name)
-        else:
-            self.updates.hide()
-            self.run_terminal("Kazeni browser", [STORE, "install", "--", package],
-                              f"Installing {name} in Terminal…", lambda _: self.browser_added(package, name))
-
-    def browser_added(self, package, name):
-        if shutil.which(package):
-            self.use_browser(package, name)
-            return
-        self.error.setText(f"{name} was not installed. If the download failed, install the system updates "
-                           "first and try again.")
-        self.updates.show()
-
-    def install_updates(self):
-        self.run_terminal("Kazeni updates", [UPDATE], "Installing updates in Terminal…", lambda code: (
-            self.error.setText("" if code == 0 else "The updates were not installed. Try again or skip this step."),
-            self.updates.setVisible(code != 0)))
-
-    def run_terminal(self, title, command, status, done):
-        """Run one of the guarded package tools, with its own password prompt and progress."""
-        self.busy = True
-        self.error.clear()
-        self.network.setText(status)
-        controls = (*self.browsers.buttons(), self.next, self.back, self.updates)
-        for control in controls:
-            control.setEnabled(False)
-        process = QProcess(self)
-
-        def finished(code):
-            process.deleteLater()
-            self.busy = False
-            for control in controls:
-                control.setEnabled(True)
-            self.describe_browser()
-            done(code)
-            self.next.setFocus()
-
-        process.finished.connect(lambda code, _: finished(code))
-        process.errorOccurred.connect(
-            lambda error: finished(-1) if error == QProcess.ProcessError.FailedToStart else None)
-        process.start("/usr/bin/foot", ["--title", title, "--", "/usr/bin/sudo", *command])
-
-    def use_browser(self, package, name):
-        try:
-            subprocess.run(["/usr/bin/xdg-mime", "default", f"{package}.desktop", *WEB_TYPES],
-                           check=True, capture_output=True, timeout=20)
-        except (OSError, subprocess.SubprocessError):
-            self.error.setText(f"{name} is installed, but could not become the default browser.")
-            return
-        self.finish_setup()
+    def has_network(self):
+        return has_route()
 
     def finish_setup(self):
-        if not self.complete_welcome():
+        if not (self.write_state(OFFERED, "1\n") if self.apps_only else self.complete_welcome()):
             return
         if self.guide:
             started, _ = QProcess.startDetached("/usr/local/bin/kazeni-mission", ["--open", "setup"])
@@ -830,7 +822,19 @@ class SetupWindow(QWidget):
         elif self.page == "welcome" and not self.welcome_complete and not self.complete_welcome():
             event.ignore()
         else:
+            if self.apps_only:
+                # Closing the window is an answer too. Otherwise the offer would come back at every sign-in.
+                self.write_state(OFFERED, "1\n")
             super().closeEvent(event)
+
+
+def first_boot_apps(state=None):
+    """At sign-in: False for the whole setup, True for only the page Add your apps, None for nothing."""
+    state = state or state_directory()
+    if not (state / "welcome-complete").exists():
+        return False
+    # An account from before 0.53 sees the offer of apps once, at its first sign-in after the update.
+    return None if (state / OFFERED).exists() else True
 
 
 def main():
@@ -838,11 +842,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--first-boot", action="store_true", help="open unfinished onboarding on an installed desktop")
     mode.add_argument("--welcome", action="store_true", help="reopen desktop onboarding")
+    mode.add_argument("--apps", action="store_true", help="open the page Add your apps")
     options = parser.parse_args()
-    welcome = options.first_boot or options.welcome
+    welcome = options.first_boot or options.welcome or options.apps
     if TASK.exists() or AGENT_PORT.exists() or INSTALLED.exists() != welcome:
         return 0
-    if options.first_boot and (state_directory() / "welcome-complete").exists():
+    apps = first_boot_apps() if options.first_boot else options.apps
+    if apps is None or apps and Path("/run/archiso").exists():
         return 0
     app = QApplication(sys.argv[:1])
     app.setDesktopFileName("org.kazeni.Setup")
@@ -860,7 +866,7 @@ def main():
     lock.setStaleLockTime(0)
     if not lock.tryLock(0):
         return 0
-    window = SetupWindow(welcome)
+    window = SetupWindow(welcome, apps)
     window.show()
     try:
         return app.exec()

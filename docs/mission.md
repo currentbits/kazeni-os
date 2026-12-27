@@ -1,6 +1,6 @@
-# Mission Control 0.51.0
+# Mission Control 0.53.0
 
-Mission Control is a native Qt application for the Linux host. It manages the same repository-scoped sessions as the [command line and MCP server](coding.md). The guest still boots the [0.51.0 Arch image](live.md). The window runs outside the guest so the owner can make package decisions even when the agent controls the desktop.
+Mission Control is a native Qt application for the Linux host. It manages the same repository-scoped sessions as the [command line and MCP server](coding.md). The guest still boots the [0.53.0 Arch image](live.md). The window runs outside the guest so the owner can make package decisions even when the agent controls the desktop.
 
 New here? [Set up the host](#set-up-the-host) first, then follow the [first agent guide](first-agent.md). The sections before that are a tour of the window for people who already use it.
 
@@ -48,7 +48,7 @@ For a local CI failure, **Review failure → Review agent task** offers [automat
 
 ## Set up the host
 
-Run `make doctor` in the source checkout. It says whether this computer can run agents and Mission Control, and what to install. You need a graphical session and the [built 0.51.0 ISO](live.md). The desktop itself can browse local history without KVM. For Qt, use the system PySide6 package (6.8 or later) or run the following from the Kazeni source checkout.
+Run `make doctor` in the source checkout. It says whether this computer can run agents and Mission Control, and what to install. You need a graphical session and the [built 0.53.0 ISO](live.md). The desktop itself can browse local history without KVM. For Qt, use the system PySide6 package (6.8 or later) or run the following from the Kazeni source checkout.
 
 ```sh
 make mission-setup

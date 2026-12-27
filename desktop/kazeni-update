@@ -4,20 +4,24 @@
 kazeni-update                      save a checkpoint and install all updates, or repair an unfinished update
 kazeni-update --checkpoint-only    save a checkpoint without updating
 kazeni-update status               show the versions and where Kazeni's updates come from
-kazeni-update source add SOURCE    take Kazeni's packages from a directory or an http(s) address
+kazeni-update check                look for a new release now, without installing anything
+kazeni-update source add SOURCE    take Kazeni's packages from a directory or an https address
 kazeni-update source remove        stop doing that
 kazeni-update guest-image ISO      replace the image for virtual machines with one that you built
 """
 
 import argparse
 from collections import namedtuple
-from contextlib import contextmanager
-from datetime import datetime, timezone
+from contextlib import contextmanager, nullcontext
+from datetime import date, datetime, timezone
+import errno
 import fcntl
 import filecmp
 from fnmatch import fnmatchcase
 import hashlib
 import http.client
+import io
+import ipaddress
 import json
 import os
 from pathlib import Path, PurePath
@@ -25,12 +29,16 @@ import re
 import select
 import shutil
 import signal
+import socket
+import ssl
 import stat
 import subprocess
 import sys
 import tempfile
 import termios
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from uuid import uuid4
 import zlib
@@ -40,6 +48,7 @@ BOOT = Path('/boot')
 ENTRIES = BOOT / 'loader/entries'
 DATABASE = Path('/var/lib/pacman')
 DB_LOCK = DATABASE / 'db.lck'
+UPDATE_LOCK = Path('/run/kazeni-update.lock')  # Only one run at a time. The Store takes it too.
 KEYRING = Path('/etc/pacman.d/gnupg')
 MODULES = Path('/usr/lib/modules')
 MAIN = 'linux'  # The kernel that Kazeni's boot entry starts.
@@ -52,25 +61,56 @@ for part in "${PRESETS[@]}"; do
     printf '%s\0%s\0%s\0' "${!kernel:-$ALL_kver}" "${!image}" "${!unified}"
 done'''
 CACHE = Path('/var/cache')
+RUNTIME = Path('/run')
 MIB = 1024 ** 2
 
-# Kazeni's own packages. Pacman reads the source file after the repositories of Arch, so Arch's packages come first.
+# Kazeni's own packages. Pacman reads the source file before the repositories of Arch, because Kazeni builds
+# Quickshell for the Qt of its release. No other name of Arch is accepted from it, see read_list.
 REPOSITORY = 'kazeni'
 OURS = ('kazeni', 'kazeni-desktop')
-REBUILT = 'quickshell'  # Kazeni builds it again, because Arch's build can be older than the Qt beside it.
+REBUILT = 'quickshell'
 SOURCE = Path('/etc/pacman.d/kazeni.conf')
 PACMAN_CONF = Path('/etc/pacman.conf')
+MIRRORS = Path('/etc/pacman.d/mirrorlist')
 BUILTIN = Path('/usr/share/kazeni/source.conf')  # What the image was built with.
+BUILT_FROM = Path('/usr/share/kazeni/arch-date')
+INSTALLED = Path('/etc/kazeni-installed')
 STATE = Path('/var/lib/kazeni')
-LOCAL = STATE / 'source'  # A copy of a source that was added from a directory, for example on a USB stick.
-KEY = STATE / 'source.asc'  # The trusted main key with every signing key and revocation that is known of it.
-SEEN = STATE / 'source-seen.json'
+LOCAL = STATE / 'source'  # The release of a source that was added from a directory, for example on a USB stick.
+KEYS = STATE / 'keys'  # Each main key that was ever trusted, with every signing key and revocation that is known of it.
+# Pacman installs Kazeni from here and never asks the source. Each folder holds the checked files of one release.
+REPO = STATE / 'repo'
+LIST = f'{REPOSITORY}.db'
+SEEN = STATE / 'source-seen.json'  # The newest release that this system accepted, installed or not.
+RELEASE = STATE / 'release.json'  # The release that this system runs.
+OWN_MIRRORS = STATE / 'mirrorlist'  # This computer's own mirror list, while a release decides about Arch.
 UNFINISHED = STATE / 'unfinished'  # Pacman is changing packages, or nobody has checked the result yet.
 NOT_FINISHED = ('The last change of packages did not finish. Do not restart this computer. Run sudo kazeni-update to '
                 'repair it.')
 OWN_PACKAGE = ('Install it again from where you got it. docs/recovery.md in the source code of Kazeni says how.')
 RECORDS = STATE / 'records'  # Pacman's incomplete records, until their packages are installed again.
-UPDATE_LOCK = Path('/run/kazeni-update.lock')
+# The release whose lists pacman has, while the installed packages do not all fit them yet. It is empty without a source.
+SWITCHED = STATE / 'switched.json'
+# The source is being removed. Its key could be a stolen one, so an interruption must not bring it back.
+REMOVING = STATE / 'removing'
+KEY_OF_051 = STATE / 'source.asc'  # Version 0.51 had one source key, and kept it here.
+# A release names one day of the public archive of Arch. The signed release has the checksums of its lists.
+ARCHIVE = 'https://archive.archlinux.org/repos'
+CURRENT = 'https://geo.mirror.pkgbuild.com/$repo/os/$arch'
+ARCH_LISTS = ('core', 'extra')
+RELEASE_FILE = 'release.json'
+KEY_WARNING = 14 * 86400  # Say so this many seconds before a key ends.
+OLD = 45  # Say so when the newest release is this many days old.
+YEAR_3000 = 32503680000  # Dates after it have no meaning, and Python cannot print all of them.
+Release = namedtuple('Release', 'version published arch urgent lists')
+Package = namedtuple('Package', 'name version file checksum size')
+# Pacman's fields for the same, then what the package replaces, provides and conflicts with, and its groups.
+FIELDS = '\t'.join(('offer', '%n', '%v', '%f', '%h', '%s', '%R', '%P', '%H', '%G', 'end'))
+VERSION = re.compile(r'[0-9]{1,4}(?:\.[0-9]{1,4}){2}-[0-9]{1,4}')
+DAY = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}')
+# What this program writes into pacman's lock: the start of this computer, the process and when that began.
+LOCK_MARK = re.compile(r'kazeni-update ([0-9a-f-]{36}) ([0-9]{1,10}) ([0-9]{1,20})\n')
+KEPT = re.compile(VERSION.pattern + '-[0-9a-f]{12}')  # The name of a folder in REPO.
 TOOLS = Path('/opt/kazeni')
 GUEST_IMAGE = TOOLS / 'out/guest.iso'
 FINGERPRINT = re.compile(r'[0-9A-F]{40}(?:[0-9A-F]{24})?')
@@ -87,15 +127,16 @@ UNAVAILABLE = re.compile(r'error: failed to commit transaction \((?:download lib
 LOG_LINE = re.compile(r'\[[^\]]+\] \[ALPM\] (?:transaction (started|completed|interrupted|failed)$|'
                       r'((?:re)?installed|upgraded|downgraded|removed) (\S+) \()')
 PACKAGE_FILE = re.compile(r'[a-z0-9][A-Za-z0-9@._+-]{0,150}\.pkg\.tar\.zst(?:\.sig)?')
-KEY_LIMIT, SOURCE_LIMIT, IMAGE_LIMIT = 256 * 1024, 512 * MIB, 5 * 1024 * MIB
-FETCH_SECONDS = 60
-PACKAGE_SECONDS = 30 * 60
+TIME_CONFLICT = '39'  # GnuPG's number for a signing key that is younger than its clock.
+TEST_KEY = b'TEST ONLY'  # In the name of a key that must never sign anything for others.
+KEY_LIMIT, LIST_LIMIT, SOURCE_LIMIT, IMAGE_LIMIT = 256 * 1024, 16 * MIB, 512 * MIB, 5 * 1024 * MIB
 NO_SOURCE = ('Kazeni itself is not updated yet, because no package source for it is set. Only packages from Arch are '
              'updated. See docs/package-source.md in the source code of Kazeni.')
-EXPIRED_KEY = ('It was refused. Ask its owner to give the key more time and to publish it again. Then run sudo '
-               'kazeni-update source add again. Also check the clock of this computer.')
-# A source is listed once pacman uses it, which begins with the first accepted package list.
-Source = namedtuple('Source', 'server fingerprint key listed', defaults=(None, True))
+TRY_LATER = 'Its upload may not be complete. Nothing was changed. Try again later.'
+LEAVE = 'To follow Arch itself without this source, run sudo kazeni-update source remove.'
+# The address of a source, the main key, and the folder of the release that pacman uses now, if any.
+Source = namedtuple('Source', 'server fingerprint key release', defaults=(None, None))
+
 # How pacman ended, the last steps that failed, and whether it could not get a package.
 Outcome = namedtuple('Outcome', 'status failed unavailable')
 # What is wrong after a change of packages. ``again`` names the packages to install again, with their versions.
@@ -110,8 +151,11 @@ class Unchanged(UpdateError):
     """The update failed, but there is nothing to roll back."""
 
 
-class WithoutKazeni(UpdateError):
-    """The packages of Arch are up to date, but Kazeni's own source could not be used."""
+class Direct(urllib.request.HTTPRedirectHandler):
+    """A source has one address. A redirect would let a server that nobody chose answer in its place."""
+
+    def redirect_request(self, *_):
+        return None
 
 
 def run(*command):
@@ -119,7 +163,8 @@ def run(*command):
 
 
 def output(*command):
-    return subprocess.check_output(command, text=True).strip()
+    # Pacman must not wait for the answer to a question that nobody sees.
+    return subprocess.check_output(command, stdin=subprocess.DEVNULL, text=True).strip()
 
 
 def installed_root():
@@ -200,8 +245,7 @@ def check_package_signatures():
             needed |= {'DatabaseRequired', 'DatabaseTrustedOnly'}
         if not needed.issubset(policy.split()):
             raise UpdateError(f'Pacman repository {repository} must require trusted package signatures.')
-    source = configured_source()
-    if (REPOSITORY in repositories) != (source is not None and source.listed):
+    if (REPOSITORY in repositories) != (f'[{REPOSITORY}]' in source_lines()):
         raise UpdateError(f'{PACMAN_CONF} and {SOURCE} do not agree about the package source of Kazeni. '
                           'Run kazeni-update source add or kazeni-update source remove again.')
 
@@ -243,20 +287,63 @@ def abandoned_lock():
     return True
 
 
+def started(pid):
+    """When a process began, in ticks since the start of this computer, or None if it has ended. The numbers of
+    processes are used again, and this tells two with the same number apart."""
+    try:
+        state, *fields = Path(f'/proc/{pid}/stat').read_text(errors='replace').rpartition(') ')[2].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    return None if state in ('Z', 'X') else fields[18]
+
+
+def lock_mark(pid):
+    return f"kazeni-update {Path('/proc/sys/kernel/random/boot_id').read_text().strip()} {pid} {started(pid)}\n"
+
+
+def recover_lock():
+    """Remove the lock of pacman if a run of this program left it behind, for example at a power cut.
+
+    Pacman never works while this program has the lock, so no package is half installed then, and there is nothing to ask
+    or to repair. A lock without the mark is pacman's own and says nothing about that, so abandoned_lock and repair decide
+    about it. Call this only with UPDATE_LOCK held. Otherwise two programs could find the same old lock, and the slower
+    one would remove the new lock of the faster one."""
+    try:
+        with open(os.open(DB_LOCK, os.O_RDONLY | os.O_NOFOLLOW), errors='replace') as file:
+            text = file.read(200)
+    except OSError:
+        return
+    mark = LOCK_MARK.fullmatch(text)
+    if mark and text != lock_mark(mark[2]):
+        DB_LOCK.unlink()
+        print('A run of kazeni-update was interrupted before. Its lock is removed.', flush=True)
+
+
 @contextmanager
 def package_db_lock():
+    """Hold pacman's lock. The mark is on the disk before the lock has its name, so there is no moment without it.
+
+    As with pacman, only root can open the file, and it stays open until the end. That is how lock_holder finds it."""
     if abandoned_lock():
         raise UpdateError(NOT_FINISHED)
+    draft = DB_LOCK.with_name('.kazeni.lck')
+    draft.unlink(missing_ok=True)
+    handle = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
-        # As with pacman, only root can open it. Any program could keep it alive otherwise.
-        lock = os.open(DB_LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
-    except FileExistsError as exc:
-        raise UpdateError('Another program has just started to change packages. Try again when it has finished.') from exc
-    try:
-        yield
+        try:
+            os.write(handle, lock_mark(os.getpid()).encode())
+            os.fsync(handle)
+            os.link(draft, DB_LOCK)
+        except FileExistsError as exc:
+            raise UpdateError('Another program has just started to change packages. Try again when it has finished.') from exc
+        finally:
+            draft.unlink()
+        try:
+            yield
+        finally:
+            DB_LOCK.unlink()
     finally:
-        os.close(lock)
-        DB_LOCK.unlink()
+        os.close(handle)
 
 
 def create_checkpoint(root_uuid):
@@ -346,7 +433,8 @@ def boot_files(name):
     preset = PRESETS / f'{name}.preset'
     if not preset.exists():
         return []
-    read = subprocess.run(['bash', '-c', READ_PRESET, 'bash', str(preset)], stdout=subprocess.PIPE, text=True)
+    read = subprocess.run(['bash', '-c', READ_PRESET, 'bash', str(preset)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          text=True)
     parts = read.stdout.split('\0')[:-1]
     return list(zip(parts[::3], parts[1::3], parts[2::3]))
 
@@ -407,10 +495,18 @@ def rebuild_boot(name):
 def load(path):
     """A small JSON object that Kazeni wrote, or an empty one."""
     try:
-        row = json.loads(path.read_text())
-    except (OSError, ValueError):
+        row = json.loads(read_file(path))
+    except (OSError, ValueError, RecursionError):
         return {}
     return row if isinstance(row, dict) else {}
+
+
+def read_file(path, limit=-1):
+    """Read a file, also through a link. A pipe in its place could keep this program waiting for ever."""
+    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC), 'rb') as file:
+        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+            raise OSError(f'{path} is not a regular file.')
+        return file.read(limit)
 
 
 @contextmanager
@@ -521,8 +617,8 @@ def damaged_packages(names, missing=False):
         return []
     skipped = [item for option in ('NoExtract', 'NoUpgrade') for item in output('pacman-conf', option).splitlines()]
     damaged = set()
-    result = subprocess.run(['pacman', '-Qkk', '--', *names], capture_output=True, text=True, errors='replace',
-                            env=dict(os.environ, LC_ALL='C.UTF-8'))
+    result = subprocess.run(['pacman', '-Qkk', '--', *names], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            errors='replace', env=dict(os.environ, LC_ALL='C.UTF-8'))
     kinds = '' if missing else r'|File type mismatch|Symlink path mismatch|Size mismatch|\S+ checksum mismatch'
     # Owners, times and settings may differ. A file that is missing, short or different is not a finished one.
     for line in (result.stdout + result.stderr).splitlines():
@@ -608,7 +704,8 @@ def end():
 def offers(*options):
     """What the package lists have: {name: [(repository, version)]}, in the order in which pacman asks them."""
     found = {}
-    for line in subprocess.run(['pacman', '-Sl', *options], capture_output=True, text=True).stdout.splitlines():
+    for line in subprocess.run(['pacman', '-Sl', *options], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, text=True).stdout.splitlines():
         repository, name, version, *_ = line.split()
         found.setdefault(name, []).append((repository, version))
     return found
@@ -697,13 +794,15 @@ def note_differences(names):
               f'see the files, run pacman -Qkk {sorted(names)[0]}.', flush=True)
 
 
-def transact(names, recovery, *args, removing=False):
-    """Let pacman change packages, and believe it only after a check. Return whether anything was changed."""
+def transact(names, recovery, *args, removing=False, whole=False):
+    """Let pacman change packages, and believe it only after a check. Return whether anything was changed.
+
+    ``whole`` says that these are all updates that the lists have."""
     main_system()
     boot = boot_problems()
     if MAIN in boot:
         raise UpdateError(f'{boot[MAIN]} {NOT_FINISHED}')
-    job = new_job(names, recovery, removing, boot=boot)
+    job = dict(new_job(names, recovery, removing, boot=boot), whole=whole)
     start, before = job['log'], job['before']  # A repair can change the job.
     save(job)
     with no_shutdown():
@@ -769,6 +868,8 @@ def repair(job, state):
         end()
         raise UpdateError(f"The packages are changed, but {' '.join(explain_state(state))}")
     risk = state.stopped or state.broken or MAIN in state.boot
+    # Whether all updates of the lists are installed after the repair. A pacman that changed nothing proves no such thing.
+    whole = state.stopped and not job.get('removing') or job.get('whole') and log_since(job['log'])[2] == 'completed'
     print('\nThe last change of packages did not finish:\n' + '\n'.join(f'  - {line}' for line in explain_state(state))
           + (f"\nThe repair {', '.join(plan)}." if plan else '')
           + ('\nDo not restart this computer before this is repaired.' if risk else ''), flush=True)
@@ -797,6 +898,8 @@ def repair(job, state):
         raise UpdateError(f'The repair did not finish. {reason} Do not restart this computer. Run sudo kazeni-update to '
                           f'try the repair again. {way_back(job)}')
     end()
+    if whole:
+        arrive()
     finish()
     note_differences(after.differ)
     # Trying these for ever would only keep the next security updates away.
@@ -840,7 +943,7 @@ def reinstall(job, state):
             if fresh:
                 print('The package lists on this computer are too old for that. Fetching the current ones, and then '
                       'installing all updates.', flush=True)
-                renew_lists()
+                refresh_for_repair()
             offered, now = offers(), installed_packages()
             targets, other, without = choose(state.again, offered, not fresh)
             if other and not fresh:
@@ -854,7 +957,9 @@ def reinstall(job, state):
             without = remembered(job, {name: version for name, version in without.items() if name not in now})
             start, done = log_end(), Outcome(0, [], False)
             if targets or full:
-                done = run_pacman('-Su' if full else '-S', *overwrite(state.again.keys() & offered.keys()), '--', *targets)
+                # The lists of a release can have older packages than this computer had before.
+                every = '-Suu' if pinned() else '-Su'
+                done = run_pacman(every if full else '-S', *overwrite(state.again.keys() & offered.keys()), '--', *targets)
             # Pacman also reports success after Ctrl+C. If not, all that a list has is installed again, and only this run counts.
             if not done.status and log_since(start)[2] in (None, 'completed'):
                 job.update(log=start, before=now)
@@ -943,15 +1048,17 @@ def listed_files(mtree):
     return {os.fsdecode(re.sub(rb'\\([0-3][0-7]{2})', lambda match: bytes([int(match[1], 8)]), name)) for name in names}
 
 
-def renew_lists():
+def refresh_for_repair():
+    """Fetch the lists that pacman uses again: those of the release that is set, or the current ones of Arch."""
     try:
-        source = configured_source()
-        with refreshed_lists() as lists:
-            offered, trouble = kazeni_list(source, lists)
-            if trouble:
-                print(trouble, flush=True)
+        source = pacman_source()
+        if source and source.release is None:
             with package_db_lock():
-                install_lists(lists, source if offered else None)
+                set_source(source)  # A repository from version 0.51. Only an update checks what its server has now.
+        # A release is not known if its file is damaged. Then only the archive says which lists its day had, as for a
+        # computer that follows a mirror. Pacman checks the signature of each package all the same.
+        with refreshed_lists(source, release_in_use(source)) as lists, package_db_lock():
+            switch(None, None, lists)
     except UpdateError as exc:
         raise UpdateError(f'The repair needs the package lists of Arch, but: {exc} Connect this computer to the internet '
                           'and run sudo kazeni-update again. Do not restart it before that.') from exc
@@ -960,50 +1067,75 @@ def renew_lists():
 # Package source -----------------------------------------------------------
 
 def parse_source(text):
-    """Read a source file: Server, Fingerprint and, in the file of an image, the public key itself."""
+    """Read a source file: the address, the fingerprint and, in the file of an image, the public key itself.
+
+    The address is called Source beside the Server of pacman. Alone it is called Server."""
     keys = KEY_BLOCK.findall(text)
     text = KEY_BLOCK.sub('', text)
     values = {}
     for line in text.splitlines():
         line = line.strip()
-        if match := re.fullmatch(r'#? ?(Server|Fingerprint) *= *(.*)', line):
+        if match := re.fullmatch(r'#? ?(Source|Server|Fingerprint) *= *(.*)', line):
             if match[1] in values:
                 raise UpdateError(f'The source file names {match[1]} twice.')
             values[match[1]] = match[2].strip()
         elif line and not line.startswith('#') and line not in (f'[{REPOSITORY}]', 'SigLevel = Required TrustedOnly'):
             raise UpdateError('The source file has a line that Kazeni does not know.')
-    server, fingerprint = values.get('Server', ''), values.get('Fingerprint', '')
+    server, fingerprint, release = values.get('Server', ''), values.get('Fingerprint', ''), None
+    if 'Source' in values:
+        folder, _, release = server.rpartition('/')
+        if folder != f'file://{REPO}' or not KEPT.fullmatch(release):
+            raise UpdateError('The source file names a folder of packages that Kazeni does not know.')
+        server = values['Source']
+    elif VERSION.fullmatch(server.rpartition('/')[2]):
+        server = server.rpartition('/')[0]  # Version 0.51 was given the directory of one version.
     if not server and not fingerprint and not keys:
         return None
     if not (ADDRESS.fullmatch(server) or server == f'file://{LOCAL}') or not FINGERPRINT.fullmatch(fingerprint):
         raise UpdateError('The source file needs a valid Server and Fingerprint.')
     if len(keys) > 1:
         raise UpdateError('The source file must contain one public key.')
-    return Source(server, fingerprint, keys[0].encode() if keys else None, f'[{REPOSITORY}]' in text.split())
+    return Source(server, fingerprint, keys[0].encode() if keys else None, release)
 
 
 def configured_source():
+    """The source of this computer. One whose removal was interrupted counts no more. The next update finishes that."""
+    return None if REMOVING.exists() else pacman_source()
+
+
+def pacman_source():
+    """The source in the settings of pacman."""
     try:
         return parse_source(SOURCE.read_text())
     except FileNotFoundError:
         return None
+    except (UpdateError, ValueError) as exc:
+        raise UpdateError(f'{SOURCE} is damaged. {exc} Run sudo kazeni-update source remove. Then add the source '
+                          'again, if you want it.') from exc
+
+
+def source_lines():
+    """The lines of the source file, also if they make no sense."""
+    return SOURCE.read_text(errors='replace').splitlines() if SOURCE.exists() else []
 
 
 def gpg(home, *args, key=None):
     return subprocess.run(['gpg', '--homedir', str(home), '--batch', '--no-autostart', '--no-permission-warning',
-                           '--no-auto-check-trustdb', *args], input=key, capture_output=True)
+                           '--no-auto-check-trustdb', *args], input=key, capture_output=True, env=dict(os.environ, LC_ALL='C'))
 
 
 @contextmanager
 def private_keyring(*keys, trusted=None):
     """Yield (directory, fingerprint) of a new keyring with exactly one main key, joined from all given copies.
 
-    A copy can add signing keys and revocations, but GnuPG never lets it take back a revocation."""
+    A copy can add signing keys and revocations, but GnuPG never lets it take back a revocation. Signatures of
+    strangers on the key say nothing here and would only pile up, so they are left out."""
     with tempfile.TemporaryDirectory(prefix='kazeni-key-') as home:
-        for key in keys:
-            gpg(home, '--import', key=key)
+        said = b''.join(gpg(home, '--import-options', 'self-sigs-only', '--import', key=key).stderr for key in keys)
         listed = gpg(home, '--with-colons', '--list-keys').stdout.decode(errors='replace').splitlines()
         found = [listed[index + 1].split(':')[9] for index, line in enumerate(listed[:-1]) if line.startswith('pub:')]
+        if not found and b'in the future' in said:  # GnuPG does not import a main key that is younger than its clock.
+            raise wrong_clock('The key of this source')
         if trusted and found != [trusted]:
             raise UpdateError(f'The source shows another main key than {trusted}, which this computer trusts. It was '
                               'refused. If its owner announced a new key, add the source again.')
@@ -1012,11 +1144,22 @@ def private_keyring(*keys, trusted=None):
         yield home, found[0]
 
 
-def exported(keyring):
-    return gpg(keyring, '--armor', '--export').stdout
+def exported(keyring, *options):
+    result = gpg(keyring, *options, '--export')
+    result.check_returncode()
+    return result.stdout
 
 
-def key_end(keyring, fingerprint):
+def joined_key(*copies, trusted=None):
+    """One copy with everything that the given ones know. The same knowledge always gives the same bytes: GnuPG leaves
+    out what a later signature of the owner replaces, but only when it reads the joined key once more."""
+    for _ in range(2):
+        with private_keyring(*copies, trusted=trusted) as (keyring, _):
+            copies = [exported(keyring, '--armor')]
+    return copies[0]
+
+
+def expiry(keyring, fingerprint):
     """Return when a key or a signing key below it expires, or None if it never does."""
     end = None
     for line in gpg(keyring, '--with-colons', '--list-keys').stdout.decode(errors='replace').splitlines():
@@ -1029,14 +1172,14 @@ def key_end(keyring, fingerprint):
 
 
 def check_key(keyring, fingerprint):
-    """Refuse a main key that cannot sign for this source any more."""
+    """Refuse a main key that cannot sign for a source any more."""
     for line in gpg(keyring, '--with-colons', '--list-keys', fingerprint).stdout.decode(errors='replace').splitlines():
         fields = line.split(':')
         if fields[0] == 'pub':
             if fields[1] == 'r':
                 raise UpdateError(f'The owner of the key {fingerprint} revoked it. It was refused.')
             if fields[1] == 'e':
-                raise UpdateError(f'The key {fingerprint} expired on {day(int(fields[6]))}. {EXPIRED_KEY}')
+                raise UpdateError(f'The key {fingerprint} expired on {moment(int(fields[6]))}. It was refused.')
             if 'S' not in fields[11]:  # Capital letters count only what is still valid.
                 raise UpdateError(f'The key {fingerprint} has no valid signing key left. It was refused.')
 
@@ -1057,49 +1200,87 @@ def signed_at(path, signature, keyring, fingerprint, expired=False):
     if ours and 'REVKEYSIG' in words:
         raise UpdateError(f'{name} is signed by a key that its owner revoked. It was refused.')
     if ours and words.count('EXPKEYSIG') == 1:
-        ends = min(filter(None, (key_end(keyring, key) for key in (valid[0][1], fingerprint))), default=0)
+        ends = min(filter(None, (expiry(keyring, key) for key in (valid[0][1], fingerprint))), default=0)
         if expired and int(valid[0][3]) <= ends:
             return int(valid[0][3])
-        raise UpdateError(f'{name} is signed by a key that expired on {day(ends)}. {EXPIRED_KEY}')
-    raise UpdateError(f'{name} is not signed by the key {fingerprint}. It was refused. If the owner of that key signs '
-                      'with a new one below it, add the source again.')
+        raise UpdateError(f'{name} is signed by a key that expired on {moment(ends)}. It was refused.'
+                          + ('' if expired else ' The source needs a new date for its key, or the clock of this computer is '
+                             f'wrong. {LEAVE}'))
+    if any(line[0] == 'ERRSIG' and line[6:7] == [TIME_CONFLICT] for line in lines if line):
+        raise wrong_clock(f'The key that signed {name}')
+    raise UpdateError(f'{name} is not signed by the key {fingerprint}. It was refused.')
 
 
-def day(timestamp):
-    return datetime.fromtimestamp(timestamp, timezone.utc).strftime('%-d %B %Y %H:%M:%S UTC')
+def wrong_clock(key):
+    return UpdateError(f'{key} was made later than now, if the clock of this computer is right. That clock says '
+                       f'{local(time.time())}. Nothing was changed. Check the clock, for example with timedatectl, and '
+                       'try again.')
 
 
-def write(path, text):
-    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+def moment(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc).strftime('%-d %B %Y %H:%M UTC')
+
+
+def day(text):
+    return date.fromisoformat(text).strftime('%-d %B %Y')
+
+
+def digest(path):
+    with open(path, 'rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def keep(path):
+    """Wait until a file, or the names in a folder, are on the disk."""
+    handle = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
+def publish(draft, target):
+    """Give a finished file its name. After a power cut there is the old file or the new one, never an empty one."""
+    keep(draft)
+    draft.replace(target)
+    keep(target.parent)
+
+
+def write(path, text, mode=0o644):
+    path.parent.mkdir(mode=0o755 if mode == 0o644 else 0o700, parents=True, exist_ok=True)
     draft = path.with_name(f'.{path.name}.tmp')
-    with draft.open('w') as file:
-        file.write(text)
-        file.flush()
-        os.fsync(file.fileno())  # Otherwise the file can be empty after a power cut.
-    draft.chmod(0o644)
-    draft.replace(path)
+    draft.write_text(text)
+    draft.chmod(mode)
+    publish(draft, path)
 
 
 def source_text(source):
-    """Pacman's configuration for Kazeni's own packages. Pacman refuses all work while a list is missing, so a new
-    source is only a note until its first list was accepted."""
+    """Pacman's configuration for Kazeni's own packages. Before the first update from a source it has none."""
     text = "# Written by kazeni-update. Kazeni's own packages come from here.\n"
     if source is None:
         return text + '# No source is set, so only the packages of Arch are updated.\n'
-    if not source.listed:
+    if source.release is None:
         return f'{text}# The next update uses this source.\n# Fingerprint = {source.fingerprint}\n# Server = {source.server}\n'
-    return (f'{text}# Fingerprint = {source.fingerprint}\n[{REPOSITORY}]\nSigLevel = Required TrustedOnly\n'
-            f'Server = {source.server}\n')
+    return (f'{text}# Only kazeni-update asks the source. Pacman uses the files that were checked and kept here.\n'
+            f'# Fingerprint = {source.fingerprint}\n# Source = {source.server}\n'
+            f'[{REPOSITORY}]\nSigLevel = Required TrustedOnly\nServer = file://{REPO}/{source.release}\n')
+
+
+def with_source_file(text):
+    """Pacman's own configuration, with the source file of Kazeni before the first repository."""
+    include, note = f'Include = {SOURCE}', '# Added by Kazeni OS'
+    lines = [line for line in text.rstrip('\n').splitlines() if line.strip() not in (include, note)]
+    first = next((index for index, line in enumerate(lines) if re.match(r'\s*\[(?!options\])', line)), len(lines))
+    head = '\n'.join(lines[:first]).rstrip()
+    return '\n'.join([head, '', note, include, '', *lines[first:]]).strip('\n') + '\n'
 
 
 def set_source(source):
     write(SOURCE, source_text(source))
-    include = f'Include = {SOURCE}'
     text = PACMAN_CONF.read_text()
-    if include not in map(str.strip, text.splitlines()):
-        # The last repository in the file, so a name that Arch uses always means the package of Arch.
-        write(PACMAN_CONF, text.rstrip('\n') + f'\n\n# Added by Kazeni OS\n{include}\n')
-    if source is None or not source.listed:
+    if (changed := with_source_file(text)) != text:
+        write(PACMAN_CONF, changed)
+    if source is None or source.release is None:
         forget_list()
 
 
@@ -1108,23 +1289,68 @@ def forget_list():
         path.unlink()
 
 
-def drop_bad_list():
-    """Pacman installs nothing at all while one list is signed by an expired or revoked key, or is missing. So leave
-    Kazeni's repository out until an update brings another list."""
-    source = configured_source()
-    if source is None or not source.listed:
-        return
-    database = DATABASE / 'sync' / f'{REPOSITORY}.db'
-    try:
-        signed_at(database, f'{database}.sig', KEYRING, source.fingerprint)
-    except UpdateError as exc:
-        set_source(source._replace(listed=False))
-        print(f"Kazeni's package list on this computer cannot be used any more, so it was removed: {exc}\n"
-              'Installed packages stay as they are.', flush=True)
+def archive_server(arch):
+    return f'{ARCHIVE}/{arch.replace("-", "/")}/$repo/os/$arch'
+
+
+def mirror_text(arch):
+    return (f'# Written by kazeni-update. The installed release of Kazeni was tested with the packages of this day.\n'
+            f'# This computer\'s own list is kept in {OWN_MIRRORS}.\n'
+            f'# It comes back with: kazeni-update source remove\nServer = {archive_server(arch)}\n')
+
+
+def pinned():
+    """The day of the archive that pacman uses, or None if this computer follows a mirror."""
+    lines = [line.strip() for line in MIRRORS.read_text().splitlines() if line.strip() and line.strip()[0] != '#']
+    match = re.fullmatch(re.escape(f'Server = {ARCHIVE}/') + r'(\d{4})/(\d\d)/(\d\d)/\$repo/os/\$arch', ''.join(lines))
+    return '-'.join(match.groups()) if match else None
+
+
+def pin(arch):
+    if pinned() is None:
+        write(OWN_MIRRORS, MIRRORS.read_text())
+    write(MIRRORS, mirror_text(arch))
+
+
+def unpin():
+    """Follow Arch itself again, because a computer without releases must still get security fixes."""
+    if pinned() is None:
+        OWN_MIRRORS.unlink(missing_ok=True)  # From a run that was interrupted.
+        return False
+    write(MIRRORS, OWN_MIRRORS.read_text() if OWN_MIRRORS.exists() else f'Server = {CURRENT}\n')
+    OWN_MIRRORS.unlink(missing_ok=True)
+    return True
+
+
+def key_file(fingerprint):
+    return KEYS / f'{fingerprint}.asc'
+
+
+def known_key(fingerprint):
+    """The copies of a main key that this computer has. One of a removed source still tells what was revoked."""
+    paths = key_file(fingerprint), key_file(fingerprint).with_suffix('.removed')
+    return [data for path in paths if path.exists() and (data := path.read_bytes())]
+
+
+def has_key(fingerprint):
+    return gpg(KEYRING, '--list-keys', fingerprint).returncode == 0
+
+
+def is_trusted(fingerprint):
+    """Whether pacman accepts this main key. A run that was stopped can have added it without signing it, and then pacman
+    refuses each package. One that ended or was revoked counts too, because signing it again would not help."""
+    listed = gpg(KEYRING, '--with-colons', '--list-keys', fingerprint).stdout.decode(errors='replace')
+    return re.search('^pub:[fuer]:', listed, re.M) is not None
 
 
 def trust(key, fingerprint):
-    """Let pacman accept packages of this main key, and learn what is new about it."""
+    """Let pacman accept packages of this main key, and learn what is new about it.
+
+    The file always holds what pacman was told. An empty one says that pacman may know something of a new key, so that a
+    later run can take it back if this one is interrupted."""
+    path = key_file(fingerprint)
+    if not path.exists():
+        write(path, '')
     with tempfile.NamedTemporaryFile(prefix='kazeni-key-') as file:
         file.write(key)
         file.flush()
@@ -1132,22 +1358,57 @@ def trust(key, fingerprint):
     run('pacman-key', '--lsign-key', fingerprint)
     # GnuPG goes on to distrust a key that had expired, until its trust database is really checked again.
     gpg(KEYRING, '--yes', '--check-trustdb')
+    write(path, key.decode())
+    path.with_suffix('.removed').unlink(missing_ok=True)
 
 
-def is_trusted(fingerprint):
-    return gpg(KEYRING, '--list-keys', fingerprint).returncode == 0
+def distrust(but=None):
+    """Take the keys of all other sources away from pacman. Their files stay, because a revocation counts for ever.
+
+    Return the keys that pacman did not let go."""
+    kept = []
+    named = {match[1] for line in source_lines()
+             if (match := re.fullmatch(rf'#? ?Fingerprint *= *({FINGERPRINT.pattern})', line))}
+    for fingerprint in sorted(({path.stem for path in KEYS.glob('*.asc')} | named) - {but}):
+        if has_key(fingerprint):
+            try:
+                run('pacman-key', '--delete', fingerprint)
+            except subprocess.CalledProcessError:
+                pass  # What counts is whether the key is gone.
+            if has_key(fingerprint):
+                # The steps after this one are more important than an error. The file stays, so the next run tries again.
+                print(f'Pacman still trusts the key {fingerprint}, because it could not be removed. The message above says '
+                      'why. The next update, or sudo kazeni-update source remove, tries it again.', flush=True)
+                kept.append(fingerprint)
+                continue
+        path = key_file(fingerprint)
+        if path.exists():
+            path.rename(path.with_suffix('.removed')) if path.stat().st_size else path.unlink()
+    return kept
 
 
-def forget(source):
-    """Take the trust away first. Only then may this computer forget which key it was."""
-    if is_trusted(source.fingerprint):
-        subprocess.run(['pacman-key', '--delete', source.fingerprint], check=False)
-        if is_trusted(source.fingerprint):
-            raise UpdateError(f'Pacman still trusts the key {source.fingerprint}, because it could not be removed. '
-                              'Its message is above. Nothing else was changed. Try again.')
-    forget_list()
-    for path in (SEEN, KEY):
-        path.unlink(missing_ok=True)
+def adopt_key():
+    """Keep what version 0.51 knew of the key of its source. It can have seen a revocation that the source hides now."""
+    if KEY_OF_051.exists():
+        try:
+            with private_keyring(KEY_OF_051.read_bytes()) as (_, fingerprint):
+                target = key_file(fingerprint)
+        except UpdateError:  # Nobody can use a damaged one.
+            target = None
+        if target and not target.exists():
+            write(target, KEY_OF_051.read_text())
+        KEY_OF_051.unlink()
+
+
+def check_repaired():
+    """A repair needs the lists and the kept packages of the source, so it comes before any change of the source."""
+    if abandoned_lock() or UNFINISHED.exists():
+        try:
+            pacman_source()
+            check_package_signatures()
+        except UpdateError:
+            return  # The repair would stop at the same fault, and a change of the source is the way out.
+        raise UpdateError(NOT_FINISHED)
 
 
 def confirm(fingerprint, given):
@@ -1179,34 +1440,73 @@ def copy_file(origin, target, limit):
     return digest.hexdigest(), size
 
 
-def import_directory(directory, folder):
-    """Copy a repository into a folder of root's own, so that it stays available and cannot change later."""
-    wanted = {f'{REPOSITORY}.{kind}{end}' for kind in ('db', 'files') for end in ('', '.sig')} | {f'{REPOSITORY}.asc'}
-    names = sorted(name for name in os.listdir(directory) if name in wanted or PACKAGE_FILE.fullmatch(name))
-    if not wanted.issubset(names):
+def read_directory(directory):
+    """Read release.json of a source that is a directory, for example on a USB stick."""
+    if not (directory / RELEASE_FILE).exists():
         raise UpdateError(f'{directory} is not a package source made by scripts/build-repository.')
-    left = SOURCE_LIMIT
-    for name in names:
-        left -= copy_file(Path(directory) / name, folder / name, left)[1]
+    with tempfile.TemporaryDirectory(prefix='kazeni-source-') as folder:
+        copy_file(directory / RELEASE_FILE, Path(folder) / RELEASE_FILE, KEY_LIMIT)
+        return (Path(folder) / RELEASE_FILE).read_bytes()
 
 
-def check_age(signed, source):
-    """Refuse a package list that is older than one that this system already used."""
-    seen = load(SEEN)
-    if SEEN.exists() and not (isinstance(seen.get('fingerprint'), str) and type(seen.get('signed')) is int):
-        print(f'{SEEN} is damaged, so the date of the last package list is not known. It is written again.', flush=True)
-        return
-    if seen and seen['fingerprint'] == source.fingerprint and signed < seen['signed']:
-        raise UpdateError(f"Kazeni's package list was signed on {day(signed)}, but this system already used a list "
-                          f"from {day(seen['signed'])}. The older one was refused.")
+# Releases -----------------------------------------------------------------
+
+def envelope(data):
+    """Take release.json apart: the signed statement, its signature and the public key.
+
+    They are one file, so that a computer never sees the statement of one release beside the key of another."""
+    try:
+        row = json.loads(data)
+        return tuple(row[name].encode() for name in ('statement', 'signature', 'key'))
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError) as exc:
+        raise UpdateError(f'The source has no readable {RELEASE_FILE}. {TRY_LATER}') from exc
+
+
+def read_release(statement):
+    """The signed words of a release: which Kazeni, which day of Arch, and the checksum of each package list."""
+    try:
+        row = json.loads(statement)
+        if row['format'] != 1:
+            raise UpdateError('This source has releases of a newer kind. This version of Kazeni cannot install them.')
+        release = Release(row['version'], row['published'], row['arch'], row['urgent'], row['databases'])
+        date.fromisoformat(release.arch)
+        good = (VERSION.fullmatch(release.version) and DAY.fullmatch(release.arch) and type(release.urgent) is bool
+                and type(release.published) is int and 0 < release.published < YEAR_3000 and {REPOSITORY, *ARCH_LISTS} <= release.lists.keys()
+                and all(re.fullmatch('[a-z0-9-]{1,40}', name) and re.fullmatch('[0-9a-f]{64}', checksum)
+                        for name, checksum in release.lists.items()))
+    except (AttributeError, KeyError, TypeError, ValueError, RecursionError):
+        good = False
+    if not good:
+        raise UpdateError('The release of this source is not complete. It was refused.')
+    return release
+
+
+def verified_release(statement, signature, keyring, fingerprint):
+    path = Path(keyring) / RELEASE_FILE
+    path.write_bytes(statement)
+    path.with_suffix('.sig').write_bytes(signature)
+    signed_at(path, path.with_suffix('.sig'), keyring, fingerprint)
+    return read_release(statement)
+
+
+def check_address(server):
+    """Plain http shows and trusts everyone on the way, so it may not leave the local network."""
+    host = urllib.parse.urlsplit(server).hostname
+    try:
+        near = ipaddress.ip_address(host).is_private
+    except ValueError:
+        near = host == 'localhost'
+    if server.startswith('http://') and not near:
+        raise UpdateError(f'{server} has no protection on its way through the internet. Use an address that starts with '
+                          'https://. Plain http is only for localhost and for a private address such as 192.168.1.5.')
 
 
 @contextmanager
-def time_limit(seconds):
-    """Stop waiting for a server that never ends its answer, also if it sends a little all the time."""
-    def over(*_):
-        raise TimeoutError(f'there was no complete answer within {seconds} seconds')
-    previous = signal.signal(signal.SIGALRM, over)
+def deadline(seconds):
+    """Limit the whole transfer. The timeout of a connection starts again with every byte that arrives."""
+    def stop(*_):
+        raise TimeoutError
+    previous = signal.signal(signal.SIGALRM, stop)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
         yield
@@ -1215,205 +1515,487 @@ def time_limit(seconds):
         signal.signal(signal.SIGALRM, previous)
 
 
-def plain(text):
-    """Text from elsewhere, without characters that could control the terminal."""
-    return ''.join(char if char.isprintable() else ' ' for char in str(text))[:300]
+def excuse(exc):
+    """Why a server gave nothing, in words of our own. Its own words could ask the reader to do something harmful."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f'It answered with the code {exc.code}.'
+    reason = getattr(exc, 'reason', exc)
+    if getattr(reason, 'errno', None) == errno.ENOSPC:
+        return 'The disk of this computer is full.'
+    for kind, words in ((TimeoutError, 'It took too long.'), (socket.gaierror, 'Its name was not found.'),
+                        (ssl.SSLCertVerificationError, 'Its certificate is not valid. Check the clock of this computer.'),
+                        (OSError, 'There was no connection.')):
+        if isinstance(reason, kind):
+            return words
+    return 'Its answer cannot be read.'
 
 
-def fetch(address, limit=KEY_LIMIT):
-    """Read one small file of a source. A web server sees nothing that identifies this computer."""
+def download(server, name, file, limit):
+    """Read one file of a source. A web server sees an ordinary request that says nothing about this computer."""
+    check_address(server)
+    request = urllib.request.Request(f'{server}/{name}', headers={'User-Agent': 'kazeni-update'})
     try:
-        request = urllib.request.Request(address, headers={'User-Agent': 'kazeni-update'})
-        with time_limit(FETCH_SECONDS), urllib.request.urlopen(request, timeout=30) as reply:
-            data = reply.read(limit + 1)
+        # A minute, and more for a large file at the speed of a slow connection.
+        with deadline(60 + limit // (32 * 1024)), urllib.request.build_opener(Direct).open(request, timeout=30) as reply:
+            while chunk := reply.read(MIB):
+                file.write(chunk)
+                if file.tell() > limit:
+                    raise UpdateError(f'{name} of this source is too large.')
     except (OSError, ValueError, http.client.HTTPException) as exc:  # A bad redirect is a ValueError.
-        raise UpdateError(f'{address} could not be read: {plain(getattr(exc, "reason", None) or exc)}.') from exc
-    if len(data) > limit:
-        raise UpdateError(f'{address} is too large.')
+        raise UpdateError(f'{server} did not give {name}. {excuse(exc)} Nothing was changed. Try again later.') from exc
+
+
+def fetch(server):
+    """Read release.json."""
+    if not ADDRESS.fullmatch(server):
+        try:
+            data = (LOCAL / RELEASE_FILE).read_bytes()
+        except FileNotFoundError as exc:
+            raise UpdateError('The source that was copied to this computer has no release. Add it again.') from exc
+    else:
+        file = io.BytesIO()
+        download(server, RELEASE_FILE, file, KEY_LIMIT)
+        data = file.getvalue()
+    if len(data) > KEY_LIMIT:
+        raise UpdateError(f'{RELEASE_FILE} of this source is too large.')
     return data
 
 
+def newest_release(source, news):
+    """Fetch and verify what a source offers now. If its key changed, `news` gets the joined key before anything else is
+    judged, because the change can be the revocation of the key that signed the release."""
+    statement, signature, key = envelope(fetch(source.server))
+    known = known_key(source.fingerprint)
+    joined = joined_key(*known, key, trusted=source.fingerprint)
+    if [joined] != known:
+        news(joined)
+    with private_keyring(joined, trusted=source.fingerprint) as (keyring, _):
+        release = verified_release(statement, signature, keyring, source.fingerprint)
+    check_release(release, source)
+    return release
+
+
+def learn_key(key, fingerprint):
+    """Take over new signing keys, later end dates and revocations, also if the release beside them is refused."""
+    print(f'The source has news about its key {fingerprint}.', flush=True)
+    trust(key, fingerprint)
+
+
+def check_release(release, source):
+    """Refuse to go back: an older statement, an earlier day of Arch or an older Kazeni."""
+    seen = load(SEEN)
+    published, arch = seen.get('published', seen.get('signed')), seen.get('arch', '')  # 0.51 kept the date of the list.
+    if SEEN.exists() and not (isinstance(seen.get('fingerprint'), str) and type(published) is int and isinstance(arch, str)):
+        print(f'{SEEN} is damaged, so the date of the last release is not known. The next update writes it again.', flush=True)
+    elif seen and seen['fingerprint'] == source.fingerprint:
+        if release.published < published:
+            raise UpdateError(f'The source offers a release from {moment(release.published)}, but this system already '
+                              f'used one from {moment(published)}. The older one was refused, and nothing was changed.')
+        if release.arch < arch:
+            raise UpdateError(f"The source names the Arch packages of {day(release.arch)}, but this system already used "
+                              f"those of {day(arch)}. The earlier date was refused, and nothing was changed.")
+    if release.published > time.time() + 86400:
+        raise UpdateError(f'The release is dated {moment(release.published)}, which is in the future. Check the clock '
+                          'of this computer. Nothing was changed.')
+    if release.arch > datetime.fromtimestamp(release.published, timezone.utc).date().isoformat():
+        # Such a day would also block the releases of the real days that follow.
+        raise UpdateError(f'The release from {moment(release.published)} names the Arch packages of {day(release.arch)}, '
+                          'which is later. It was refused, and nothing was changed.')
+    installed = installed_package()
+    if compare(release.version, installed) < 0:
+        raise UpdateError(f'The source offers Kazeni {release.version}, but {installed} is installed. The older version '
+                          'was refused, and nothing was changed. To go back, boot a recovery entry.')
+
+
 def add_source(place, given):
+    finish_removal()
     previous = configured_source()
     address = ADDRESS.fullmatch(place)
     if not address and not Path(place).is_dir():
-        raise UpdateError('Name a directory, or an address that starts with http:// or https://.')
+        raise UpdateError('Name a directory, or an address that starts with https://.')
     server = place.rstrip('/') if address else f'file://{LOCAL}'
-    STATE.mkdir(mode=0o755, parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='.source-', dir=STATE) as temporary:
-        folder = Path(temporary) / 'source'
-        folder.mkdir()
-        if address:
-            key = fetch(f'{server}/{REPOSITORY}.asc')
-        else:
-            import_directory(place, folder)
-            key = (folder / f'{REPOSITORY}.asc').read_bytes()
-        if len(key) > KEY_LIMIT:
-            raise UpdateError('The key file is too large.')
-        with private_keyring(key) as (_, fingerprint):
-            known = previous is not None and previous.fingerprint == fingerprint
-        source = Source(server, fingerprint, listed=known and previous.server == server and previous.listed)
-        stored = [KEY.read_bytes()] if known and KEY.exists() else []
-        with private_keyring(*stored, key) as (keyring, _):
-            joined = exported(keyring)
-            if known:
-                print(f'This computer already trusts the key {fingerprint}.')
-                if [joined] != stored:
-                    # Also if the source is refused below, because a revocation must arrive in any case.
-                    print('Its new signing keys, revocations and dates are taken over.', flush=True)
-                    learn(joined, fingerprint)
-                    drop_bad_list()
-            check_key(keyring, fingerprint)
-            if not address:
-                database = folder / f'{REPOSITORY}.db'
-                check_age(signed_at(database, f'{database}.sig', keyring, fingerprint), source)
-        if known:
-            source = source._replace(listed=source.listed and configured_source().listed)
-        else:
-            confirm(fingerprint, given)
-            if previous:
-                forget(previous)
-        if not address:
-            # World-readable, because pacman reads its sources as another user.
-            folder.chmod(0o755)
-            if LOCAL.exists():
-                LOCAL.rename(Path(temporary) / 'old')
-            folder.rename(LOCAL)
-        if not known:
-            learn(joined, fingerprint)
-        set_source(source)
+    data = fetch(server) if address else read_directory(Path(place))
+    statement, signature, key = envelope(data)
+    with private_keyring(key) as (_, fingerprint):
+        known = previous is not None and previous.fingerprint == fingerprint
+    source = Source(server, fingerprint, release=previous.release if known else None)
+    joined = joined_key(*known_key(fingerprint), key, trusted=fingerprint)
+    with private_keyring(joined, trusted=fingerprint) as (keyring, _):
+        release = verified_release(statement, signature, keyring, fingerprint)
+        check_release(release, source)
+        tests_only = TEST_KEY in exported(keyring)
+    if known:
+        print(f'This computer already trusts the key {fingerprint}.')
+    else:
+        if tests_only:
+            print('This key is for tests only. Do not use its source on a computer that you need.')
+        confirm(fingerprint, given)
+    if not address:
+        keep_release(release, fingerprint, joined, Path(place))  # While the USB stick is here.
+    # In this order, each interruption leaves the source before or the new one, and never one without its key.
+    trust(joined, fingerprint)
+    if not address:
+        write(LOCAL / RELEASE_FILE, data.decode())
+    distrust(but=fingerprint)
+    set_source(source)
+    if not known:
+        RELEASE.unlink(missing_ok=True)
     if address and LOCAL.exists():
         shutil.rmtree(LOCAL)
-    print("Kazeni's packages now come from this source. Run sudo kazeni-update to install updates.")
+    print(f'This source has {describe(release)}. Run sudo kazeni-update to install it. From then on Kazeni and Arch '
+          'packages change together, with each release.')
 
 
-def learn(key, fingerprint):
-    trust(key, fingerprint)
-    write(KEY, key.decode())
+def leave_source():
+    """Forget the source, whatever its file says. Return whether the packages of Arch were those of a release.
+
+    The mirrors come first. A computer without a source but with the packages of one day would silently get no
+    security fixes, so no interruption may leave that."""
+    write(REMOVING, '')
+    followed = unpin()
+    distrust()
+    set_source(None)
+    for path in (SEEN, RELEASE):
+        path.unlink(missing_ok=True)
+    if SWITCHED.exists():
+        write(SWITCHED, '{}')  # The packages still do not fit the lists, but that release is no longer meant.
+    for folder in (LOCAL, REPO):
+        if folder.exists():
+            shutil.rmtree(folder)
+    os.sync()
+    REMOVING.unlink()
+    return followed
+
+
+def finish_removal():
+    if REMOVING.exists():
+        print('The removal of the package source was interrupted. It is finished now, and Arch itself is followed again.',
+              flush=True)
+        leave_source()
 
 
 def remove_source():
-    source = configured_source()
-    if source is None:
-        set_source(None)
-        print('No package source for Kazeni was set.')
-        return
-    forget(source)
-    set_source(None)
-    if LOCAL.exists():
-        shutil.rmtree(LOCAL)
-    print(f'Removed. {NO_SOURCE}')
+    nothing = source_lines() in ([], source_text(None).splitlines())
+    followed = leave_source()
+    print('No package source for Kazeni was set.' if nothing and not followed else f'Removed. {NO_SOURCE}')
+    if followed:
+        print('The packages of Arch come from its current mirrors again. Run sudo kazeni-update now. Until then the '
+              'Store can fail to install an app.')
+    if left := [path.stem for path in KEYS.glob('*.asc')]:
+        raise UpdateError(f'The source is gone, but pacman still trusts the key {names_of(left)}. Run sudo kazeni-update '
+                          'source remove again.')
 
 
-def builtin_source(check=None):
+def builtin_source(check=None, test=False):
     """Set up the source that the image was built with. The installer runs this in the new system."""
     source = parse_source((check or BUILTIN).read_text())
     if source:
         if not ADDRESS.fullmatch(source.server) or not source.key:
-            raise UpdateError('The source of an image needs an http(s) address and its public key.')
+            raise UpdateError('The source of an image needs an https address and its public key.')
+        check_address(source.server)
         with private_keyring(source.key) as (keyring, fingerprint):
             if fingerprint != source.fingerprint:
                 raise UpdateError(f'The key has the fingerprint {fingerprint}, not {source.fingerprint}.')
-            check_key(keyring, fingerprint)
-            key = exported(keyring)
-        source = Source(source.server, source.fingerprint, listed=False)
+            if check:  # A key that ends after the build is no reason to refuse an installation. An update renews it.
+                check_key(keyring, fingerprint)
+            key = joined_key(source.key)
+            if check and not test and TEST_KEY in exported(keyring):
+                raise UpdateError('The key in the source file is for tests only. Use the real key, or name the test flag.')
+        source = Source(source.server, source.fingerprint)
     if check is None:
         if source:
-            learn(key, source.fingerprint)
+            trust(key, source.fingerprint)
+            # The packages on the medium are from this day, so the Store works before the first update.
+            arch = BUILT_FROM.read_text().strip()
+            pin(arch)
+            write(SEEN, json.dumps(dict(fingerprint=source.fingerprint, published=0, arch=arch)))
         set_source(source)
 
 
-# Checking for updates -----------------------------------------------------
+# Updating -----------------------------------------------------------------
+
+def release_in_use(source):
+    """The release that pacman's settings name: that of an update that did not finish, or the one that runs here."""
+    for path in (SWITCHED, RELEASE) if source and source.release else ():
+        try:
+            release = Release(**load(path))
+            if folder_name(release) == source.release:
+                return release
+        except (TypeError, KeyError):
+            pass
+    return None
+
+
+def describe(release):
+    return f"Kazeni {release.version.rpartition('-')[0]} with the Arch packages of {day(release.arch)}"
+
+
+def folder_name(release):
+    """Two releases of one version can have different packages, so the checksum of the list is part of the name."""
+    return f'{release.version}-{release.lists[REPOSITORY][:12]}'
+
+
+def take(origin, name, target, limit):
+    """Copy one file of a source, from its address or from a directory."""
+    if isinstance(origin, Path):
+        try:
+            copy_file(origin / name, target, limit)
+        except FileNotFoundError as exc:
+            raise UpdateError(f'The source has no {name}. It is not complete, so add it again. Nothing was changed.') from exc
+        return
+    with open(target, 'xb') as file:
+        download(origin, name, file, limit)
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def sign_list(folder):
+    """Sign the list with pacman's own key, which exists on this computer only.
+
+    The list was checked against the signed release. The signature of the source would end with its key, and then
+    pacman would refuse to install anything at all."""
+    draft = folder / f'.{LIST}.sig'
+    signed = own_gpg('--yes', '--output', str(draft), '--detach-sign', str(folder / LIST))
+    if signed.returncode:
+        draft.unlink(missing_ok=True)
+        if 'in the future' in signed.stderr:
+            raise wrong_clock("Pacman's own key")
+        if 'sec:' not in own_gpg('--with-colons', '--list-secret-keys').stdout:
+            raise UpdateError('Pacman has no key of its own. Run sudo pacman-key --init and sudo pacman-key --populate '
+                              'archlinux. Then try again.')
+        # These are words of the GnuPG here about files here, for example that the disk is full.
+        reason = ' '.join(signed.stderr.split('\n')[-3:]).strip()
+        raise UpdateError(f"Pacman's own key could not sign the package list, so nothing was changed. {reason}")
+    draft.chmod(0o644)
+    publish(draft, folder / f'{LIST}.sig')
+    # Pacman wants a list of files too, for pacman -F. This one says that Kazeni has none.
+    for name in (LIST, f'{LIST}.sig'):
+        shutil.copyfile(folder / name, draft)
+        publish(draft, folder / name.replace('.db', '.files'))
+
+
+def own_gpg(*args):
+    """Run GnuPG with the keyring of pacman, which has a key that exists on this computer only."""
+    try:
+        return subprocess.run(['gpg', '--homedir', str(KEYRING), '--batch', '--quiet', '--no-permission-warning', *args],
+                              capture_output=True, text=True, errors='replace', env=dict(os.environ, LC_ALL='C'))
+    finally:
+        subprocess.run(['gpgconf', '--homedir', str(KEYRING), '--kill', 'gpg-agent'], capture_output=True)
+
+
+def accepted(used, source):
+    """Whether pacman reads the list of Kazeni that it has."""
+    if source.release:
+        return subprocess.run(['pacman-key', '--verify', f'{used}.sig', str(used)], stdin=subprocess.DEVNULL,
+                              capture_output=True).returncode == 0
+    try:
+        # The list of version 0.51 has the signature of the source. Its key can end, and pacman-key does not mind that.
+        signed_at(used, f'{used}.sig', KEYRING, source.fingerprint)
+    except UpdateError:
+        return False
+    return True
+
+
+def renew_list(source):
+    """Let pacman accept the list of Kazeni again after somebody made its keyring anew, as guides tell for other faults.
+
+    Pacman refuses every command until then, and asks to look for its own old key on a public server. So this comes
+    before the first command of pacman that reads the lists, also before a repair, and it needs no source."""
+    used = DATABASE / 'sync' / LIST
+    if source is None or f'[{REPOSITORY}]' not in source_lines() or used.exists() and accepted(used, source):
+        return
+    # The lock of a stopped pacman keeps others away as well. The repair after this one removes it.
+    with nullcontext() if abandoned_lock() else package_db_lock():
+        folder = REPO / (source.release or '')  # Version 0.51 kept no copy.
+        # The name of the folder has the beginning of the checksum that the release named.
+        if source.release and (folder / LIST).is_file() and digest(folder / LIST)[:12] == source.release[-12:]:
+            sign_list(folder)
+            for name in (LIST, f'{LIST}.sig'):
+                place(folder / name, used.with_name(name))
+            for path in used.parent.glob(f'{REPOSITORY}.files*'):
+                path.unlink()
+        else:
+            set_source(source._replace(release=None))  # The update brings the list again. Arch does not need it.
+    print("The list of Kazeni's packages was missing, or the keyring of pacman is a new one. That is repaired.", flush=True)
+
+
+def renew_key(source):
+    """Let pacman accept the packages of Kazeni before a repair, which can need them.
+
+    The keyring of pacman can be a new one. Or the signing key ended after the update stopped, and the source has a
+    longer one by now."""
+    if source is None or source.release is None or not (known := known_key(source.fingerprint)):
+        return
+    if not is_trusted(source.fingerprint):
+        trust(known[0], source.fingerprint)
+    if UNFINISHED.exists() or DB_LOCK.exists():
+        try:
+            check_key(KEYRING, source.fingerprint)
+        except UpdateError:
+            try:
+                newest_release(source, lambda key: learn_key(key, source.fingerprint))
+            except (UpdateError, subprocess.CalledProcessError) as exc:
+                print(exc, flush=True)  # Packages of Arch need no key of the source.
+
+
+def read_list(folder, release):
+    """Check the package list of a release, and return its packages. It must have a complete Kazeni and nothing that
+    takes the place of another package."""
+    if digest(folder / LIST) != release.lists[REPOSITORY]:
+        raise UpdateError(f'The package list {REPOSITORY} is not the one that this release names. {TRY_LATER}')
+    sign_list(folder)
+    with tempfile.TemporaryDirectory(prefix='kazeni-list-') as temporary:
+        base = Path(temporary)
+        for name in ('sync', 'local', 'cache'):
+            (base / name).mkdir()
+        for name in (LIST, f'{LIST}.sig'):
+            shutil.copyfile(folder / name, base / 'sync' / name)
+        (base / 'pacman.conf').write_text(f'[options]\nArchitecture = auto\nCacheDir = {base}/cache\n[{REPOSITORY}]\n'
+                                          f'SigLevel = Required TrustedOnly\nServer = file://{folder}\n')
+        rows = []
+        try:
+            names = output('pacman', '-Slq', REPOSITORY, *options(base)).split()
+            # An empty system without a cache asks for all of them, and pacman shows what each one says.
+            lines = output('pacman', '-Sddp', '--noconfirm', '--print-format', FIELDS, *options(base),
+                           *(f'{REPOSITORY}/{name}' for name in names)).splitlines()
+            rows = [line.split('\t')[1:-1] for line in lines if line.startswith('offer\t') and line.endswith('\tend')]
+        except subprocess.CalledProcessError:
+            names = ['?']
+    if sorted(row[0] for row in rows) != sorted(names):
+        raise UpdateError('Pacman cannot use the package list of this source. It was refused, and nothing was changed.')
+    return check_offer(rows, release)
+
+
+def of_kazeni(name):
+    return re.fullmatch(rf'{REPOSITORY}(-[a-z0-9-]+)?', name) is not None
+
+
+def check_offer(rows, release):
+    refused = 'It was refused, and nothing was changed.'
+    for name, version, file, checksum, size, *related, groups in rows:
+        # The names are the words of the source, so only a plain one is repeated.
+        shown = name if re.fullmatch(r'[a-z0-9@._+-]{1,60}', name) else 'something'
+        if not of_kazeni(name) and name != REBUILT:
+            raise UpdateError(f'The package source contains {shown}, which is not a package of Kazeni. {refused}')
+        others = [other for names in related for other in names.split() if not of_kazeni(re.split('[<>=]', other)[0])
+                  and re.split('[<>=]', other)[0] != name]
+        if others or groups or ':' in version:
+            raise UpdateError(f'The package {shown} of this source wants to take the place of other packages. {refused}')
+        if not PACKAGE_FILE.fullmatch(file) or not re.fullmatch('[0-9a-f]{64}', checksum) or not size.isdecimal():
+            raise UpdateError(f'The package list of this source is not complete. {refused}')
+    offered = {row[0]: row[1] for row in rows}
+    if any(offered.get(name) != release.version for name in OURS):
+        raise UpdateError(f'The package source does not contain a complete Kazeni {release.version}. {TRY_LATER}')
+    return [Package(*row[:4], int(row[4])) for row in rows]
+
+
+def check_packages(folder, packages, keyring, fingerprint):
+    for package in packages:
+        path = folder / package.file
+        if digest(path) != package.checksum:
+            raise UpdateError(f'{package.file} is not the package that this release names. {TRY_LATER}')
+        signed_at(path, f'{path}.sig', keyring, fingerprint)
+
+
+def keep_release(release, fingerprint, key, origin):
+    """Bring the list and the packages of a release into a folder of root, and return the packages.
+
+    What is checked is the copy that stays and that pacman installs. So a server cannot show one file to the check
+    and another one to pacman, and it cannot change a release that this computer uses."""
+    folder = REPO / folder_name(release)
+    REPO.mkdir(mode=0o755, parents=True, exist_ok=True)
+    with private_keyring(key, trusted=fingerprint) as (keyring, _):
+        if folder.is_dir():
+            try:
+                packages = read_list(folder, release)
+                check_packages(folder, packages, keyring, fingerprint)
+                return packages
+            except (OSError, UpdateError):
+                pass  # The copy is damaged, so a new one takes its place.
+        with tempfile.TemporaryDirectory(prefix='.new-', dir=REPO) as temporary:
+            draft = Path(temporary) / folder.name
+            draft.mkdir()
+            take(origin, f'{release.version}/{LIST}', draft / LIST, LIST_LIMIT)
+            packages = read_list(draft, release)
+            size = sum(package.size for package in packages)
+            if size > SOURCE_LIMIT:
+                raise UpdateError('The packages of this source are too large. Nothing was changed.')
+            if shutil.disk_usage(REPO).free < size + 2048 * MIB:
+                raise UpdateError('Free at least 2 GiB on the Kazeni Btrfs filesystem.')
+            for package in packages:
+                take(origin, f'{release.version}/{package.file}', draft / package.file, package.size)
+                take(origin, f'{release.version}/{package.file}.sig', draft / f'{package.file}.sig', KEY_LIMIT)
+            check_packages(draft, packages, keyring, fingerprint)
+            draft.chmod(0o755)  # Pacman reads its sources as another user.
+            for path in draft.iterdir():
+                path.chmod(0o644)
+            keep(draft)
+            if folder.exists():
+                folder.rename(Path(temporary) / 'old')
+            draft.rename(folder)
+            keep(REPO)
+    return packages
+
 
 def options(lists):
     """Let pacman read the lists beside the ones in use, with the settings that belong to them."""
-    return ['--dbpath', str(lists), '--config', str(lists / 'pacman.conf')]
+    config = lists / 'pacman.conf'
+    return ['--dbpath', str(lists), *(['--config', str(config)] if config.exists() else [])]
 
 
-def write_settings(lists, source):
-    """Pacman's own settings, with another source file of Kazeni."""
-    (lists / 'kazeni.conf').write_text(source_text(source))
-    (lists / 'pacman.conf').write_text(re.sub(rf'^\s*Include\s*=\s*{re.escape(str(SOURCE))}\s*$',
-                                              f'Include = {lists / "kazeni.conf"}', PACMAN_CONF.read_text(), flags=re.M))
+def prepare_settings(source, release, folder):
+    """Write pacman's settings for a release beside the ones in use, and see that pacman reads them as meant."""
+    (folder / 'mirrorlist').write_text(mirror_text(release.arch))
+    (folder / 'kazeni.conf').write_text(source_text(source._replace(release=folder_name(release))))
+    text = with_source_file(PACMAN_CONF.read_text())
+    for path, name in ((MIRRORS, 'mirrorlist'), (SOURCE, 'kazeni.conf')):
+        text = re.sub(rf'^\s*Include\s*=\s*{re.escape(str(path))}\s*$', f'Include = {folder / name}', text, flags=re.M)
+    config = folder / 'pacman.conf'
+    config.write_text(text)
+
+    def ask(*args):
+        return output('pacman-conf', '--config', str(config), *args).splitlines()
+    repositories = ask('--repo-list')
+    others = [name for name in repositories if name not in release.lists]
+    if missing := [name for name in (REPOSITORY, *ARCH_LISTS) if name not in repositories]:
+        raise UpdateError(f'{PACMAN_CONF} does not use the repository {missing[0]}, which a release needs.')
+    for name in repositories:
+        server = f'file://{REPO}/{folder_name(release)}' if name == REPOSITORY else archive_server(release.arch)
+        server = server.replace('$repo', name).replace('$arch', 'x86_64')
+        if name not in others and ask('--repo', name, 'Server') != [server]:
+            raise UpdateError(f'{PACMAN_CONF} names its own server for the repository {name}. A release decides about '
+                              f'it, so let it read {MIRRORS} only.')
+    if others:
+        print(f'Not part of the tested set: the repositories {", ".join(others)} in {PACMAN_CONF}.')
+    return repositories
 
 
 @contextmanager
-def refreshed_lists():
-    """Fetch the package lists of Arch beside the ones in use, so that a refused source changes nothing."""
+def refreshed_lists(source=None, release=None):
+    """Fetch the package lists beside the ones in use, so that a refused one changes nothing."""
     with tempfile.TemporaryDirectory(prefix='kazeni-lists-', dir=CACHE) as folder:
         lists = Path(folder)
         lists.chmod(0o755)  # Pacman downloads as another user.
         (lists / 'sync').mkdir()
-        write_settings(lists, None)
-        for path in (DATABASE / 'sync').glob('*.db*'):
-            if not path.name.startswith(f'{REPOSITORY}.'):
-                shutil.copy2(path, lists / 'sync')
+        repositories = prepare_settings(source, release, lists) if release else []
+        for path in (DATABASE / 'sync').glob('*.db'):
+            # Pacman keeps a list that is not older than the server's. So take only the right one along.
+            wanted = release.lists.get(path.stem) if release else None
+            if path.stem != REPOSITORY and (wanted is None or digest(path) == wanted):
+                for file in filter(Path.exists, (path, path.with_name(f'{path.name}.sig'))):
+                    shutil.copy2(file, lists / 'sync')
         (lists / 'local').symlink_to(DATABASE / 'local')
         if subprocess.run(['pacman', '-Sy', *options(lists), '--logfile', '/dev/null']).returncode:
             raise UpdateError('A package source did not answer or was refused. The message above names it. '
-                              'Nothing was changed.')
+                              + (TRY_LATER if release else 'Nothing was changed.'))
+        for path in list((lists / 'sync').glob('*.db*')):
+            # Pacman downloads as another user, which could still have the file open. A copy of root cannot change.
+            place(path, path)
+        for name in repositories:
+            path = lists / 'sync' / f'{name}.db'
+            if name in release.lists and (not path.is_file() or digest(path) != release.lists[name]):
+                raise UpdateError(f'The package list {name} is not the one that this release names. {TRY_LATER}')
         yield lists
-
-
-def kazeni_list(source, lists):
-    """Fetch and check Kazeni's own list. Return the packages that it offers, or why it cannot be used.
-
-    This happens apart from the lists of Arch, because an Arch update must never wait for the key or the server of
-    Kazeni. Pacman would also offer to look for an unknown key on the internet."""
-    if source is None:
-        return {}, None
-    try:
-        for name in (f'{REPOSITORY}.db', f'{REPOSITORY}.db.sig'):
-            (lists / 'sync' / name).write_bytes(fetch(f'{source.server}/{name}'))
-        return check_list(source, lists), None
-    except (OSError, ValueError, LookupError, UpdateError, subprocess.CalledProcessError) as exc:
-        return without_kazeni(lists, exc)
-
-
-def without_kazeni(lists, reason):
-    for path in (lists / 'sync').glob(f'{REPOSITORY}.*'):
-        path.unlink()
-    (lists / SEEN.name).unlink(missing_ok=True)
-    write_settings(lists, None)
-    return {}, f'Kazeni itself was not updated, because its package source could not be used. {reason}'
-
-
-def fetch_packages(lists, offered, names):
-    """Fetch the packages of Kazeni and check their signatures, before anything that also concerns Arch begins."""
-    forget_downloads(offered)
-    # Without their dependencies: those come from Arch.
-    command = ['pacman', '-Swdd', '--noconfirm', *options(lists), '--logfile', '/dev/null', '--', *names]
-    try:
-        if names and subprocess.run(command, timeout=PACKAGE_SECONDS).returncode:
-            raise UpdateError('Its packages could not be fetched, or they were refused. The message of pacman above says why.')
-    except subprocess.TimeoutExpired as exc:
-        raise UpdateError(f'Its packages did not arrive within {PACKAGE_SECONDS // 60} minutes.') from exc
-
-
-def check_list(source, lists):
-    """Refuse a list from another key, an older list and an older Kazeni."""
-    database = lists / 'sync' / f'{REPOSITORY}.db'
-    signed = signed_at(database, f'{database}.sig', KEYRING, source.fingerprint)
-    check_age(signed, source)
-    write_settings(lists, source._replace(listed=True))
-    offered = {}
-    listed = subprocess.run(['pacman', '-Sl', REPOSITORY, *options(lists)], stdout=subprocess.PIPE, text=True)
-    if listed.returncode:
-        raise UpdateError('Pacman did not accept the package list. Its message above says why.')
-    for line in listed.stdout.splitlines():
-        _, name, version, *_ = line.split()
-        offered[name] = version
-    if any(name not in offered for name in OURS) or offered[OURS[0]] != offered[OURS[1]]:
-        raise UpdateError('The package source does not contain a complete Kazeni.')
-    if foreign := [name for name in offered if name != REBUILT and name.partition('-')[0] != REPOSITORY]:
-        raise UpdateError(f'The package source contains {foreign[0]}, which is not a package of Kazeni. It was refused.')
-    version, installed = offered[OURS[0]], installed_package()
-    if compare(version, installed) < 0:
-        raise UpdateError(f'The package source offers Kazeni {version}, but {installed} is installed. The older version '
-                          'was refused. To go back, boot a recovery entry.')
-    print(f"Kazeni's package list was signed on {day(signed)}.")
-    write(lists / SEEN.name, json.dumps(dict(fingerprint=source.fingerprint, signed=signed)))
-    return offered
 
 
 def compare(one, other):
@@ -1421,17 +2003,102 @@ def compare(one, other):
 
 
 def installed_package():
-    return output('pacman', '-Q', OURS[0]).split()[1]
+    # Without its settings, pacman does not look at the lists. It could have a question about them.
+    return output('pacman', '--config', '/dev/null', '-Q', OURS[0]).split()[1]
 
 
 def pending_updates(lists=None):
     """Return the packages to update, and those that IgnorePkg in pacman's settings holds back."""
-    result = subprocess.run(['pacman', '-Qu', *(options(lists) if lists else ())], stdout=subprocess.PIPE, text=True)
+    result = subprocess.run(['pacman', '-Qu', *(options(lists) if lists else ())], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, text=True)
     if result.returncode not in (0, 1):
         raise UpdateError('Pacman could not compare the packages. Nothing was changed.')
     lines = result.stdout.splitlines()
     return ([line.split()[0] for line in lines if not line.endswith('[ignored]')],
             [line.split()[0] for line in lines if line.endswith('[ignored]')])
+
+
+def planned_changes(lists):
+    """What pacman would install to reach the release, and which of these packages are newer here than in it."""
+    result = subprocess.run(['pacman', '-Suu', '--print', '--print-format', 'plan %n %v', '--noconfirm', *options(lists)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        raise UpdateError('Pacman cannot bring this system to the release. Its message above says why. '
+                          'Nothing was changed.')
+    planned = dict(line.split()[1:] for line in result.stdout.splitlines() if re.fullmatch(r'plan \S+ \S+', line))
+    installed = installed_packages()
+    changed = [name for name, version in planned.items() if installed.get(name, version) != version]
+    return list(planned), [name for name in changed if compare(installed[name], planned[name]) > 0]
+
+
+def check_newcomers(lists, release):
+    """A package that Arch added after the day of the release cannot go back to it. Its owner has to decide."""
+    def listed(*args):
+        return set(subprocess.run(['pacman', '-Slq', *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  text=True).stdout.split())
+    chosen = set(output('pacman', '-Qqe').split())
+    if names := sorted((listed() - listed(*options(lists))) & chosen):
+        raise UpdateError(f"The tested Arch packages of {day(release.arch)} do not have {', '.join(names)}, because Arch "
+                          'added that later. Nothing was changed. Remove it first with sudo pacman -Rs '
+                          f"{' '.join(names)}, or wait for a release with a later date.")
+
+
+def forget_downloads(offered):
+    """Pacman would use a refused package or signature from its cache again and refuse the good one that follows."""
+    for folder in output('pacman-conf', 'CacheDir').splitlines():
+        for name, version in offered.items():
+            for path in Path(folder).glob(f'{name}-{version}-*.pkg.tar.*'):
+                path.unlink()
+
+
+def place(origin, target):
+    draft = target.with_name(f'.{target.name}.tmp')
+    shutil.copy2(origin, draft)
+    os.chown(draft, 0, 0)
+    publish(draft, target)
+
+
+def switch(source, release, lists):
+    """Make the checked lists the ones that pacman uses, with the servers that they belong to."""
+    if release or not SWITCHED.exists():
+        write(SWITCHED, json.dumps(release._asdict() if release else {}))
+    if release:
+        forget_list()
+    for path in (lists / 'sync').glob('*.db*'):
+        place(path, DATABASE / 'sync' / path.name)
+    if release:
+        pin(release.arch)
+        set_source(source._replace(release=folder_name(release)))
+        write(SEEN, json.dumps(dict(fingerprint=source.fingerprint, published=release.published, arch=release.arch)))
+
+
+@contextmanager
+def previous_lists():
+    """Yield a function that puts back the lists and servers. They must always fit the installed packages."""
+    def files():
+        return [*(DATABASE / 'sync').glob('*.db*'), PACMAN_CONF, SOURCE, MIRRORS, OWN_MIRRORS, SWITCHED]
+
+    # Outside the system that the checkpoint saves.
+    with tempfile.TemporaryDirectory(prefix='kazeni-previous-', dir=RUNTIME) as folder:
+        kept = {path: Path(folder) / str(index) for index, path in enumerate(files()) if path.exists()}
+        for path, copy in kept.items():
+            shutil.copy2(path, copy)
+
+        def back():
+            with package_db_lock():
+                for path, copy in kept.items():
+                    if path != SWITCHED:
+                        place(copy, path)
+                for path in files():
+                    if path not in kept and path != SWITCHED:
+                        path.unlink(missing_ok=True)
+                os.sync()
+                # The Store installs nothing while this file is there, so it stays until all lists are the old ones.
+                if SWITCHED in kept:
+                    place(kept[SWITCHED], SWITCHED)
+                else:
+                    SWITCHED.unlink(missing_ok=True)
+        yield back
 
 
 def matching_quickshell(offered, pending, strict=True):
@@ -1444,8 +2111,8 @@ def matching_quickshell(offered, pending, strict=True):
     ours = dict(offered.get(REBUILT, ())).get(REPOSITORY)
     versions = {}
     for name in (REBUILT, 'qt6-base'):
-        # An update takes the first repository that has a package. Kazeni's is the last one.
-        first = next((version for repository, version in offered.get(name, ()) if repository != REPOSITORY), None)
+        # An update takes the first repository that has a package. That is Kazeni's, but it was the last one in 0.51.
+        first = next((version for _, version in offered.get(name, ())), None)
         versions[name] = first if first and name in pending else installed[name]
     wanted = []
     if ours and compare(ours, versions[REBUILT]) > 0:
@@ -1466,91 +2133,114 @@ def matching_quickshell(offered, pending, strict=True):
     return wanted
 
 
-def forget_downloads(offered):
-    """Pacman would use a refused package or signature from its cache again and refuse the good one that follows."""
-    for folder in output('pacman-conf', 'CacheDir').splitlines():
-        for name, version in offered.items():
-            for path in Path(folder).glob(f'{name}-{version}-*.pkg.tar.*'):
-                path.unlink()
-
-
-def install_lists(lists, source=None):
-    """Make the checked lists the ones that pacman uses. ``source`` is Kazeni's, if its list was accepted."""
-    for path in (lists / 'sync').glob('*.db*'):
-        draft = DATABASE / 'sync' / f'.{path.name}.tmp'
-        shutil.copy2(path, draft)
-        os.chown(draft, 0, 0)
-        draft.replace(DATABASE / 'sync' / path.name)
-    if source:
-        set_source(source._replace(listed=True))
-        write(SEEN, (lists / SEEN.name).read_text())
-
-
 def update(root_uuid):
     check_package_signatures()
-    drop_bad_list()
+    renew_list(pacman_source())
+    renew_key(configured_source())
     if settle():
         print('Reboot to use the repaired system. Then run sudo kazeni-update again to look for new updates.')
         return
-    source = configured_source()
+    finish_removal()
+    source, release, offered = configured_source(), None, {}
     if source is None:
+        # Another version was interrupted in a removal, or this one in the first source add.
+        if (pinned() or any(KEYS.glob('*.asc'))) and leave_source():
+            print('This computer had the Arch packages of one day, but no source any more. Arch itself is followed '
+                  'again.', flush=True)
         print(NO_SOURCE, flush=True)
-    with refreshed_lists() as lists:
-        offered, trouble = kazeni_list(source, lists)
-        pending, held, extra = planned(lists)
-        ours = [f'{REPOSITORY}/{name}' for name in OURS if name in pending and name in offered] + extra
-        if ours:
-            try:
-                fetch_packages(lists, offered, ours)
-            except (OSError, UpdateError) as exc:
-                offered, trouble = without_kazeni(lists, exc)
-                pending, held, extra = planned(lists)
-        if trouble:
-            print(f'{trouble}\nOnly the packages of Arch are updated now.', flush=True)
-        if held_ours := [name for name in OURS if name in held and name in offered]:
-            print(f"IgnorePkg in {PACMAN_CONF} holds back {' and '.join(held_ours)}, so Kazeni {offered[OURS[0]]} is "
-                  'not installed.', flush=True)
+    else:
+        if source.release is None and f'[{REPOSITORY}]' in source_lines():
+            with package_db_lock():
+                set_source(source)  # Version 0.51 let pacman ask the source itself. A key that ended would stop it now.
+        release = newest_release(source, lambda key: learn_key(key, source.fingerprint))
+        distrust(but=source.fingerprint)
+        key = known_key(source.fingerprint)[0]
+        if not key_file(source.fingerprint).exists() or not is_trusted(source.fingerprint):
+            trust(key, source.fingerprint)  # A run was interrupted, or pacman got a new keyring.
+        print(f'The source has {describe(release)}, published on {moment(release.published)}.'
+              + (' It is marked as urgent.' if release.urgent else ''), flush=True)
+        origin = source.server if ADDRESS.fullmatch(source.server) else LOCAL
+        offered = {package.name: package.version for package in keep_release(release, source.fingerprint, key, origin)}
+    with refreshed_lists(source, release) as lists:
+        pending, held = pending_updates(lists)
+        newer = []
+        if release:
+            check_held(held, release)
+            pending, newer = planned_changes(lists)
+            if newer:
+                check_newcomers(lists, release)
+        extra = matching_quickshell(offers(*options(lists)), pending)
         if not pending and not extra:
             with package_db_lock():
-                install_lists(lists, source if offered else None)
+                switch(source, release, lists)
+            arrive()
             finish()
             print('No updates are waiting. No checkpoint was needed.')
-        else:
-            install_updates(root_uuid, lists, source if offered else None, offered, pending, extra)
-    if trouble:
-        raise WithoutKazeni(trouble)
+            return
+        before, names = installed_package(), {*pending, *(name.rpartition('/')[2] for name in extra)}
+        others = len(names - offered.keys())
+        kazeni = f'Kazeni {before} to {release.version} and ' if release and release.version != before else ''
+        print(f'Updates: {kazeni}{others} package{"" if others == 1 else "s"} from Arch.', flush=True)
+        if newer:
+            print(f'{len(newer)} package{" is" if len(newer) == 1 else "s are"} newer here than in the tested set and '
+                  'will go back to the tested version, because Arch does not support a mixture. Files in your home '
+                  'folder stay as they are.', flush=True)
+        with previous_lists() as back:
+            recovery = None
+            try:
+                with package_db_lock():
+                    recovery = create_checkpoint(root_uuid)
+                    switch(source, release, lists)
+            except BaseException:
+                if recovery:
+                    back()  # No package was changed yet.
+                raise
+            print(f'Recovery entry: {recovery}', flush=True)
+            install(release, offered, names, ['-Suu' if newer else '-Su', *extra], recovery, back)
+    print(f'Update complete. This is Kazeni {installed_package()}. Reboot to use the updated system.')
 
 
-def planned(lists):
-    pending, held = pending_updates(lists)
-    return pending, held, matching_quickshell(offers(*options(lists)), pending)
+def check_held(held, release):
+    """Kazeni and the packages of Arch were tested together. So one without the other would be no update."""
+    if ours := [name for name in OURS if name in held]:
+        raise UpdateError(f"IgnorePkg in {PACMAN_CONF} holds back {' and '.join(ours)}, so {describe(release)} cannot be "
+                          'installed. Nothing was changed. Remove it there, and run sudo kazeni-update again.')
+    if held:
+        print(f'IgnorePkg in {PACMAN_CONF} holds back {names_of(held)}. So this computer does not get exactly the tested '
+              'packages.', flush=True)
 
 
-def install_updates(root_uuid, lists, source, offered, pending, extra):
-    before, names = installed_package(), {*pending, *(name.rpartition('/')[2] for name in extra)}
-    others = len(names - offered.keys())
-    ours = [f'Kazeni {before} to {offered[OURS[0]]}'] if offered and names & set(OURS) else ['Quickshell'] if extra else []
-    print(f"Updates: {' and '.join([*ours, f'{others} package' + ('' if others == 1 else 's') + ' from Arch'])}.",
-          flush=True)
-    with package_db_lock():
-        recovery = create_checkpoint(root_uuid)
-        install_lists(lists, source)
-    print(f'Recovery entry: {recovery}', flush=True)
-    back = f'To roll back, reboot and choose {recovery} in systemd-boot.'
+def install(release, offered, names, command, recovery, back):
+    rollback = f'To roll back, reboot and choose {recovery} in systemd-boot.'
     try:
-        # Without an accepted list of Kazeni, pacman must not try to use an earlier one.
-        config = [] if source else ['--config', str(lists / 'pacman.conf')]
-        if not transact(names, recovery, *config, '-Su', *extra):
-            raise Unchanged('Pacman did not install the updates. Its message above says why. No package was '
-                            f'changed, so you do not need the recovery entry {recovery}.')
-        if ours and names & set(OURS) and compare(installed_package(), offered[OURS[0]]) < 0:
-            raise UpdateError(f'Kazeni {offered[OURS[0]]} was not installed.\n{back}')
+        forget_downloads(offered)
+        if not transact(names, recovery, *command, whole=True):
+            back()
+            raise Unchanged('Pacman did not install the updates. Its message above says why. No package was changed, so '
+                            f'you do not need the recovery entry {recovery}.'
+                            + (' If a file was missing or refused, try again later.' if release else ''))
+        if release and installed_package() != release.version:
+            raise UpdateError(f'Kazeni {release.version} was not installed.\n{rollback}')
+        arrive()
         finish()
     except subprocess.CalledProcessError as exc:
-        raise UpdateError(f'{exc}\n{back}') from exc
+        raise UpdateError(f'{exc}\n{rollback}') from exc
     except KeyboardInterrupt as exc:
-        raise UpdateError(f'Interrupted. {NOT_FINISHED}\n{back}') from exc
-    print(f'Update complete. This is Kazeni {installed_package()}. Reboot to use the updated system.')
+        raise UpdateError(f'Interrupted. {NOT_FINISHED}\n{rollback}') from exc
+
+
+def arrive():
+    """The packages fit the lists of pacman now, so the release of these lists is the one that runs here."""
+    if SWITCHED.exists():
+        if load(SWITCHED):
+            publish(SWITCHED, RELEASE)
+        else:
+            SWITCHED.unlink()
+    # A recovery entry has its own copy of the folder that it needs, because it is a copy of the whole system.
+    source = configured_source()
+    for path in REPO.iterdir() if source and source.release and REPO.exists() else ():
+        if path.name != source.release:
+            shutil.rmtree(path)
 
 
 def finish():
@@ -1575,7 +2265,7 @@ def replace_image(path, given):
     """Install an ISO that the owner built, after checking who signed it, its checksum and its protocol."""
     folder, name = path.parent, path.name
     if not re.fullmatch(r'kazeni-[0-9.]+-x86_64\.iso', name):
-        raise UpdateError('Name an ISO such as kazeni-0.51.0-x86_64.iso.')
+        raise UpdateError('Name an ISO such as kazeni-0.53.0-x86_64.iso.')
     with tempfile.TemporaryDirectory(prefix='.guest-', dir=GUEST_IMAGE.parent) as temporary:
         work = Path(temporary)
         for file in ('SHA256SUMS', 'SHA256SUMS.sig', 'build-key.asc'):
@@ -1600,33 +2290,193 @@ def replace_image(path, given):
           'cannot be resumed.')
 
 
+# Looking for a release ----------------------------------------------------
+
+def user_folder(variable, default):
+    """A base directory of the user. As in its specification, a relative value does not count."""
+    value = os.environ.get(variable, '')
+    return (Path(value) if value.startswith('/') else Path.home() / default) / 'kazeni'
+
+
+def checks_wanted():
+    """The switch in System settings. A missing or damaged settings file means yes."""
+    try:
+        settings = json.loads(read_file(user_folder('XDG_CONFIG_HOME', '.config') / 'settings.json', MIB))
+        return settings['updates']['check'] is not False
+    except (OSError, KeyError, TypeError, ValueError, RecursionError):
+        return True
+
+
+def check_file():
+    return user_folder('XDG_STATE_HOME', '.local/state') / 'update-check.json'
+
+
+def last_check(source):
+    """What this user's last look at this source found."""
+    row = load(check_file())
+    found = dict(tried=None, checked=None, error=None, release=None, announced=None, key=None, warned=None)
+    if source and row.get('source') == [source.server, source.fingerprint]:
+        for name, kind in (('tried', int), ('checked', int), ('error', str), ('announced', int), ('key', str),
+                           ('warned', int)):
+            if type(row.get(name)) is kind:
+                found[name] = row[name]
+        try:
+            found['release'] = read_release(json.dumps(row.get('release')))
+        except UpdateError:
+            pass
+    return found
+
+
+def is_ready(release, installed):
+    """The same Kazeni with another day of Arch is also something to install."""
+    if release is None:
+        return False
+    order = compare(release.version, installed)
+    return order > 0 or order == 0 and release.arch != pinned()
+
+
+def is_held():
+    """Whether the settings of pacman say that it must not update Kazeni."""
+    patterns = output('pacman-conf', 'IgnorePkg').splitlines()
+    return any(fnmatchcase(name, pattern) for name in OURS for pattern in patterns)
+
+
+def check(scheduled=False):
+    """Look for a release without root and without changing the system. Say it once on the desktop."""
+    source = configured_source()
+    if not INSTALLED.is_file() or source is None:
+        if scheduled:
+            return
+        raise UpdateError(NO_SOURCE)
+    if scheduled and not checks_wanted():
+        return
+    row = last_check(source)
+
+    def save():
+        release = row['release']
+        write(check_file(), json.dumps(dict(
+            row, source=[source.server, source.fingerprint],
+            release=release and dict(format=1, version=release.version, published=release.published, arch=release.arch,
+                                     urgent=release.urgent, databases=release.lists))), 0o600)
+
+    def news(key):
+        row['key'] = hashlib.sha256(key).hexdigest()
+    row.update(tried=int(time.time()), key=None)
+    try:
+        row['release'] = release = newest_release(source, news)
+    except (OSError, UpdateError, subprocess.CalledProcessError) as exc:
+        row['error'] = str(exc)
+        save()
+        if scheduled:
+            warn(row, source, save)
+        raise
+    row.update(checked=row['tried'], error=None)
+    ready = is_ready(release, installed_package())
+    # Written first, because the desktop shows its mark when this file changes.
+    save()
+    if scheduled and ready and row['announced'] != release.published and announce(release):
+        row['announced'] = release.published
+        save()
+    if scheduled:
+        warn(row, source, save)
+    else:
+        show_status(status())
+
+
+def notify(title, text):
+    return subprocess.run(['/usr/bin/notify-send', '-a', 'Kazeni', '--', title, text], check=False).returncode == 0
+
+
+def announce(release):
+    title = f"Kazeni {release.version.rpartition('-')[0]} is ready"
+    return notify(f'Urgent update: {title}' if release.urgent else title,
+                  f'It comes with the tested Arch packages of {day(release.arch)}. Open Updates in System settings to '
+                  'install it. Nothing is installed by itself.')
+
+
+def warn(row, source, save):
+    """Say once for each end date that the key of the source ends. A new release has its own notice."""
+    ends = key_end(source.fingerprint)
+    text = key_words(ends, has_news(row, source))
+    if ends is not None and text and row['warned'] != ends and notify("The key of Kazeni's package source", text):
+        row['warned'] = ends
+        save()
+
+
+# The key of the source ----------------------------------------------------
+
+def has_news(looked, source):
+    """Whether the last check saw something about the key that root did not take over yet."""
+    known = known_key(source.fingerprint)
+    return bool(looked['key'] and known) and looked['key'] != hashlib.sha256(known[0]).hexdigest()
+
+
+def key_end(fingerprint):
+    """Until when this computer accepts releases, as far as it knows. None is for ever, 0 says that every signing key was
+    revoked, and -1 that the main key was."""
+    known = known_key(fingerprint)
+    if not known:
+        return None
+    with private_keyring(*known, trusted=fingerprint) as (keyring, _):
+        lines = subprocess.run(['gpg', '--homedir', keyring, '--batch', '--no-autostart', '--with-colons', '--list-keys'],
+                               capture_output=True, text=True, errors='replace').stdout.splitlines()
+    main, *others = [line.split(':') for line in lines if line.startswith(('pub:', 'sub:'))]
+    if main[1] == 'r':
+        return -1
+    # A small s means that this key signs. A key without an end has an empty field.
+    end = max((int(key[6] or YEAR_3000) for key in others if 's' in key[11] and key[1] != 'r'), default=0)
+    # A main key that can sign too is the last choice of scripts/package_source.py, so it must not hide that the others end.
+    if 's' in main[11] and end < time.time():
+        end = YEAR_3000
+    end = min(end, int(main[6] or YEAR_3000))
+    return None if end == YEAR_3000 else end
+
+
+def key_words(ends, news):
+    """What the end of the key means here. The Store and the installed packages do not depend on it."""
+    if ends == -1:
+        return ('The owner of the package source revoked its main key, so this computer accepts nothing from it any more. If '
+                f'the owner announced a new key, add the source again with its fingerprint. {LEAVE}')
+    if ends is None or ends > time.time() + KEY_WARNING:
+        return '' if not news else ('The package source has news about its key. Install updates once, also if no new '
+                                    'version is ready.')
+    if news:
+        return ('The package source has news about its key, and what this computer knows of it '
+                f"{'ends soon' if ends > time.time() else 'does not count any more'}. Install updates now.")
+    if ends > time.time():
+        return (f'This computer can check new releases until {local(ends)}. Then the key of the package source ends. The '
+                f'next release should bring a later date. {LEAVE}')
+    return (f"The key of the package source {f'ended on {local(ends)}' if ends else 'was revoked'}, so this computer "
+            f'accepts no new release now. Install updates to look for a new key. {LEAVE}')
+
+
 # Status -------------------------------------------------------------------
 
 def status():
     """What anyone may know about this system. It reads local files only."""
     source = configured_source()
-    result = dict(version=None, available=None, held=False, source=None, checked=False, signed=None, failed=None,
-                  unfinished=UNFINISHED.exists(), image=None, image_problem=None)
+    looked = last_check(source)
+    # An update looks at the source too, so an older check that failed says nothing any more.
+    if source and RELEASE.exists() and (updated := int(RELEASE.stat().st_mtime)) > (looked['tried'] or 0):
+        looked.update(tried=updated, checked=updated, error=None)
     installed = installed_package()
-    result['version'] = installed
+    ready = is_ready(looked['release'], installed)
+    arch = pinned()
+    result = dict(version=installed, arch=arch, source=None, failed=None, unfinished=UNFINISHED.exists(),
+                  switched=SWITCHED.exists(), removing=REMOVING.exists(), wanted=checks_wanted(), key='', old=None,
+                  ready=looked['release']._asdict() if ready else None, held=ready and is_held(),
+                  checked=looked['checked'], tried=looked['tried'], error=looked['error'], image=None, image_problem=None)
     if source:
         result['source'] = dict(server=source.server, local=not ADDRESS.fullmatch(source.server),
                                 fingerprint=source.fingerprint)
-        listed = subprocess.run(['pacman', '-Sl', REPOSITORY], capture_output=True, text=True).stdout.splitlines()
-        offered = [line.split()[2] for line in listed if line.split()[1:2] == [OURS[0]]]
-        result['checked'] = bool(offered)
-        if offered and compare(offered[0], installed) > 0:
-            result['available'] = offered[0]
-            waiting = subprocess.run(['pacman', '-Qu', OURS[0]], capture_output=True, text=True).stdout
-            result['held'] = waiting.rstrip().endswith('[ignored]')
-        try:
-            result['signed'] = json.loads(SEEN.read_text())['signed']
-        except (OSError, ValueError, KeyError):
-            pass
-    try:
-        result['failed'] = json.loads((STATE / 'migrations.json').read_text())['failed']
-    except (OSError, ValueError, KeyError):
-        pass
+        published = load(RELEASE).get('published')
+        result['published'] = published if type(published) is int else None
+        result['key'] = key_words(key_end(source.fingerprint), has_news(looked, source))
+        newest = max(filter(None, (arch, looked['release'] and looked['release'].arch)), default=None)
+        if newest and (date.today() - date.fromisoformat(newest)).days > OLD:
+            result['old'] = newest
+    failed = load(STATE / 'migrations.json').get('failed')
+    result['failed'] = failed if isinstance(failed, dict) else None
     try:
         result['image'] = image_tools().check(GUEST_IMAGE)
     except FileNotFoundError:
@@ -1640,35 +2490,70 @@ def status():
 def explain(row):
     """The same few sentences for Settings, the Store and Terminal."""
     version, source, failed, image = row['version'].rpartition('-')[0], row['source'], row['failed'], row['image']
-    if row['available']:
-        new, old = row['available'], row['version']
-        if new.rpartition('-')[0] != version:  # Otherwise only the number of the package tells them apart.
-            new, old = new.rpartition('-')[0], version
-        state = f'Kazeni {new} is waiting. Kazeni {old} is installed.'
+    here = f"Kazeni {version} is installed" + (f" with the Arch packages of {day(row['arch'])}." if row['arch'] else '.')
+    if ready := row['ready']:
+        new = ready['version'].rpartition('-')[0]
+        if new == version and ready['version'] != row['version']:  # Only the number of the package tells them apart.
+            new, here = ready['version'], here.replace(version, row['version'], 1)
+        state = (f"{'An urgent update is ready: ' if ready['urgent'] else ''}Kazeni {new}"
+                 f"{'' if ready['urgent'] else ' is ready'}, with the Arch packages of {day(ready['arch'])}. {here}")
         if row['held']:
-            state += ' It is not installed by updates, because IgnorePkg in /etc/pacman.conf names it.'
-    elif source and row['checked']:
-        state = f'Kazeni {version} is installed. The local lists have no newer version.'
+            state += f' Updates cannot install it, because IgnorePkg in {PACMAN_CONF} holds back Kazeni.'
     elif source:
-        state = f'Kazeni {version} is installed. The next update asks its package source for a newer one.'
+        state = here
     else:
         state = f'Kazeni {version} is installed. Kazeni itself is not updated yet, because no package source for it is set.'
+    looked = ''
+    if source:
+        if row['checked']:
+            looked = f"Last checked on {local(row['checked'])}." + ('' if ready else ' This was the newest release.')
+        else:
+            looked = 'This account has not looked for updates yet.'
+        if row['error']:
+            looked = (f"The last check on {local(row['tried'])} failed. {row['error']}"
+                      + (f" The last one that worked was on {local(row['checked'])}." if row['checked'] else ''))
+        if not row['wanted']:
+            looked += ' The daily check is off.'
+        if row['old']:
+            looked += (f" The newest known release has the Arch packages of {day(row['old'])}. Later fixes from Arch come "
+                       f'with the next release. {LEAVE}')
     origin = '' if not source else ('Its packages come from a source that was copied to this computer.' if source['local']
                                     else f"Its packages come from {source['server']}")
-    problem = '' if not failed else (f"A step of the last update failed: {failed['name']}. {failed['message']} "
-                                     'It is tried again at the next start.')
+    problem = ''
     if row['unfinished']:
         problem = ('Packages are being changed now, or the last change did not finish. If no update is running, install '
                    'updates to repair it before you restart this computer.')
+    elif row['switched']:
+        problem = 'The last update did not finish. Install updates again, or go back with a recovery entry.'
+    elif failed:
+        problem = (f"A step of the last update failed: {failed.get('name')}. {failed.get('message')} "
+                   'It is tried again at the next start.')
+    elif row['removing']:
+        problem = 'The removal of the package source was interrupted. Install updates to finish it.'
+    elif row['arch'] and not source:
+        problem = (f"This computer still uses the Arch packages of {day(row['arch'])}, although no source brings newer "
+                   'ones. Install updates to follow Arch itself again.')
+    else:
+        problem = row['key']
+        if LEAVE in problem:
+            looked = looked.replace(f' {LEAVE}', '')  # Once is enough.
     machines = row['image_problem'] or f"Virtual machines use the image of Kazeni {image['version']}, built on {image['built']}."
-    return dict(state=state, origin=origin, problem=problem, machines=machines)
+    # These lists are old on purpose, so the Store must not call them out of date.
+    lists = (f"Kazeni {version} was tested with the Arch packages of {day(row['arch'])}. The Store installs apps from the "
+             'same day.') if source and row['arch'] else ''
+    return dict(state=state, checked=looked, origin=origin, problem=problem, machines=machines, lists=lists)
+
+
+def local(timestamp):
+    return datetime.fromtimestamp(timestamp).strftime('%-d %B %Y at %H:%M')
 
 
 def show_status(row):
     texts, source = row['texts'], row['source']
-    print('\n'.join(filter(None, (texts['state'], texts['problem'], texts['origin']))))
+    print('\n'.join(filter(None, (texts['state'], texts['problem'], texts['checked'], texts['origin']))))
     if source:
-        print(f"Key: {source['fingerprint']}" + (f"\nPackage list signed on {day(row['signed'])}" if row['signed'] else ''))
+        print(f"Key: {source['fingerprint']}"
+              + (f"\nThis release was published on {moment(row['published'])}" if row['published'] else ''))
     else:
         print('See docs/package-source.md in the source code of Kazeni.')
     print(texts['machines'])
@@ -1680,11 +2565,15 @@ def parse(arguments):
                         help='create a bootable checkpoint without upgrading packages')
     commands = parser.add_subparsers(dest='command')
     commands.add_parser('status').add_argument('--json', action='store_true')
+    # The timer of the desktop uses this: respect the setting, and tell the user once.
+    commands.add_parser('check').add_argument('--scheduled', action='store_true', help=argparse.SUPPRESS)
     actions = commands.add_parser('source').add_subparsers(dest='action', required=True)
     add = actions.add_parser('add')
     add.add_argument('place', metavar='SOURCE')
     actions.add_parser('remove')
-    actions.add_parser('builtin').add_argument('--check', type=Path)
+    builtin = actions.add_parser('builtin')
+    builtin.add_argument('--check', type=Path)
+    builtin.add_argument('--test', action='store_true', help='accept a key that is for tests only')
     image = commands.add_parser('guest-image')
     image.add_argument('image', type=Path, metavar='ISO')
     for command in (add, image):
@@ -1694,11 +2583,13 @@ def parse(arguments):
 
 def sweep():
     """Remove what a killed run left behind. Only one run at a time gets here."""
-    for folder, pattern in ((STATE, '.source-*'), (GUEST_IMAGE.parent, '.guest-*'), (CACHE, 'kazeni-lists-*')):
+    recover_lock()
+    for folder, pattern in ((STATE, '.source-*'), (REPO, '.new-*'), (GUEST_IMAGE.parent, '.guest-*'),
+                            (CACHE, 'kazeni-lists-*'), (RUNTIME, 'kazeni-previous-*')):
         for path in folder.glob(pattern):
             # The draft of source-seen.json matches too. It can stay, because the next one replaces it.
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
+            if path.is_dir() and not path.is_symlink() and path.stat().st_uid == os.geteuid():
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def interrupt(*_):
@@ -1713,9 +2604,13 @@ def main(arguments=None):
             print(json.dumps(row)) if args.json else show_status(row)
             return 0
         if args.command == 'source' and args.action == 'builtin':
-            builtin_source(args.check)
+            builtin_source(args.check, args.test)
+            return 0
+        if args.command == 'check':
+            check(args.scheduled)
             return 0
         root_uuid = installed_root()
+        os.umask(0o022)  # Pacman and the desktop read what root writes. Sudo can bring a stricter mask along.
         with private_lock(UPDATE_LOCK) as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1725,7 +2620,9 @@ def main(arguments=None):
             for number in (signal.SIGHUP, signal.SIGTERM):
                 signal.signal(number, interrupt)
             sweep()
+            adopt_key()
             if args.command == 'source':
+                check_repaired()
                 add_source(args.place, args.fingerprint) if args.action == 'add' else remove_source()
             elif args.command == 'guest-image':
                 replace_image(args.image.absolute(), args.fingerprint)
@@ -1737,9 +2634,6 @@ def main(arguments=None):
                 print(f'Recovery entry: {recovery}', flush=True)
             else:
                 update(root_uuid)
-    except WithoutKazeni as exc:
-        print(exc, file=sys.stderr)
-        return 1
     except (OSError, ValueError, UpdateError, subprocess.CalledProcessError, KeyboardInterrupt, EOFError) as exc:
         print(f'Kazeni update stopped: {exc or "interrupted"}', file=sys.stderr)
         return 1

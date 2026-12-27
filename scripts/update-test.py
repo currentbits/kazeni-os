@@ -1,22 +1,32 @@
 #!/usr/bin/env python3
-"""Update an installed Kazeni system to a pretend next version and roll it back, in a disposable machine.
+"""Update an installed Kazeni system to pretend next versions and roll it back, in a disposable machine.
 
-The trial installs the image, builds package repositories with keys made for this run, and serves them on this
-computer's loopback address. It has three parts, each on its own copy of the installed disk:
+The trial installs the image, builds package sources with keys made for this run, and serves them on this computer's
+loopback address. Each release names a later day of Arch than the image. The parts of the trial are:
 
-version   shows that bad repositories are refused, updates the system, signs in twice and boots the recovery entry
-kernel    goes back to older packages of Arch with an older kernel, stops the next update with Ctrl+C while the boot
-          image is made and repairs that. Then it boots the recovery entry with the older kernel, shows that the Store
-          and the updater change nothing there, and starts the repaired main system
-restore   updates an older Arch, destroys that system, boots the recovery entry and makes it the main system with the
-          commands of docs/recovery.md
+  sources     build two releases, and copies that each have one thing wrong
+  install     install the image
+  guest-image replace the image for virtual machines
+  kernel      go back to an older kernel, stop the next update with Ctrl+C while the boot image is made, and repair that.
+              Then boot the recovery entry with the older kernel, show that the Store and the updater change nothing
+              there, and start the repaired main system
+  restore     update an older Arch, destroy that system, boot the recovery entry and make it the main system with the
+              commands of docs/recovery.md
+  update      the notice, every refusal before an update, and the update of Arch and Kazeni together
+  signed-in   the desktop after it, the Store, a server that mixes two releases, a replaced and a revoked signing key,
+              a half finished upload
+  recovery    boot the entry from before the update
+  mirrors     interrupt the removal of the source, finish it, and follow the current mirrors of Arch
+  back        add the source again and go back to the tested set
+  key         move the clock to the end of the signing key and past it, and renew the key without a new release
 
-It ends with PASS, or with the first step that failed. The screens and the reports of the machine are in the output
-directory. The machine needs the internet for the packages of Arch.
+Each part goes on with the disk of the one before, but guest-image, kernel and restore have their own copies of the
+installed disk, which are deleted afterwards. It ends with PASS, or with the first step that failed. The screens and
+the reports of the machine are in the output directory. The machine needs the internet for the packages of Arch. The
+signing key of the second release is valid for 16 days, so finish a trial that you do in parts within two weeks.
 """
 import argparse
 from datetime import date, timedelta
-from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -26,9 +36,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -45,12 +56,37 @@ echo "version $(pacman -Q kazeni | cut -d' ' -f2) $(pacman -Q kazeni-desktop | c
 echo "stated $(cat /etc/kazeni-installed) $(. /etc/os-release; echo "$ID $ID_LIKE $VERSION_ID")"
 echo "root $(findmnt -no FSROOT /)"
 echo "checkpoints $(ls /boot/loader/entries | grep -c kazeni-recovery)"
-echo "lists $(cat /var/lib/pacman/sync/kazeni.db* /var/lib/kazeni/source-seen.json 2>/dev/null | sha256sum | cut -c1-16)"
+echo "packages $(pacman -Q | sha256sum | cut -c1-16)"
+echo "lists $(cd /var/lib/pacman/sync; sha256sum *.db* | sha256sum | cut -c1-16)"
+echo "servers $(cat /etc/pacman.conf /etc/pacman.d/kazeni.conf /etc/pacman.d/mirrorlist | sha256sum | cut -c1-16)"
+echo "unfinished $(ls /var/lib/kazeni | grep -E "^(unfinished|switched.json)$" | tr "\n" " ")"
 echo "system-runs $(cat /etc/kazeni-trial 2>/dev/null | wc -l)"
 echo "user-runs $(cat /home/tester/kazeni-trial 2>/dev/null | wc -l)"
 echo "live $(pacman -Qq kazeni-live 2>/dev/null)"
 """
-# Files of Kazeni that no package owns. Programs create the .cache files on every Arch system.
+# The power goes in the middle of `source remove`, in front of the named step of the installed updater.
+CUT = r"""
+python3 -B - {step} <<'END'
+import importlib.machinery, importlib.util, os, signal, sys
+loader = importlib.machinery.SourceFileLoader("update", "/usr/local/bin/kazeni-update")
+update = importlib.util.module_from_spec(importlib.util.spec_from_loader("update", loader))
+loader.exec_module(update)
+getattr(update, sys.argv[1])  # The step must exist.
+setattr(update, sys.argv[1], lambda *_, **__: os.kill(os.getpid(), signal.SIGKILL))
+update.main(["source", "remove"])
+END
+echo "cut $?"
+"""
+# Every installed package must have the version of the lists. The list of Kazeni counts before those of Arch.
+TESTED = r"""
+pacman -Sl kazeni core extra | awk 'NR == FNR { have[$1] = $2; next } !($2 in seen) { seen[$2] = 1
+    if ($2 in have) { count++; if (have[$2] != $3) print "different", $2, have[$2], $3 } }
+    END { print "compared", count }' <(pacman -Q) -
+grep ^Server /etc/pacman.d/mirrorlist
+pacman -Q linux hyprland qt6-base quickshell systemd
+"""
+AS_USER = ("runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$(id -u tester) "
+           "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u tester)/bus ")
 BOOT = r"""
 kernel=$(pacman -Qlq linux | grep "/vmlinuz$"); version=$(basename "$(dirname "$kernel")")
 echo "installed $version"
@@ -62,6 +98,7 @@ echo "marker $(test -e /var/lib/kazeni/unfinished && echo yes || echo no)"
 """
 # An older day of Arch gives the next update something to do. These have few dependencies.
 OLDER = "linux git fish nano"
+# Files of Kazeni that no package owns. Programs create the .cache files on every Arch system.
 UNOWNED = r"""
 pacman -Qlq | sed 's,/$,,' | sort -u > /tmp/owned
 find /usr /opt /etc /var/lib/kazeni -xdev -type f -o -xdev -type l | sort > /tmp/present
@@ -71,6 +108,7 @@ INSTALLER_FILES = {  # Settings that the installer or the updater wrote for this
     "/etc/kazeni-installed", "/etc/mkinitcpio.conf.d/kazeni.conf", "/etc/sudoers.d/kazeni-admin",
     "/etc/pacman.d/kazeni.conf", "/opt/kazeni/out/guest.iso",
     "/var/lib/kazeni/migrations.json", "/var/lib/kazeni/migrations.lock",
+    "/etc/fonts/conf.d/64-kazeni-cjk.conf",  # A link that fontconfig's hook makes once, so that it stays away when it is deleted.
 }
 
 
@@ -83,10 +121,12 @@ class Server(ThreadingHTTPServer):
     """Serves one repository and the steps to the machine, and takes the reports of the steps."""
     daemon_threads = True
 
-    def __init__(self, output, image):
-        super().__init__(("127.0.0.1", 0), Handler)
+    def __init__(self, output, image, port):
+        # The same port in every part, because the installed system remembers the address.
+        super().__init__(("127.0.0.1", port), Handler)
         self.address = f"10.0.2.2:{self.server_port}"  # The loopback address of this computer, seen from the machine.
         self.output, self.image, self.repository, self.steps, self.reports = output, image, None, {}, {}
+        self.asked = []  # The files of the source that the machine wanted.
         self.started = set()
         self.news = threading.Condition()
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -108,9 +148,11 @@ class Handler(BaseHTTPRequestHandler):
                 content = b"" if name in self.server.started else b"go"
                 self.server.started.add(name)
                 self.server.news.notify_all()
-        elif kind == "kazeni" and self.server.repository and re.fullmatch(r"[A-Za-z0-9._+-]+", name):
-            path = self.server.repository / name
-            content = path.read_bytes() if path.is_file() else None
+        elif kind == "kazeni":
+            self.server.asked.append(name)
+            path = (self.server.repository / name).resolve() if self.server.repository else None
+            if path and path.is_relative_to(self.server.repository.resolve()) and path.is_file():
+                content = path.read_bytes()
         elif kind == "image" and name in SIGNATURES:
             path = self.server.image.with_name(name)
             content = path.read_bytes() if path.is_file() else None
@@ -135,13 +177,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Trial:
-    def __init__(self, machine, server, new, old):
-        self.machine, self.server, self.new, self.old = machine, server, new, old
+    def __init__(self, machine, server, plan):
+        self.machine, self.server, self.plan = machine, server, plan
+        self.password, self.phrase, self.recovery = plan["secrets"]
+        self.add = f"kazeni-update source add http://{server.address}/kazeni"
 
-    def type(self, text):
-        """Install-test types only what it needs itself. This adds the characters of the commands here."""
-        keys = {":": ("shift", "semicolon"), "|": ("shift", "backslash"), "_": ("shift", "minus"), ";": ("semicolon",)}
-        self.machine.send(*[keys.get(part, part) for part in re.split(r"([:|_;])", text) if part])
+    def source(self, name):
+        return self.plan["work"] / "sources" / name
 
     def start(self, name, script):
         """Run a script in the open terminal, with the keyboard as its input."""
@@ -151,7 +193,7 @@ class Trial:
         # The script starts once, also if it was typed twice.
         server.steps[name] = f'[ "$(curl -s http://{server.address}/start/{name})" = go ] || exit\n{script}'
         for _ in range(4):
-            self.type(f"clear\ncurl -s {server.address}/step/{name} -o s; bash s\n")
+            self.machine.send(f"clear\ncurl -s {server.address}/step/{name} -o s; bash s\n")
             with server.news:
                 if server.news.wait_for(lambda: name in server.started, 15):
                     return
@@ -190,19 +232,63 @@ class Trial:
     def become_root(self, name, password):
         self.machine.send("sudo -i\n")
         self.machine.expect(name, "password for tester")
-        self.machine.send(password, "\n", 2)
+        # The screen locks after five minutes without a key. A slow download takes longer, and the next keys must reach Terminal.
+        self.machine.send(password, "\n", 2, "pkill -x hypridle\n", 1)
 
-    def refused(self, name, repository, reason, before, *, command="kazeni-update", changes=()):
+    def refused(self, name, repository, reason, before, *, command="kazeni-update", changes=(), timeout=180):
         """The updater must stop with this reason and leave the system as it was."""
-        self.server.repository = repository
-        report = self.step(name, f'{command}; echo "status $?"\n{STATE}', 180)
+        self.server.repository = repository and self.source(repository)
+        report = self.step(name, f'{command}; echo "status $?"\n{STATE}', timeout)
         require("status 1" in report and reason in " ".join(report.split()), f"{name}: expected {reason!r}")
         after = dict(line.partition(" ")[::2] for line in report.split("status 1", 1)[1].strip().splitlines())
         different = {key for key in before if before[key] != after.get(key)}
-        # Arch may have published something since the image was built. It does not wait for the source of Kazeni.
-        allowed = {*changes, *(["checkpoints"] if "Updates: " in report else [])}
-        require(different <= allowed, f"{name}: {different} changed")
+        require(different <= set(changes), f"{name}: {different} changed")
         print(name, "refused", flush=True)
+        return after
+
+    def tested(self, name, arch):
+        """Everything is exactly as in the release, and pacman stays there."""
+        report = self.step(name, TESTED + 'pacman -Syu --noconfirm | tail -n 2; echo "status $?"', 120)
+        compared = int(re.search(r"^compared (\d+)", report, re.M)[1])
+        require("different" not in report and compared > 400, f"{name}: the packages are not the tested ones")
+        require(f"/repos/{arch.replace('-', '/')}/" in report, f"{name}: the servers are not those of {arch}")
+        require("there is nothing to do" in report, f"{name}: a manual pacman -Syu would leave the tested set")
+
+    def update(self, name, version, timeout=1200):
+        """Update as a person does, with pacman's question."""
+        # The pointer can cover a line in the middle of the screen, so the end is reported and not read.
+        self.start(name, f"kazeni-update; curl -sT /etc/kazeni-installed http://{self.server.address}/report/{name}\n")
+        self.machine.expect(f"{name}-question", "Proceed with installation", 240)
+        self.machine.send("\n")
+        require(self.reported(name, timeout).strip() == version, "The update did not finish")
+
+    def clock(self, moment):
+        """Set the clock of the machine. It is right again after a restart, because the machine starts with this one's."""
+        return f"timedatectl set-ntp false; date --utc --set=@{moment}; "
+
+    def look(self):
+        """The daily check, now. Its timer waits up to an hour, and a clock that moves can start it too, so that the limit of
+        four starts in twelve hours would be reached."""
+        return f"{AS_USER} systemctl --user reset-failed kazeni-update-check; {AS_USER} systemctl --user start kazeni-update-check"
+
+    def click_mark(self, frame):
+        """Find the mark of an urgent release in the bar by its colour, and click on it."""
+        screen = Image.open(frame).convert("RGB")
+        warn = 0xF2, 0xCF, 0x7E
+        spots = [x for x in range(screen.width) for y in range(30)
+                 if max(abs(a - b) for a, b in zip(screen.getpixel((x, y)), warn)) < 24]
+        require(spots, "The bar has no mark of an urgent release")
+        move = f"hl.dsp.cursor.move({{ x = {(spots[0] + spots[-1]) // 2}, y = 17 }})"
+        self.step("pointer", f"(sleep 5; {AS_USER} hyprctl --instance 0 dispatch '{move}') >/dev/null 2>&1 &")
+        self.machine.send(("meta_l", "2"), 7)
+        with vm.monitor(self.machine.path) as stream:
+            for down in (True, False):
+                vm.qmp_command(stream, "input-send-event", events=[dict(type="btn", data=dict(down=down, button="left"))])
+                time.sleep(.2)
+
+    def off(self):
+        self.machine.send("sync\nsystemctl poweroff\n")
+        self.machine.guest.wait(timeout=90)
 
     def guest_image(self, installed, before):
         """Replace the image for virtual machines with the same ISO, as if its owner had built it again."""
@@ -224,16 +310,37 @@ class Trial:
                 "The image was not replaced")
 
 
-def sign(key, path):
-    subprocess.run(["gpg", "--batch", "--yes", "--local-user", key, "--detach-sign", "--", path], check=True)
+class Keys:
+    """The main key, as on the owner's offline computer, and a build computer that only gets signing keys."""
 
+    def __init__(self, folder):
+        self.main, self.build = folder / "main", folder / "build"
 
-def make_key(name):
-    subprocess.run(["gpg", "--batch", "--quiet", "--passphrase", "", "--quick-generate-key", f"{name}@localhost",
-                    "ed25519", "sign", "1d"], check=True)
-    listed = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-secret-keys", f"{name}@localhost"],
-                                     text=True)
-    return re.search(r"^fpr:+([0-9A-F]{40}):", listed, re.M)[1]
+    def gpg(self, home, *args, data=None):
+        return subprocess.run(["gpg", "--homedir", home, "--batch", "--yes", "--quiet", "--pinentry-mode", "loopback",
+                               "--passphrase", "", *args], check=True, stdout=subprocess.PIPE, input=data).stdout
+
+    def listed(self, home):
+        return [line.split(":")[9] for line in self.gpg(home, "--with-colons", "--list-keys").decode().splitlines()
+                if line.startswith("fpr:")]
+
+    def create(self, home, name):
+        home.mkdir(mode=0o700, parents=True)
+        self.gpg(home, "--quick-generate-key", f"{name} (TEST ONLY)", "ed25519", "cert", "never")
+        self.fingerprint = self.listed(home)[0]
+
+    def add_signing_key(self, days=30):
+        self.gpg(self.main, "--quick-add-key", self.fingerprint, "ed25519", "sign", f"{days}d")
+        signer = self.listed(self.main)[-1]
+        self.build.mkdir(mode=0o700, exist_ok=True)
+        self.gpg(self.build, "--import", data=self.gpg(self.main, "--export-secret-subkeys", f"{signer}!"))
+        return signer
+
+    def revoke(self, number):
+        subprocess.run(["gpg", "--homedir", self.main, "--no-tty", "--quiet", "--pinentry-mode", "loopback", "--passphrase",
+                        "", "--command-fd", "0", "--edit-key", self.fingerprint], check=True, stdout=subprocess.DEVNULL,
+                       input=f"key {number}\nrevkey\ny\n0\n\ny\nsave\n".encode())
+        self.gpg(self.build, "--import", data=self.gpg(self.main, "--export"))
 
 
 def change(path, old, new):
@@ -242,8 +349,8 @@ def change(path, old, new):
     path.write_text(text.replace(old, new))
 
 
-def pretend(folder, installed, version):
-    """Copy the source under another version, with one visible change and three migrations."""
+def pretend(folder, installed, version, arch, first):
+    """Copy the source under another version and day of Arch. The first one has a visible change and three migrations."""
     names = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True).split("\0")
     for name in filter(None, names):
         source, target = ROOT / name, folder / name
@@ -252,28 +359,32 @@ def pretend(folder, installed, version):
             shutil.copy2(source, target, follow_symlinks=False)
     for path in [folder / "packaging/PKGBUILD", *(folder / "kazeni").glob("*.py")]:
         path.write_text(path.read_text().replace(installed, version))
+    (folder / "packaging/arch-date").write_text(arch + "\n")
     change(folder / "desktop/system_ui.py", 'self.card(page, "Kazeni OS")', f'self.card(page, "{MARK}")')
     steps = {
         f"system/{version}-01-trial": "echo done >> /etc/kazeni-trial",
         f"user/{version}-01-trial": 'echo done >> "$HOME/kazeni-trial"',
         # Fails until the owner repairs the cause. It must neither block the sign-in nor stay hidden.
-        # It takes longer than systemd's own limit for a unit that restarts in a loop.
-        f"user/{version}-02-needs-repair": '[[ -e $HOME/repaired ]] || { sleep 4; echo "The trial wants a file."; exit 1; }',
+        f"user/{version}-02-needs-repair": '[[ -e $HOME/repaired ]] || { echo "The trial wants a file."; exit 1; }',
     }
-    for name, line in steps.items():
+    for name, line in steps.items() if first else ():
         path = folder / "packaging/migrations" / name
         path.write_text(f"#!/bin/bash\nset -eu\n{line}\n")
         path.chmod(0o755)
+    # build-repository takes only what is committed.
+    for command in (("init", "-q"), ("add", "-A"), ("-c", "user.name=trial", "-c", "user.email=trial@localhost", "commit",
+                                                    "-qm", version)):
+        subprocess.run(["git", "-C", folder, *command], check=True)
     return folder
 
 
-def build(source, key, target):
+def build(source, keys, target, *flags):
     log = target.with_suffix(".log")
     with log.open("w") as stream:
-        status = subprocess.run([source / "scripts/build-repository", "--key", key, target], stdout=stream,
-                                stderr=subprocess.STDOUT).returncode
-    require(status == 0, f"The repository was not built. See {log}")
-    return target
+        status = subprocess.run([source / "scripts/build-repository", "--test", *flags, "--key", keys.fingerprint, target],
+                                stdout=stream, stderr=subprocess.STDOUT, env=dict(os.environ, GNUPGHOME=keys.build)).returncode
+    require(status == 0, f"The source was not built. See {log}")
+    shutil.rmtree(source)
 
 
 def copy(source, target):
@@ -281,211 +392,155 @@ def copy(source, target):
     return target
 
 
-def replace_signature(repository, names, key):
-    for name in names:
-        # The copies are links to the files of the good repository, so never write into one.
-        (repository / f"{name}.sig").unlink()
-        sign(key, repository / name)
+def replace(path, content):
+    """The copies are links to the files of the good source, so never write into one."""
+    path.unlink()
+    path.write_bytes(content)
 
 
-def repositories(folder, installed, new, old, quickshell):
-    """Build the good repository, an older version, and copies that each have one thing wrong."""
-    key, other = make_key("trial"), make_key("intruder")
-    # Compiled once at most. The second build takes it from the first one.
-    for job in (new, old):
-        (folder / job).mkdir()
-    if quickshell:
-        for job in (new, old):
-            for path in quickshell.glob("quickshell-*.pkg.tar.zst"):
-                shutil.copy2(path, folder / job)
-                sign(key, folder / job / path.name)  # A build uses only what its own key has signed.
-    with ThreadPoolExecutor(2 if quickshell else 1) as pool:
-        good, older = pool.map(lambda job: build(pretend(folder / f"source-{job}", installed, job), key, folder / job),
-                               (new, old))
-    lists = ("kazeni.db", "kazeni.files")
-    result = dict(good=good, older=older, key=key)
-    result["wrong_key"] = copy(good, folder / "wrong-key")
-    replace_signature(result["wrong_key"], lists, other)
-    result["bad_list"] = copy(good, folder / "bad-list")
-    for name in lists:  # Another list below the old signature.
-        (result["bad_list"] / name).unlink()
-        shutil.copyfile(older / name, result["bad_list"] / name)
-    result["wrong_package"] = copy(good, folder / "wrong-package")
-    replace_signature(result["wrong_package"], [path.name for path in good.glob("*.pkg.tar.zst")], other)
-    result["replayed"] = copy(good, folder / "replayed")
+def restate(source, target, keys, home, signer, key=None, **changes):
+    """A copy of a source whose release says something else."""
+    row = json.loads((source / "release.json").read_text())
+    words = json.loads(row["statement"])
+    for name, value in changes.items():
+        words["databases"].update({name: value}) if name in words["databases"] else words.update({name: value})
+    row["statement"] = json.dumps(words)
+    row["signature"] = keys.gpg(home, "--local-user", f"{signer}!", "--armor", "--detach-sign",
+                                data=row["statement"].encode()).decode()
+    row["key"] = key or row["key"]
+    replace(copy(source, target) / "release.json", json.dumps(row).encode())
+
+
+def signing_end(keys, signer):
+    """When a signing key ends, from the list of the build computer."""
+    rows = [line.split(":") for line in keys.gpg(keys.build, "--with-colons", "--list-keys").decode().splitlines()]
+    return next(int(rows[index - 1][6]) for index, row in enumerate(rows) if row[0] == "fpr" and row[9] == signer)
+
+
+def sources(plan, quickshell):
+    """Build two good sources, and copies that each have one thing wrong."""
+    folder, keys, intruder = plan["work"] / "sources", Keys(plan["work"] / "keys"), Keys(plan["work"] / "keys/intruder")
+    folder.mkdir()
+    keys.create(keys.main, "Kazeni trial")
+    first = keys.add_signing_key()
+    intruder.create(intruder.main, "Intruder")
+    stranger = intruder.add_signing_key()
+    stolen = keys.gpg(keys.main, "--export-secret-subkeys", f"{first}!")
+    plan["key"] = keys.fingerprint
+    good, new, next_one, arch = folder / "good", plan["new"], plan["next"], plan["arch"]
+    if quickshell:  # The same package from an earlier source, instead of compiling it for some minutes.
+        (good / "0.0.0-0").mkdir(parents=True)
+        for path in quickshell.glob("quickshell-*.pkg.tar.zst"):
+            path = shutil.copy2(path, good / "0.0.0-0")
+            keys.gpg(keys.build, "--local-user", f"{first}!", "--detach-sign", path)  # A build uses only what its key signed.
+    build(pretend(folder / "source", plan["installed"], new, arch, True), keys, good, "--urgent")
+    shutil.rmtree(good / "0.0.0-0", ignore_errors=True)
+    old_key = json.loads((good / "release.json").read_text())["key"]
+    place = f"{new}-1"
+
+    restate(good, folder / "other-key", intruder, intruder.build, stranger, intruder.gpg(intruder.main, "--armor", "--export")
+            .decode())
+    restate(good, folder / "forged", intruder, intruder.build, stranger)
+    changed = json.loads((good / "release.json").read_text())
+    changed["statement"] = changed["statement"].replace(arch, plan["day"])
+    replace(copy(good, folder / "changed") / "release.json", json.dumps(changed).encode())
+    now = int(time.time())
+    restate(good, folder / "older-kazeni", keys, keys.build, first, version="0.1.0-1", published=now)
+    restate(good, folder / "other-arch-list", keys, keys.build, first, core="0" * 64)
+    # The list is complete and signed, but it is not the one of this release.
+    restate(good, folder / "other-list", keys, keys.build, first, kazeni="0" * 64)
+    (copy(good, folder / "no-list") / place / "kazeni.db").unlink()
+    (copy(good, folder / "no-package") / place / f"kazeni-desktop-{place}-any.pkg.tar.zst").unlink()
+    for path in (copy(good, folder / "wrong-package") / place).glob("kazeni-*.pkg.tar.zst"):
+        replace(path.with_name(path.name + ".sig"), intruder.gpg(intruder.build, "--detach-sign", "--output", "-", path))
+
+    # The second release has another signing key, and the first key is revoked.
+    copy(good, folder / "good-2")
     time.sleep(2)
-    replace_signature(good, lists, key)
-    # Signed after everything else, so only its version number gives it away.
-    time.sleep(2)
-    replace_signature(older, lists, key)
-    return result
+    # Computers warn 14 days before the end. The last part moves the clock there, and the certificates of the archive of
+    # Arch must still be valid then.
+    second = keys.add_signing_key(16)
+    plan["ends"] = signing_end(keys, second)
+    keys.revoke(1)
+    # A build does not believe the revoked key either, and would compile Quickshell once more.
+    for path in (folder / "good-2" / place).glob("quickshell-*.pkg.tar.zst"):
+        replace(path.with_name(path.name + ".sig"),
+                keys.gpg(keys.build, "--local-user", f"{second}!", "--detach-sign", "--output", "-", path))
+    build(pretend(folder / "source", plan["installed"], next_one, arch, False), keys, folder / "good-2")
+    good, place = folder / "good-2", f"{next_one}-1"
+    (copy(good, folder / "no-list-2") / place / "kazeni.db").unlink()
+    (copy(good, folder / "no-package-2") / place / f"kazeni-desktop-{place}-any.pkg.tar.zst").unlink()
+    now = int(time.time())
+    restate(good, folder / "earlier-day", keys, keys.build, second, arch=plan["day"], published=now)
+    restate(good, folder / "replayed", keys, keys.build, second, published=now - 86400)
+    # GnuPG itself refuses to sign with a revoked key, but a thief has a copy that does not know about it.
+    thief = plan["work"] / "keys/thief"
+    thief.mkdir(mode=0o700)
+    keys.gpg(thief, "--import", data=stolen)
+    restate(good, folder / "revoked", keys, thief, first, old_key, published=now, version="9.0.0-1")
+    # The first release says what it always said, but its folder has the second one, signed with the stolen first key.
+    mixed = copy(folder / "good", folder / "mixed") / f"{new}-1"
+    shutil.rmtree(mixed)
+    copy(good / place, mixed)
+    for path in mixed.glob("*.sig"):
+        replace(path, keys.gpg(thief, "--local-user", f"{first}!", "--detach-sign", "--output", "-", path.with_suffix("")))
+
+    # The second key gets a later end, without a new release.
+    keys.gpg(keys.main, "--quick-set-expire", keys.fingerprint, "90d", second)
+    renewed = plan["work"] / "keys/renewed.asc"
+    renewed.write_bytes(keys.gpg(keys.main, "--armor", "--export", keys.fingerprint))
+    subprocess.run([sys.executable, ROOT / "scripts/package_source.py", "publish-key", renewed, copy(good, folder / "renewed")],
+                   check=True, stdout=subprocess.DEVNULL)
+    for home in (keys.main, keys.build, intruder.main, intruder.build, thief):
+        subprocess.run(["gpgconf", "--homedir", home, "--kill", "gpg-agent"], check=False)
 
 
-def before_update(trial, repos, password, phrase, installed):
+def replaced_image(trial):
     machine = trial.machine
-    with machine.boot("before"):
-        machine.login(password, phrase)
+    with machine.boot("guest-image"):
+        machine.login(trial.password, trial.phrase)
         machine.expect("welcome", "Make Kazeni yours", 90)
         machine.send(("meta_l", "q"), 2)
-        trial.terminal("before-terminal")
-        # Closing the first-start window does not end it, so it would open again after each sign-in.
-        trial.step("skip-first-start", "echo 1 > ~/.local/state/kazeni/welcome-complete")
-        report = trial.step("status-without-source", "kazeni-update status; fastfetch; cat /etc/issue")
-        require("Kazeni itself is not updated yet" in report, "The status must say that Kazeni is not updated yet")
-        trial.become_root("before-sudo", password)
-        unowned = set(trial.step("unowned", UNOWNED).split("\n")) - INSTALLER_FILES - {""}
-        require(not unowned, f"No package owns {sorted(unowned)}")
-        before = trial.state("state-before")
-        require(before["version"] == f"{installed}-1 {installed}-1", "The installed version is unexpected")
-        require(before["stated"] == f"{installed} kazeni arch {installed}", "The system does not state its version")
-        require(before["live"] == "", "The live package is still installed")
-
-        trial.guest_image(installed, before)
-        trial.server.repository = repos["good"]
-        add = f"kazeni-update source add http://{trial.server.address}/kazeni"
-        trial.refused("wrong-fingerprint", repos["good"], "The fingerprint is different", before,
-                      command=f"{add} --fingerprint {'0' * 40}")
-        trial.start("add-source", f"{add}\n")
-        machine.expect("fingerprint", "whoever holds this key")
-        machine.send(repos["key"], "\n")
-        time.sleep(8)
-        machine.capture("source-added")
-        report = trial.step("status-with-source", "kazeni-update status")
-        require(repos["key"] in report and trial.server.address in report, "The source was not added")
-
-        trial.refused("wrong-key", repos["wrong_key"], "is not signed by the key", before)
-        trial.refused("bad-list", repos["bad_list"], "is not signed by the key", before)
-        trial.refused("older-version", repos["older"], "The older version was refused", before)
-        # The list is right here, so this stops only at the packages.
-        trial.refused("wrong-package", repos["wrong_package"], "Its packages could not be fetched, or they were refused",
-                      before, command="yes | kazeni-update")
-
-        trial.server.repository = repos["good"]
-        # The pointer can cover a line in the middle of the screen, so the end is reported and not read.
-        trial.start("updated-to", "kazeni-update; curl -sT /etc/kazeni-installed "
-                    f"http://{trial.server.address}/report/updated-to\n")
-        machine.expect("update-question", "Proceed with installation", 180)
-        machine.send("\n")
-        require(trial.reported("updated-to", 600).strip() == trial.new, "The update did not finish")
-        after = trial.state("state-after")
-        require(after["version"] == f"{trial.new}-1 {trial.new}-1", "The new version is not installed")
-        require(after["stated"] == f"{trial.new} kazeni arch {trial.new}", "The system does not state the new version")
-        require(after["system-runs"] == "1", "The migration of the system did not run once")
-        errors = trial.step("desktop-after", "runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$(id -u tester) "
-                                             "hyprctl --instance 0 configerrors")
-        require("error" not in errors.casefold() and "cannot" not in errors, "The running desktop shows errors")
-        report = trial.step("shell-after", "runuser -u tester -- env XDG_RUNTIME_DIR=/run/user/$(id -u tester) "
-                                           "qs -p /usr/share/kazeni/quickshell/shell.qml log --any-display | grep -c 'Configuration Loaded'")
-        require(report.strip() == "1", "The running shell loaded the new files, or its log is missing")
-        machine.send("sync\nsystemctl poweroff\n")
-        machine.guest.wait(timeout=60)
+        trial.terminal("guest-image-terminal")
+        trial.become_root("guest-image-sudo", trial.password)
+        trial.guest_image(trial.plan["installed"], trial.state("state-guest-image"))
 
 
-def after_update(trial, repos, password, phrase):
-    machine = trial.machine
-    with machine.boot("updated"):
-        machine.login(password, phrase)
-        # The pop-up lasts a few seconds. The bell in the bar keeps the message.
-        time.sleep(25)
-        machine.send(("meta_l", "n"))
-        try:
-            machine.expect("notice", "Kazeni update failed", 60)
-        except RuntimeError:
-            machine.send(("esc",), 1, ("meta_l", "ret"), 4)
-            trial.step("journal", "systemctl --user --no-pager --failed; journalctl -b --no-pager | tail -n 2000")
-            raise
-        machine.send(("esc",), 1)
-        trial.terminal("updated-terminal")
-        trial.step("identity", "fastfetch; kazeni doctor; bootctl list --no-pager")
-        report = trial.step("store-refuses", "kazeni-store-action plan remove kazeni")
-        require('"error"' in report and '"packages"' not in report, "The Store must not remove Kazeni")
-        report = trial.step("repaired", 'echo "attempts $(journalctl -b --no-pager | grep -c "needs-repair failed")"; '
-                            "touch ~/repaired; kazeni-migrate user; kazeni-migrate user; "
-                            "cat ~/.local/state/kazeni/migrations.json")
-        require("attempts 1\n" in report, "The failed migration must run once at a sign-in")
-        require('"failed": null' in report, "The repaired migration did not finish")
-        machine.send("clear\nkazeni-settings\n", 5, ("meta_l", "f"), 1, ("end",))
-        machine.expect("settings-updated", MARK)
-        machine.send(("meta_l", "q"), 2)
-        machine.send("clear\nkazeni-store\n", 6, ("meta_l", "f"), 2, ("end",), 3)
-        machine.capture("store-updated")
-        machine.send(("meta_l", "q"), 2)
-        trial.become_root("updated-sudo", password)
-        state = trial.state("state-updated")
-        require(state["stated"].split()[0] == trial.new, "The new version did not survive the reboot")
-        require((state["system-runs"], state["user-runs"]) == ("1", "1"), "A migration did not run exactly once")
-        trial.refused("replayed-list", repos["replayed"], "The older one was refused", state)
-        trial.server.repository = repos["good"]
-        report = trial.step("nothing-waiting", "kazeni-update; ls /boot/loader/entries", 180)
-        require("No updates are waiting" in report, "The second update must find nothing")
-        names = " ".join(path.name for path in repos["good"].iterdir())
-        report = trial.step("local-source", "mkdir /root/stick; cd /root/stick; for name in " + names + "; do curl -sfO "
-                            f"http://{trial.server.address}/kazeni/$name; done; kazeni-update source add /root/stick; "
-                            "rm -r /root/stick; kazeni-update; kazeni-update status", 180)
-        require("already trusts the key" in report and "No updates are waiting" in report
-                and "copied to this computer" in report, "The local source does not work")
-        trial.step("choose-recovery", "cd /boot/loader/entries; "
-                                      "bootctl set-oneshot $(ls kazeni-recovery*.conf | tail -1); bootctl list --no-pager")
-        machine.send("sync\nsystemctl poweroff\n")
-        machine.guest.wait(timeout=60)
-
-
-def rolled_back(trial, password, recovery, installed):
-    machine = trial.machine
-    with machine.boot("recovery"):
-        machine.login(password, recovery)
-        time.sleep(18)
-        trial.terminal("recovery-terminal")
-        state = trial.state("state-recovery")
-        require(state["root"].startswith("/kazeni-recovery-"), "This is not the recovery system")
-        require(state["version"] == f"{installed}-1 {installed}-1", "The previous version is not back")
-        require(state["stated"] == f"{installed} kazeni arch {installed}", "The system states another version")
-        require(state["system-runs"] == "0" and state["user-runs"] == "1", "The rollback kept or lost the wrong files")
-        machine.send("clear\nkazeni-settings\n", 5, ("meta_l", "f"), 1, ("end",), 4)
-        machine.capture("settings-recovery")
-        machine.send(("meta_l", "q"), 1)
-
-
-def started(trial, name, password, phrase, first=False):
-    trial.machine.login(password, phrase)
+def started(trial, name, first=False, phrase=None):
+    trial.machine.login(trial.password, phrase or trial.phrase)
     if first:
         trial.machine.expect(f"{name}-welcome", "Make Kazeni yours", 120)
         trial.machine.send(("meta_l", "q"), 2)
     else:
         time.sleep(15)
     trial.terminal(f"{name}-terminal")
-    trial.become_root(f"{name}-sudo", password)
+    trial.become_root(f"{name}-sudo", trial.password)
 
 
-def off(machine):
-    machine.send("sync\nsystemctl poweroff\n")
-    machine.guest.wait(timeout=90)
-
-
-def older_arch(trial, password, phrase):
+def older_arch(trial):
     machine = trial.machine
-    day = date.today() - timedelta(days=21)
+    day = date.fromisoformat(trial.plan["day"]) - timedelta(days=21)
     with machine.boot("older"):
-        started(trial, "older", password, phrase, first=True)
+        started(trial, "older", first=True)
         trial.step("skip-first-start", "echo 1 > /home/tester/.local/state/kazeni/welcome-complete")
         report = trial.facts("older-arch", f"""cp /etc/pacman.d/mirrorlist /root/mirrorlist
 echo 'Server = https://archive.archlinux.org/repos/{day:%Y/%m/%d}/$repo/os/$arch' > /etc/pacman.d/mirrorlist
 date +%T; pacman -Syy --noconfirm --noprogressbar && pacman -S --noconfirm --noprogressbar {OLDER}; date +%T
 cp /root/mirrorlist /etc/pacman.d/mirrorlist
-{BOOT}""", 420)
+{BOOT}""", 1200)
         require(report["installed"] != report["running"], f"Arch of {day} has the same kernel. Choose another day")
         require((report["kernel"], report["image"]) == ("same", "fits"), "The older kernel was not installed")
-        off(machine)
+        trial.off()
     return report["installed"]
 
 
-def kernel_update(trial, repos, password, phrase, older):
-    machine, server = trial.machine, trial.server
-    server.repository = repos["good"]
+def kernel_update(trial, older):
+    machine, server, plan = trial.machine, trial.server, trial.plan
+    server.repository = trial.source("good")
     with machine.boot("kernel"):
-        started(trial, "kernel", password, phrase)
-        report = trial.step("kernel-source", f"kazeni-update source add http://{server.address}/kazeni --fingerprint "
-                            f"{repos['key']}; kazeni-store-action plan install tree\n{BOOT}", 60)
+        started(trial, "kernel")
+        report = trial.step("kernel-source", f"{trial.add} --fingerprint {plan['key']}; "
+                            f"kazeni-store-action plan install tree\n{BOOT}", 60)
         require(f"running {older}" in report, "The older kernel does not run")
         # The Store must work before the first update from a new source. It may only refuse because updates wait.
         require("could not find database" not in report, "The Store fails right after source add")
@@ -496,7 +551,7 @@ def kernel_update(trial, repos, password, phrase, older):
         trial.start("kernel-update", f"({watcher}) >/dev/null 2>&1 &\nkazeni-update\n")
         machine.expect("kernel-question", "Proceed with installation", 180)
         machine.send("\n")
-        inhibited = trial.reported("making-image", 420)
+        inhibited = trial.reported("making-image", 1200)
         machine.send(("ctrl", "c"))
         require("Packages are being changed" in inhibited, "Sleep and shutdown were not held off")
         machine.expect("kernel-interrupted", "Repair it now", 120)
@@ -506,26 +561,27 @@ def kernel_update(trial, repos, password, phrase, older):
         require("marker yes" in report and "Do not restart this computer" in flat and "Reboot before" not in flat,
                 "The advice about the interrupted update is wrong")
         require("image unfit" in report, "The trial interrupted the boot image too late")
-        trial.start("repaired", f"kazeni-update; curl -sT /etc/kazeni-installed http://{server.address}/report/repaired\n")
+        trial.start("kernel-repair", "kazeni-update; curl -sT /etc/kazeni-installed "
+                    f"http://{server.address}/report/kernel-repair\n")
         machine.expect("repair-offered", "Repair it now", 60)
         machine.send("\n")
         machine.expect("repair-question", "Proceed with installation", 60)
         machine.send("\n")
-        require(trial.reported("repaired", 420).strip() == trial.new, "The repaired system has another version")
+        require(trial.reported("kernel-repair", 1200).strip() == plan["new"], "The repaired system has another version")
         report = trial.facts("kernel-repaired", BOOT)
         require(report["installed"] != older and report["marker"] == "no"
                 and (report["kernel"], report["image"]) == ("same", "fits"), f"The repair is not complete: {report}")
         trial.step("choose-old-kernel", "cd /boot/loader/entries; bootctl set-oneshot $(ls kazeni-recovery*.conf | tail -1)")
-        off(machine)
+        trial.off()
     return report["installed"]
 
 
-def recovery_changes_nothing(trial, password, recovery, older, newer):
+def recovery_changes_nothing(trial, older, newer):
     """The recovery system has the older kernel, but it shares /boot with the main system, which needs the newer one."""
     machine = trial.machine
     files = "(cd /boot; find . -type f ! -name '*random-seed*' | sort | xargs -d '\\n' sha256sum) | sha256sum | cut -c1-16"
     with machine.boot("recovery-store"):
-        started(trial, "recovery-store", password, recovery)
+        started(trial, "recovery-store", phrase=trial.recovery)
         trial.server.repository = None
         report = trial.step("recovery-refuses", f"""echo "root $(findmnt -no FSROOT /)"
 echo "running $(uname -r)"; pacman -Q linux; ls -l /boot; echo "before $({files})"
@@ -542,13 +598,13 @@ pacman -Q tree; pacman -Q nano; echo "after $({files})"; test -e /var/lib/kazeni
         require(before == after, "The files of the main system in /boot were changed")
         require("package 'tree' was not found" in report and "package 'nano' was not found" not in report,
                 "A package was changed")
-        off(machine)
+        trial.off()
     print(f"The recovery system with {older} left /boot with {newer} alone", flush=True)
 
 
-def repaired_start(trial, password, phrase, kernel):
+def repaired_start(trial, kernel):
     with trial.machine.boot("repaired"):
-        started(trial, "repaired", password, phrase)
+        started(trial, "repaired")
         report = trial.facts("repaired-state", f"{BOOT}\necho \"mounted $(findmnt -no FSTYPE /boot)\"\n"
                              "echo \"failed-units $(systemctl --failed --no-legend --plain | wc -l)\"")
         require(report["running"] == kernel and report["mounted"] == "vfat", f"The new kernel does not run: {report}")
@@ -561,21 +617,18 @@ SourceFileLoader('update', '/usr/local/bin/kazeni-update').exec_module(update)
 print('damaged', update.damaged_packages(list(update.installed_packages())))
 END""", 240)
         require("damaged []" in report, "Complete packages look damaged")
-        report = trial.step("repaired-nothing", "kazeni-update", 180)
-        require("No updates are waiting" in report, "The repaired system still has something to do")
+        trial.server.repository = trial.source("good")
+        report = trial.step("repaired-nothing", "kazeni-update; kazeni-update status", 180)
+        require("No updates are waiting" in report and "did not finish" not in report,
+                "The repaired system still has something to do")
+        trial.tested("tested-set-repaired", trial.plan["arch"])
 
 
-def trial_version(trial, repos, password, phrase, recovery, installed):
-    before_update(trial, repos, password, phrase, installed)
-    after_update(trial, repos, password, phrase)
-    rolled_back(trial, password, recovery, installed)
-
-
-def trial_kernel(trial, repos, password, phrase, recovery, installed):
-    older = older_arch(trial, password, phrase)
-    newer = kernel_update(trial, repos, password, phrase, older)
-    recovery_changes_nothing(trial, password, recovery, older, newer)
-    repaired_start(trial, password, phrase, newer)
+def kernel(trial):
+    older = older_arch(trial)
+    newer = kernel_update(trial, older)
+    recovery_changes_nothing(trial, older, newer)
+    repaired_start(trial, newer)
     print(f"The kernel went from {older} to {newer}", flush=True)
 
 
@@ -587,14 +640,14 @@ def written(heading):
     return blocks
 
 
-def trial_restore(trial, repos, password, phrase, recovery, installed):
+def restore(trial):
     machine = trial.machine
-    older = older_arch(trial, password, phrase)
-    root, where, restore = written("Make a recovery system the main one")
+    older = older_arch(trial)
+    root, where, commands = written("Make a recovery system the main one")
     points, remove_point, remove_old = written("Remove what you no longer need")
     require(root == "sudo -i\n", "The trial gets its root shell in the written way")
     with machine.boot("destroyed"):
-        started(trial, "destroyed", password, phrase)
+        started(trial, "destroyed")
         report = trial.facts("updated-arch", f"yes | kazeni-update\n{BOOT}", 900)
         newer = report["installed"]
         require(newer != older and report["image"] == "fits", "The trial needs a newer kernel")
@@ -605,12 +658,12 @@ rm -r /usr/lib/systemd /usr/lib/modules; sync""")
         machine.guest.terminate()  # It cannot shut down any more.
         machine.guest.wait(timeout=60)
     with machine.boot("recovery-restore"):
-        started(trial, "recovery-restore", password, recovery)
-        report = trial.step("restore", f"{where}\n{restore}", 120)
+        started(trial, "recovery-restore", phrase=trial.recovery)
+        report = trial.step("restore", f"{where}\n{commands}", 120)
         require(report.startswith("/kazeni-recovery-") and "Done. Restart and choose Kazeni." in report, "A written step failed")
-        off(machine)
+        trial.off()
     with machine.boot("restored"):
-        started(trial, "restored", password, phrase)
+        started(trial, "restored")
         report = trial.facts("restored-state", f'{BOOT}\necho "root $(findmnt -no FSROOT /)"\necho "home $(cat /home/tester/after-update)"\n'
                              'echo "etc $(cat /etc/after-update 2>&1 | grep -c gone)"\n'
                              'echo "failed-units $(systemctl --failed --no-legend --plain | wc -l)"')
@@ -620,9 +673,9 @@ rm -r /usr/lib/systemd /usr/lib/modules; sync""")
         report = trial.facts("restored-update", f"yes | kazeni-update\n{BOOT}", 900)
         require(report["installed"] == newer and (report["kernel"], report["image"], report["marker"]) == ("same", "fits", "no"),
                 f"The restored system does not update: {report}")
-        off(machine)
+        trial.off()
     with machine.boot("restored-updated"):
-        started(trial, "restored-updated", password, phrase)
+        started(trial, "restored-updated")
         example = re.compile(r"(?m)^point=.*$")
         require(len(example.findall(remove_point)) == 1, "The written steps name no recovery point")
         report = trial.step("remove-old", f"uname -r; {points}{remove_old}"
@@ -631,60 +684,384 @@ rm -r /usr/lib/systemd /usr/lib/modules; sync""")
                             "| grep -c 'path kazeni-recovery-[^/]*$'; btrfs subvolume list / | grep -c broken; kazeni-update", 240)
         require(report.startswith(newer) and "\n1\n1\n1\n0\n" in report and "No updates are waiting" in report,
                 "The restored system or the removal is wrong")
-        off(machine)
+        trial.off()
 
 
-PARTS = {"version": trial_version, "kernel": trial_kernel, "restore": trial_restore}
+def update(trial):
+    machine, plan, installed = trial.machine, trial.plan, trial.plan["installed"]
+    with machine.boot("before"):
+        machine.login(trial.password, trial.phrase)
+        machine.expect("welcome", "Make Kazeni yours", 90)
+        machine.send(("meta_l", "q"), 2)
+        trial.terminal("before-terminal")
+        # Closing the first-start window does not end it, so it would open again after each sign-in.
+        trial.step("skip-first-start", "echo 1 > ~/.local/state/kazeni/welcome-complete")
+        report = trial.step("status-without-source", "kazeni-update status; kazeni-update check; fastfetch; cat /etc/issue; "
+                            "systemctl --user list-timers --no-pager")
+        require("Kazeni itself is not updated yet" in report, "The status must say that Kazeni is not updated yet")
+        require("kazeni-update-check.timer" in report, "The timer of the daily check does not run")
+        trial.become_root("before-sudo", trial.password)
+        unowned = set(trial.step("unowned", UNOWNED).split("\n")) - INSTALLER_FILES - {""}
+        require(not unowned, f"No package owns {sorted(unowned)}")
+        before = trial.state("state-before")
+        require(before["version"] == f"{installed}-1 {installed}-1", "The installed version is unexpected")
+        require(before["stated"] == f"{installed} kazeni arch {installed}", "The system does not state its version")
+        require(before["live"] == "", "The live package is still installed")
+        report = trial.step("check-without-source", f"{trial.look()}; ls /home/tester/.local/state/kazeni")
+        require("update-check" not in report, "The daily check must do nothing without a source")
+
+        trial.refused("wrong-fingerprint", "good", "The fingerprint is different", before,
+                      command=f"{trial.add} --fingerprint {'0' * 40}")
+        trial.start("add-source", f"{trial.add}\n")
+        machine.expect("fingerprint", "whoever holds this key")
+        machine.send(plan["key"], "\n")
+        time.sleep(8)
+        machine.capture("source-added")
+        report = trial.step("status-with-source", "kazeni-update status; cat /etc/pacman.d/mirrorlist")
+        require(plan["key"] in report and trial.server.address in report, "The source was not added")
+        require("/repos/" not in report, "Adding a source must not move the system yet")
+        before = trial.state("state-with-source")
+
+        # The notice, on a desktop that is not covered by a window.
+        trial.step("look-soon", f"(sleep 6; {trial.look()}) >/dev/null 2>&1 &")
+        machine.send(("meta_l", "2"), 9)
+        machine.capture("notice-banner")
+        # The banner lasts a few seconds. The notification centre keeps the message.
+        machine.send(("meta_l", "n"))
+        machine.expect("notice", "comes with the tested Arch packages", 40)  # OCR loses a dot of the version.
+        machine.send(("esc",), 2)
+        frame = machine.capture("mark-in-the-bar")
+        machine.send(("meta_l", "1"), 1)
+        trial.click_mark(frame)
+        machine.send(8, ("meta_l", "f"))
+        machine.expect("settings-by-click", "urgent update is ready", 30)  # OCR can lose the space before it.
+        machine.send(("meta_l", "q"), 1, ("meta_l", "spc"), 2, "new release", 2)
+        machine.capture("launcher-update")
+        machine.send("\n", 6, ("meta_l", "f"), 2)
+        machine.capture("settings-ready")
+        machine.send(("meta_l", "q"), 1, ("meta_l", "1"), 1)
+        report = trial.step("check-again", f"{trial.look()}; cat /home/tester/.local/state/kazeni/update-check.json; "
+                            f"{AS_USER} kazeni-update status; journalctl -b _SYSTEMD_USER_UNIT=kazeni-update-check.service "
+                            "--no-pager | tail -n 5")
+        require("An urgent update is ready" in report, "The status must say that an urgent update is ready")
+        trial.server.repository = None
+        report = trial.step("check-failed", f"{trial.look()}; {AS_USER} kazeni-update status; "
+                            f"{AS_USER} systemctl --user stop kazeni-update-check")
+        require("The last check on" in report and "failed" in report, "The status must show a failed check")
+
+        place = f"{plan['new']}-1"
+        # All of them stop before the checkpoint. The list of Arch comes last, because the packages of Kazeni are right
+        # there. The computer keeps them, and would not ask for them again.
+        for name, reason in (
+                ("other-key", "shows another main key"), ("forged", "is not signed by the key"),
+                ("changed", "is not signed by the key"), ("older-kazeni", "The older version was refused"),
+                ("other-list", "The package list kazeni is not the one that this release names"),
+                ("no-list", f"did not give {place}/kazeni.db. It answered with the code 404"),
+                ("no-package", f"did not give {place}/kazeni-desktop-{place}-any.pkg.tar.zst. It answered with the code 404"),
+                ("wrong-package", ".pkg.tar.zst is not signed by the key"),
+                ("other-arch-list", "The package list core is not the one that this release names")):
+            trial.refused(name, name, reason, before)
+
+        trial.server.repository = trial.source("good")
+        trial.update("updated", plan["new"])
+        after = trial.state("state-after")
+        require(after["version"] == f"{plan['new']}-1 {plan['new']}-1", "The new version is not installed")
+        require(after["stated"] == f"{plan['new']} kazeni arch {plan['new']}", "The system does not state the new version")
+        require(after["system-runs"] == "1", "The migration of the system did not run once")
+        trial.tested("tested-set", plan["arch"])
+        errors = trial.step("desktop-after", AS_USER + "hyprctl --instance 0 configerrors")
+        require("error" not in errors.casefold() and "cannot" not in errors, "The running desktop shows errors")
+        report = trial.step("shell-after", f"{AS_USER} qs -p /usr/share/kazeni/quickshell/shell.qml log --any-display "
+                                           "| grep -c 'Configuration Loaded'")
+        require(report.strip() == "1", "The running shell loaded the new files, or its log is missing")
+        machine.send(("meta_l", "2"), 2)
+        machine.capture("mark-gone")
+        machine.send(("meta_l", "1"), 1)
+        trial.off()
+
+
+def signed_in(trial):
+    machine, plan = trial.machine, trial.plan
+    with machine.boot("updated"):
+        machine.login(trial.password, trial.phrase)
+        # The pop-up lasts a few seconds. The bell in the bar keeps the message.
+        time.sleep(25)
+        machine.capture("desktop-updated")
+        machine.send(("meta_l", "n"))
+        try:
+            machine.expect("migration-notice", "Kazeni update failed", 60)
+        except RuntimeError:
+            machine.send(("esc",), 1, ("meta_l", "ret"), 4)
+            trial.step("journal", "systemctl --user --no-pager --failed; journalctl -b --no-pager | tail -n 2000")
+            raise
+        machine.send(("esc",), 1)
+        trial.terminal("updated-terminal")
+        trial.step("identity", "fastfetch; kazeni doctor; bootctl list --no-pager")
+        report = trial.step("store-refuses", "kazeni-store-action plan remove kazeni")
+        require('"error"' in report and '"packages"' not in report, "The Store must not remove Kazeni")
+        report = trial.step("repaired", 'echo "attempts $(journalctl -b --no-pager | grep -c "needs-repair failed")"; '
+                            "touch ~/repaired; kazeni-migrate user; kazeni-migrate user; "
+                            "cat ~/.local/state/kazeni/migrations.json")
+        require("attempts 1\n" in report, "The failed migration must run once at a sign-in")
+        require('"failed": null' in report, "The repaired migration did not finish")
+        machine.send("clear\nkazeni-settings updates\n", 5, ("meta_l", "f"), 1)
+        machine.expect("settings-updated", "update trial")  # The end of MARK. OCR can lose the space before "OS".
+        machine.send(("meta_l", "q"), 2)
+        machine.send("clear\nkazeni-store\n", 6, ("meta_l", "f"), 2, ("end",), 3)
+        machine.capture("store-updated")
+        machine.send(("meta_l", "q"), 2)
+        trial.become_root("updated-sudo", trial.password)
+        trial.server.repository = trial.source("good")
+        state = trial.state("state-updated")
+        require(state["stated"].split()[0] == plan["new"], "The new version did not survive the reboot")
+        require((state["system-runs"], state["user-runs"]) == ("1", "1"), "A migration did not run exactly once")
+        trial.tested("tested-set-again", plan["arch"])
+        # The app, its version and its server are those of the tested day.
+        report = trial.step("store-installs", "yes | kazeni-store-action install tree; pacman -Q tree; "
+                            "pacman -Sl extra | grep ' tree '; pacman -Sp ripgrep")
+        version = re.search(r"^tree (\S+)$", report, re.M)
+        require(version and f"extra tree {version[1]} [installed]" in report
+                and f"/repos/{plan['arch'].replace('-', '/')}/" in report, "The Store did not use the tested set")
+        state = trial.state("state-store")
+        report = trial.step("nothing-waiting", "kazeni-update; ls /boot/loader/entries", 180)
+        require("No updates are waiting" in report, "The second update must find nothing")
+
+        # Somebody with a stolen key serves the next release in the folder of this one. Pacman must not even ask.
+        trial.server.repository = trial.source("mixed")
+        trial.server.asked.clear()
+        trial.tested("mixed-by-hand", plan["arch"])
+        require(not trial.server.asked, f"Pacman asked the source for {trial.server.asked}")
+        report = trial.step("mixed-update", "kazeni-update", 180)
+        before, state = state, trial.state("state-mixed")
+        require("No updates are waiting" in report and before["packages"] == state["packages"],
+                "The mixed source changed the computer")
+
+        # A new signing key and the revocation of the first one arrive with an upload that is not finished.
+        # The computer takes over the news, and the Store goes on with what is here.
+        place = f"{plan['next']}-1"
+        state = trial.refused("no-list-2", "no-list-2", f"did not give {place}/kazeni.db. It answered with the code 404", state)
+        report = trial.step("store-after-news", "ls /var/lib/pacman/sync; yes | kazeni-store-action install ripgrep; "
+                                                "pacman -Q ripgrep")
+        require("kazeni.db" in report and re.search(r"^ripgrep \d", report, re.M), "The Store does not work after a revocation")
+        state = trial.state("state-after-news")
+        state = trial.refused("no-package-2", "no-package-2", f"kazeni-desktop-{place}-any.pkg.tar.zst. It answered with the "
+                              "code 404", state)
+        trial.refused("revoked", "revoked", "signed by a key that its owner revoked", state)
+        trial.refused("earlier-day", "earlier-day", "The earlier date was refused", state)
+        trial.refused("replayed", "replayed", "The older one was refused", state)
+        trial.server.repository = trial.source("good-2")
+        trial.update("next-release", plan["next"])
+        report = trial.step("new-key", f"gpg --homedir /etc/pacman.d/gnupg --list-options show-unusable-subkeys --list-keys "
+                            f"{plan['key']}; kazeni-update status; pacman -Sl kazeni")
+        require("revoked:" in report and f"kazeni {plan['next']}-1 [installed]" in report,
+                "Pacman does not know the new and the revoked key")
+
+        good = trial.source("good-2")
+        names = " ".join(path.name for path in (good / place).iterdir() if "source" not in path.name)
+        address = f"http://{trial.server.address}/kazeni"
+        report = trial.step("local-source", f"mkdir -p /root/stick/{place}; cd /root/stick; curl -sfO {address}/release.json; "
+                            f"cd {place}; for name in {names}; do curl -sfO {address}/{place}/$name; done; cd /; "
+                            "kazeni-update source add /root/stick; rm -r /root/stick; kazeni-update; kazeni-update status", 180)
+        require("already trusts the key" in report and "No updates are waiting" in report
+                and "copied to this computer" in report, "The local source does not work")
+        trial.step("choose-recovery", "cd /boot/loader/entries; "
+                                      "bootctl set-oneshot $(ls kazeni-recovery*.conf | head -1); bootctl list --no-pager")
+        trial.off()
+
+
+def rolled_back(trial):
+    machine, installed = trial.machine, trial.plan["installed"]
+    with machine.boot("recovery"):
+        machine.login(trial.password, trial.recovery)
+        time.sleep(18)
+        trial.terminal("recovery-terminal")
+        state = trial.state("state-recovery")
+        require(state["root"].startswith("/kazeni-recovery-"), "This is not the recovery system")
+        require(state["version"] == f"{installed}-1 {installed}-1", "The previous version is not back")
+        require(state["stated"] == f"{installed} kazeni arch {installed}", "The system states another version")
+        require(state["system-runs"] == "0" and state["user-runs"] == "1", "The rollback kept or lost the wrong files")
+        require(state["unfinished"] == "", "The checkpoint was saved in the middle of an update")
+        report = trial.step("recovery-packages", "uname -r; pacman -Q linux; pacman -Qkq linux && echo complete")
+        require("complete" in report, "The kernel of the recovery system is not complete")
+        machine.send("clear\nkazeni-settings updates\n", 5, ("meta_l", "f"), 1)
+        machine.capture("settings-recovery")
+        machine.send(("meta_l", "q"), 1)
+
+
+def mirrors(trial):
+    """Without a source, the computer gets what is new in Arch today."""
+    machine, plan = trial.machine, trial.plan
+    with machine.boot("mirrors"):
+        machine.login(trial.password, trial.phrase)
+        time.sleep(18)
+        trial.terminal("mirrors-terminal")
+        trial.become_root("mirrors-sudo", trial.password)
+        # At every moment the computer follows either the release or Arch itself, never one day of Arch without a source.
+        for step in ("distrust", "set_source", "rmtree"):
+            cut = CUT if step != "rmtree" else CUT.replace("update, sys.argv[1]", "update.shutil, sys.argv[1]")
+            report = trial.step(f"removal-cut-{step}", cut.format(step=step) + "cat /etc/pacman.d/mirrorlist\n"
+                                "kazeni-update status\npacman -Sy >/dev/null; echo \"pacman $?\"")
+            require("cut 137" in report, "The removal was not interrupted")
+            require("/repos/" not in report and "pacman 0" in report, "An interrupted removal keeps one day of Arch")
+            require("The removal of the package source was interrupted" in report, "The status does not tell it")
+        report = trial.step("source-removed", "kazeni-update source remove; find /var/lib/kazeni; "
+                                              "cat /etc/pacman.d/mirrorlist; kazeni-update status")
+        require("/repos/" not in report and ".asc" not in report and ".pkg.tar" not in report
+                and "no package source" in report, "The source was not removed")
+        report = trial.step("current-arch", "yes | kazeni-update | tail -n 25; pacman -Qu; pacman -Q linux systemd", 1200)
+        require("Update complete" in report, "The update from the mirrors did not finish")
+        trial.off()
+
+
+def back(trial):
+    machine, plan = trial.machine, trial.plan
+    with machine.boot("current"):
+        machine.login(trial.password, trial.phrase)
+        time.sleep(18)
+        machine.capture("desktop-current")
+        trial.terminal("current-terminal")
+        trial.become_root("current-sudo", trial.password)
+        trial.server.repository = trial.source("good-2")
+        report = trial.step("source-again", f"{trial.add} --fingerprint {plan['key']}")
+        require("Run sudo kazeni-update" in report, "The source was not added")
+        trial.update("back", plan["next"])
+        trial.tested("tested-set-back", plan["arch"])
+        trial.off()
+    with machine.boot("tested"):
+        machine.login(trial.password, trial.phrase)
+        time.sleep(18)
+        machine.capture("desktop-back")
+        trial.terminal("back-terminal")
+        report = trial.step("back-status", "kazeni-update check; uname -r; pacman -Q linux; hyprctl configerrors")
+        require("This was the newest release" in report, "The status after going back is wrong")
+        machine.send("clear\nkazeni-settings updates\n", 5, ("meta_l", "f"), 2)
+        machine.capture("settings-back")
+        machine.send(("meta_l", "q"), 1)
+
+
+def key_ends(trial):
+    """The signing key of the installed release ends. Its owner is late, and then renews it without a new release."""
+    machine, plan = trial.machine, trial.plan
+    with machine.boot("key"):
+        machine.login(trial.password, trial.phrase)
+        time.sleep(18)
+        trial.terminal("key-terminal")
+        trial.become_root("key-sudo", trial.password)
+        trial.server.repository = trial.source("good-2")
+        looked = f"{trial.look()}; {AS_USER} kazeni-update status"
+        report = trial.step("key-ends-soon", trial.clock(plan["ends"] - 10 * 86400) + looked)
+        require("can check new releases until" in report and "kazeni-update source remove" in report,
+                "The status must say in time when the key ends")
+        machine.send(("meta_l", "2"), 2, ("meta_l", "n"))
+        machine.expect("key-notice", "check new releases until", 40)
+        machine.send(("esc",), 1, ("meta_l", "1"), 1)
+
+        # Past the end there are no new releases, but the computer is as useful as before.
+        report = trial.step("key-ended", trial.clock(plan["ends"] + 3600) + looked)
+        require("accepts no new release now" in report, "The status must say that the key ended")
+        state = trial.refused("after-the-end", "good-2", "by a key that expired on", trial.state("state-key-ended"))
+        trial.tested("tested-set-after-the-end", plan["arch"])
+        report = trial.step("store-after-the-end", "yes | kazeni-store-action install fd; pacman -Q fd", 120)
+        require(re.search(r"^fd \d", report, re.M), "The Store does not work after the end of the key")
+        state = trial.state("state-after-store")
+
+        trial.server.repository = trial.source("renewed")
+        report = trial.step("key-renewed", looked)
+        require("has news about its key" in report and "Install updates now" in report,
+                "The status must say that the renewed key waits")
+        # The terminal belongs to root here, and root has no screen.
+        opened = 'hl.dsp.exec_cmd("kazeni-settings updates")'
+        trial.step("open-settings", f"{AS_USER} hyprctl --instance 0 dispatch '{opened}'")
+        machine.send(5, ("meta_l", "f"), 1)
+        machine.expect("settings-key", "news about its key", 30)
+        machine.send(("meta_l", "q"), 2)
+        report = trial.step("key-taken-over", f"kazeni-update; {looked}; {STATE}", 180)
+        require("No updates are waiting" in report and "This was the newest release" in report
+                and "about its key. Install" not in report and "accepts no new release" not in report,
+                "The renewed key was not taken over")
+        after = dict(line.partition(" ")[::2] for line in report.splitlines())
+        require(all(after.get(name) == state[name] for name in ("version", "packages", "checkpoints", "servers")),
+                "The renewal changed more than the key")
+        trial.tested("tested-set-renewed", plan["arch"])
+
+
+ASIDE = {"guest-image": replaced_image, "kernel": kernel, "restore": restore}  # No later part needs their disks.
+PARTS = {**ASIDE, "update": update, "signed-in": signed_in, "recovery": rolled_back, "mirrors": mirrors, "back": back,
+         "key": key_ends}
+
+
+def prepare(image, work):
+    """What stays the same in all parts."""
+    installed = guest_image.check(image)["version"]
+    major, minor, patch = map(int, installed.split("."))
+    day = date.fromisoformat((ROOT / "packaging/arch-date").read_text().strip())
+    # The archive is complete two days later at the latest.
+    arch = min(day + timedelta(days=7), date.today() - timedelta(days=2))
+    require(arch > day, "The trial needs an image that is a few days older than today")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as free:
+        port = free.server_port
+    return dict(installed=installed, new=f"{major}.{minor}.{patch + 1}", next=f"{major}.{minor}.{patch + 2}",
+                day=str(day), arch=str(arch), port=port, done=[])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--part", choices=PARTS, help="only this part of the trial")
+    parser.add_argument("--work", type=Path, metavar="DIRECTORY",
+                        help="keep the sources and disks here, and go on after the last part that passed")
+    parser.add_argument("--only", choices=("sources", "install", *PARTS), help="only this part, and those that it needs")
     parser.add_argument("--quickshell", type=Path, metavar="DIRECTORY",
-                        help="an earlier package source, to use its Quickshell instead of compiling it for some minutes")
-    parser.add_argument("--disk", type=Path, metavar="DIRECTORY",
-                        help="keep the installed disk here, and use it again instead of a new installation")
+                        help="a version's directory in an earlier source, to use its Quickshell instead of compiling it")
     args = parser.parse_args()
     output, image = args.output.resolve(), args.image.resolve(strict=True)
-    installed = guest_image.check(image)["version"]
     vm.find_firmware()  # Fail before the slow steps.
-    major, minor, patch = map(int, installed.split("."))
-    new, old = f"{major}.{minor}.{patch + 1}", f"{major}.{max(minor - 1, 0)}.9"
-    output.mkdir(mode=0o700, parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="kazeni-update-", dir=output) as temporary:
-        path = Path(temporary)
-        # A keyring of this run. Its short path keeps the socket of gpg-agent within its limit.
-        with tempfile.TemporaryDirectory(prefix="kazeni-keys-") as keys:
-            os.environ["GNUPGHOME"] = keys
-            try:
-                repos = repositories(path, installed, new, old, args.quickshell)
-            finally:
-                subprocess.run(["gpgconf", "--kill", "gpg-agent"], check=False)
-        print("Repositories are ready", flush=True)
-
-        base = (args.disk or path / "installed").resolve()
-        secrets = base / "secrets.json"  # The random passwords of this disposable disk.
-        machine = install_test.Console(base, output)
-        if not secrets.exists():
-            base.mkdir(mode=0o700, parents=True, exist_ok=True)
-            subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "target.qcow2", "32G"], cwd=base, check=True)
-            answers = install_test.install(machine, image)
-            secrets.touch(mode=0o600)
-            secrets.write_text(json.dumps(answers))
-        password, phrase, recovery = json.loads(secrets.read_text())
-        machine.network = "user,model=virtio-net-pci"
-        server = Server(output, image)
-        for name in [args.part] if args.part else PARTS:
-            machine.path = path / f"machine-{name}"
-            machine.path.mkdir()
-            subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", base / "target.qcow2",
-                            "target.qcow2"], cwd=machine.path, check=True)
-            PARTS[name](Trial(machine, server, new, old), repos, password, phrase, recovery, installed)
-            shutil.rmtree(machine.path)  # Some GiB.
-            print(f"The part {name} passed", flush=True)
-    print(f"PASS: {installed} was updated to {new} in every part that was tried: {', '.join([args.part] if args.part else PARTS)}.")
+    output.mkdir(mode=0o700, parents=True, exist_ok=True)
+    work = (args.work or output / "work").resolve()
+    work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    notes = work / "trial.json"  # Also the random passwords of this disposable machine.
+    plan = json.loads(notes.read_text()) if notes.exists() else prepare(image, work)
+    plan["work"] = work
+    before = None
+    for part in ("sources", "install", *PARTS):
+        if args.only and part in ASIDE and part != args.only:
+            continue
+        disk = work / part
+        if part not in plan["done"]:
+            began = time.monotonic()
+            shutil.rmtree(disk, ignore_errors=True)
+            if part == "sources":
+                sources(plan, args.quickshell)
+            else:
+                disk.mkdir(mode=0o700)
+                machine = install_test.Console(disk, output)
+                if part == "install":
+                    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "target.qcow2", "32G"], cwd=disk, check=True)
+                    plan["secrets"] = install_test.install(machine, image)
+                else:
+                    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", before / "target.qcow2",
+                                    "target.qcow2"], cwd=disk, check=True)
+                    if (before / "vars.fd").exists():  # Holds the choice of the recovery entry.
+                        shutil.copy2(before / "vars.fd", disk / "vars.fd")
+                    machine.network = "user,model=virtio-net-pci"
+                    with Server(output, image, plan["port"]) as server:
+                        PARTS[part](Trial(machine, server, plan))
+                        server.shutdown()
+                if part in ASIDE:  # Some GiB.
+                    shutil.rmtree(disk)
+            plan["done"].append(part)
+            notes.touch(mode=0o600)
+            notes.write_text(json.dumps({name: value for name, value in plan.items() if name != "work"}))
+            print(f"{part} passed after {time.monotonic() - began:.0f} s", flush=True)
+        if part == args.only:
+            return
+        if part not in ASIDE:
+            before = disk
+    if not args.work:
+        shutil.rmtree(work)
+    print(f"PASS: {plan['installed']} was updated to {plan['next']} with the packages of {plan['arch']}, rolled back, moved to "
+          "the mirrors of Arch and brought back. Bad sources were refused, a signing key ended and was renewed, an "
+          "interrupted kernel was repaired, and a recovery system became the main one.")
 
 
 if __name__ == "__main__":

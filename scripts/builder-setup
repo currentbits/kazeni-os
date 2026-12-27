@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Bring the Arch builder to the tested day of Arch and install packages. Run it only in that container.
+# Usage: builder-setup SOURCE PACKAGE...
+set -euo pipefail
+[[ -f /.dockerenv || -f /run/.containerenv ]] && [[ $EUID == 0 && $# -ge 2 ]]
+day=$(< "$1/packaging/arch-date")
+shift
+[[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "packaging/arch-date must hold one day, such as 2026-12-10." >&2; exit 1; }
+echo "Server = https://archive.archlinux.org/repos/${day//-//}/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+# The container can be newer than that day. Then -yy fetches lists that look old, and -uu goes back to older packages.
+pacman -Syyuu --noconfirm --needed "$@"

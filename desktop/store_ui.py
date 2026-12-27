@@ -30,6 +30,7 @@ HELPER = Path("/usr/local/bin/kazeni-store-action")
 UPDATE = "/usr/local/bin/kazeni-update"
 PACMAN = "/usr/bin/pacman"
 FOOT = "/usr/bin/foot"
+SETUP = "/usr/local/bin/kazeni-setup"
 SUDO = "/usr/bin/sudo"
 SYNC = Path("/var/lib/pacman/sync")
 OFFICIAL = ("core", "extra")
@@ -123,9 +124,12 @@ CATALOG = [
     ("signal-desktop", "Signal", "Internet", "End-to-end encrypted messaging."),
     ("telegram-desktop", "Telegram", "Internet", "Cloud messaging with desktop sync."),
     ("libreoffice-fresh", "LibreOffice", "Office", "Documents, spreadsheets and presentations."),
+    ("papers", "Papers", "Office", "Read PDF documents, with search and annotations."),
     ("evince", "Document Viewer", "Office", "Read PDF, PostScript and comic books."),
     ("xournalpp", "Xournal++", "Office", "Handwritten notes and PDF annotation."),
     ("keepassxc", "KeePassXC", "Office", "Offline password manager with browser integration."),
+    ("gnome-text-editor", "Text Editor", "Office", "Simple editor for plain text files."),
+    ("obsidian", "Obsidian", "Office", "Notes in Markdown files. Not open source: read its terms first."),
     ("code", "Code - OSS", "Development", "Open-source build of the Visual Studio Code editor."),
     ("neovim", "Neovim", "Development", "Extensible modal text editor for the terminal."),
     ("helix", "Helix", "Development", "Modal editor with built-in language server support."),
@@ -148,6 +152,7 @@ CATALOG = [
     ("audacity", "Audacity", "Media", "Multitrack audio recording and editing."),
     ("kdenlive", "Kdenlive", "Media", "Non-linear video editor."),
     ("btop", "btop", "Utilities", "Resource monitor for CPU, memory, disks and network."),
+    ("gnome-calculator", "Calculator", "Utilities", "Sums, unit conversions and a scientific mode."),
     ("nvtop", "nvtop", "Utilities", "GPU process monitor for the terminal."),
     ("syncthing", "Syncthing", "Utilities", "Peer-to-peer file synchronisation."),
     ("file-roller", "File Roller", "Utilities", "Create and extract archives."),
@@ -241,9 +246,9 @@ def kazeni_texts(raw):
     """Read what `kazeni-update status --json` says about Kazeni itself."""
     try:
         texts = json.loads(raw)["texts"]
-        return texts["state"], texts["problem"] or texts["origin"]
+        return texts["state"], texts["problem"] or texts["origin"], texts.get("lists", "")
     except (KeyError, TypeError, ValueError):
-        return "The version of Kazeni is unknown.", "Run kazeni-update status in Terminal to see why."
+        return "The version of Kazeni is unknown.", "Run kazeni-update status in Terminal to see why.", ""
 
 
 def search_terms(text):
@@ -1240,6 +1245,10 @@ class Store(QWidget):
 
     def build_discover(self):
         page = self.page("Discover", "A curated shelf of well-maintained applications from Arch core and extra.")
+        self.add_apps = QPushButton("Add your apps…")
+        self.add_apps.setToolTip("The page of the first start: office, mail, pictures, video and more in one step.")
+        self.add_apps.clicked.connect(self.open_apps)
+        page.addWidget(self.add_apps, alignment=Qt.AlignmentFlag.AlignLeft)
         strip = QWidget()
         chips = QHBoxLayout(strip)
         chips.setContentsMargins(0, 2, 0, 2)
@@ -1467,7 +1476,8 @@ class Store(QWidget):
         results, self.loading = self.loading, {}
         code, out, err = results["sync"]
         if code != 0:
-            self.feedback.setText(f"Could not read the package lists: {err or 'pacman failed'}")
+            self.feedback.setText(self.helper and self.helper.refusal(err)
+                                  or f"Could not read the package lists: {err or 'pacman failed'}")
             self.repo = {}
         else:
             self.repo = parse_sync_list(out)
@@ -1623,6 +1633,9 @@ class Store(QWidget):
             "Package lists are missing." if age is None
             else f"Package lists refreshed {'today' if age == 0 else f'{age} day' + ('s' if age != 1 else '') + ' ago'}."
             + (" They may be out of date." if age is not None and age >= STALE_DAYS else ""))
+        if age is not None and self.kazeni[2]:  # A release decides about the day of the lists.
+            age = 0
+            self.list_state.setText(self.kazeni[2])
         self.list_state.setObjectName("warning" if age is None or age >= STALE_DAYS else "muted")
         self.list_state.style().unpolish(self.list_state)
         self.list_state.style().polish(self.list_state)
@@ -1812,6 +1825,12 @@ class Store(QWidget):
             self.run_terminal(action_command(action, [name], checkpoint, self.helper_path),
                               f"{'Installing' if action == 'install' else 'Removing'} {name}")
 
+    def open_apps(self):
+        # The page has its own window and plans its own transaction, so the Store reloads when you come back.
+        started, _ = QProcess.startDetached(SETUP, ["--apps"])
+        self.feedback.setText("Add your apps opens in its own window, or is already open. Press F5 here when it is done."
+                              if started else "Could not open Add your apps.")
+
     def install_updates(self):
         if self.busy or not self.main_root or not installed_session():
             return
@@ -1840,6 +1859,7 @@ class Store(QWidget):
     def set_busy(self, busy):
         self.busy = busy
         self.update_button.setEnabled(not busy and self.main_root)
+        self.add_apps.setEnabled(not busy)
         if self.selected:
             self.update_action(self.selected)
 

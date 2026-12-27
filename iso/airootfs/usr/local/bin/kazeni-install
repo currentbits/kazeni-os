@@ -1,5 +1,6 @@
 #!/usr/bin/python -I
-"""Offline, blank disk only. Privileged live helper for Kazeni Setup."""
+"""Offline, whole disk, blank or used. Privileged live helper for Kazeni Setup."""
+from collections import Counter
 from contextlib import contextmanager
 import fcntl
 import grp
@@ -10,10 +11,13 @@ from pathlib import Path
 import pwd
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
+import unicodedata
 
 SOURCE = Path("/run/archiso/airootfs")
 MEDIA = Path("/run/archiso/bootmnt")
@@ -21,6 +25,48 @@ MIN_SIZE = 24 * 1024**3
 DISK = re.compile(r"/dev/(?:sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)")
 REGION = "/usr/local/bin/kazeni-region"
 NAME = re.compile(r"[a-z](?:[a-z0-9-]{0,29}[a-z0-9])?")
+EDGE = 1024**2
+COLUMNS = ("NAME,PATH,TYPE,SIZE,RO,RM,HOTPLUG,TRAN,MOUNTPOINTS,FSTYPE,LABEL,UUID,PTTYPE,PTUUID,"
+           "PARTTYPE,PARTLABEL,PARTUUID,START,SERIAL,MODEL,WWN,MAJ:MIN")
+# What a person recognises a partition by. File systems decide first, then the partition type.
+KINDS = {
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b": "EFI", "0xef": "EFI",
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae": "Windows", "de94bba4-06d1-4d40-a16a-bfd50179d6ac": "Windows",
+    "0x27": "Windows", "0x83": "Linux", "0x82": "Linux", "0x8e": "Linux", "0xfd": "Linux",
+    "0fc63daf-8483-4772-8e79-3d69d8477de4": "Linux", "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f": "Linux",
+    "e6d6d379-f507-44c2-a23c-238f2a3df928": "Linux", "a19d880f-05fc-4d3b-a006-743f0f84911e": "Linux",
+    "4f68bce3-e8cd-4db1-96e7-fbcaf984b709": "Linux", "933ac7e1-2eb4-4f13-b844-0e14e2aef915": "Linux",
+    "bc13c2ff-59e6-4262-a352-b275fd6f7172": "Linux", "21686148-6449-6e6f-744e-656564454649": "Linux",
+    "ca7d7ccb-63ed-4c53-861c-1742536059cc": "Encrypted (LUKS)",
+}
+LINUX = {"ext2", "ext3", "ext4", "xfs", "btrfs", "swap", "f2fs", "jfs", "reiserfs", "LVM2_member",
+         "bcachefs", "nilfs2"}
+DATA = {"vfat", "exfat", "hfsplus", "apfs", "udf", "iso9660"}
+FORMATS = {"ntfs": "NTFS", "vfat": "FAT", "exfat": "exFAT", "ext2": "ext2", "ext3": "ext3", "ext4": "ext4",
+           "btrfs": "Btrfs", "xfs": "XFS", "swap": "swap", "crypto_LUKS": "LUKS", "BitLocker": "BitLocker",
+           "LVM2_member": "LVM", "f2fs": "F2FS", "hfsplus": "HFS+", "apfs": "APFS"}
+EXTENDED = {"0x5", "0xf", "0x85"}
+# Volumes that Windows spreads over several disks. Values from the util-linux partition type table.
+DYNAMIC = {"5808c8aa-7e8f-42e0-85d2-e1e90434cfb3", "af9b60a0-1431-4f62-bc68-3311714a69ad", "0x42"}
+SPACES = {"e75caf8f-f680-4cee-afa3-b001e56efc2d"}
+TRIM_LIMIT = 300
+SCAN_LIMIT = 60
+# Open disk and partitions that programs receive as /proc/self/fd/N.
+KEEP = []
+SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+STOP = dict(done=False)
+
+
+class Stopped(Exception):
+    """A stop signal. Not a ValueError, so that no check on the way takes it for an unreadable disk."""
+
+
+class Failed(ValueError):
+    """A program that failed. LOG holds its last lines for the progress log."""
+
+    def __init__(self, reason, log=()):
+        super().__init__(reason)
+        self.log = log
 
 
 def require(condition, reason):
@@ -28,42 +74,405 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
-def run(*args, data=None, **options):
-    return subprocess.run(args, check=True, input=data, text=True, stdout=subprocess.PIPE,
-                          **options).stdout.strip()
+def say(text):
+    """Progress for the window. The window may be gone, and the installation goes on without it."""
+    try:
+        print(text, flush=True)
+    except OSError:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        os.close(null)
 
 
-def eligible(device):
-    return (device["type"] == "disk" and DISK.fullmatch(device["path"])
-            and device["size"] >= MIN_SIZE and not device["ro"] and not device["rm"]
-            and not device.get("children") and not any(device["mountpoints"])
-            and not device["fstype"] and not device["pttype"] and bool((device["serial"] or "").strip()))
+def stopped(signum, frame):
+    # One stop is enough. A second one would interrupt the cleanup and the message of the first.
+    if not STOP["done"]:
+        STOP["done"] = True
+        raise Stopped("The installation was stopped")
 
 
-def inventory():
-    run("udevadm", "settle", "--timeout=15")
-    devices = json.loads(run("lsblk", "-Jb", "--tree", "-o",
-                             "NAME,PATH,TYPE,SIZE,RO,RM,MOUNTPOINTS,FSTYPE,PTTYPE,SERIAL,MODEL,MAJ:MIN"))
-    result = []
-    for d in devices["blockdevices"]:
-        if not eligible(d):
+@contextmanager
+def held_signals():
+    """No stop inside this block. It arrives at the end. Blocked, not only noted, because programs inherit that: a
+    stop can go to all of them at once, for example with Ctrl+C or when the session ends."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+@contextmanager
+def undone(start, undo, data=None):
+    """Run START, and UNDO at the end. No stop comes between them unseen, and the first error stays the reported one."""
+    started = False
+    try:
+        with held_signals():
+            run(*start, data=data)
+            started = True
+        yield
+        with held_signals():
+            started = False
+            run(*undo)
+    except BaseException:
+        if started:
+            try:
+                with held_signals():
+                    run(*undo)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                say(f"Cleaning up did not work: {error}. Restart the computer before you try again")
+        raise
+
+
+def keep_going():
+    """A closed window must not stop the installation halfway. Python handlers are reset for every program
+    started below, so those begin with the usual handlers. Python already ignores SIGPIPE for itself."""
+    signal.signal(signal.SIGHUP, lambda signum, frame: None)
+    signal.signal(signal.SIGINT, stopped)
+    signal.signal(signal.SIGTERM, stopped)
+
+
+def named(text):
+    """The names of open partitions, for people. A program only knows them as /proc/self/fd/N."""
+    def name(match):
+        try:
+            return os.readlink(match[0])
+        except OSError:
+            return match[0]
+    return re.sub(r"/proc/self/fd/[0-9]+", name, str(text))
+
+
+def run(*args, data=None, check=True, **options):
+    # Disk labels can hold any bytes. Never let one stop a scan.
+    args = tuple(str(arg) for arg in args)
+    if any(arg.startswith("/proc/self/fd/") for arg in args):
+        options["pass_fds"] = tuple(set(options.get("pass_fds", ())) | set(KEEP))
+    # Nothing a program prints reaches the window directly. Its last error line becomes the message, and install
+    # shows the lines before it in the progress log.
+    result = subprocess.run(args, check=False, input=data, text=True, errors="replace", stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, stdin=None if data is not None else subprocess.DEVNULL,
+                            **options)
+    if check and result.returncode:
+        lines = [line for line in (clean(named(line), 200) for line in result.stderr.splitlines()[-50:]) if line]
+        last = lines[-1] if lines else f"exit status {result.returncode}"
+        raise Failed(f"{Path(args[0]).name} failed: {last.rstrip('.')}", lines[-20:])
+    return result.stdout.strip()
+
+
+def clean(value, limit=40):
+    """Labels, models and serial numbers come from the disk. Keep them short, visible and in reading order."""
+    if not isinstance(value, str):
+        return ""
+    # Category C covers control, format (including direction overrides), private and unassigned characters.
+    text = "".join(" " if c.isspace() else c for c in value if c.isspace() or unicodedata.category(c)[0] != "C")
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def typed_serial(serial):
+    return re.sub(r"[^A-Za-z0-9._-]", "", serial or "")[:40]
+
+
+def signatures(path):
+    """Every signature that libblkid recognises, also when there are several. Reads only."""
+    found = json.loads(run("wipefs", "--no-act", "--json", path, timeout=SCAN_LIMIT) or '{"signatures": []}')
+    return [{key: str(s.get(key) or "") for key in ("offset", "type", "uuid", "label")}
+            for s in found.get("signatures", [])]
+
+
+def sysfs(path):
+    """A kernel attribute as text, or None when the device does not have it."""
+    try:
+        return Path(path).read_text().strip()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def holders(path):
+    return os.listdir(Path("/sys/class/block", Path(path).name, "holders"))
+
+
+def read_at(path, offset, size):
+    """At most 1 MiB, and only inside the device. Offsets often come from the disk itself."""
+    with open(path, "rb", buffering=0) as handle:
+        end = handle.seek(0, os.SEEK_END)
+        require(0 <= offset and 0 < size <= EDGE and offset + size <= end, "A value on the disk is out of range")
+        handle.seek(offset)
+        return handle.read(size)
+
+
+def btrfs_devices(path):
+    # The primary superblock at 64 KiB holds the flags and the number of devices in the volume.
+    block = read_at(path, 65536, 4096)
+    if len(block) < 0x90 or block[0x40:0x48] != b"_BHRfS_M":
+        return None
+    # A seed device may be the read-only base of a volume on other disks.
+    if int.from_bytes(block[0x38:0x40], "little") & 1 << 32:
+        return "seed"
+    return int.from_bytes(block[0x88:0x90], "little")
+
+
+def lvm_devices(path):
+    """Count the physical volumes in the metadata of an LVM group. None when it cannot be read."""
+    head = read_at(path, 0, 2048)
+    for sector in range(4):
+        label = head[sector * 512:(sector + 1) * 512]
+        if label[:8] == b"LABELONE" and label[24:32] == b"LVM2 001":
+            break
+    else:
+        return None
+    header = sector * 512 + int.from_bytes(label[20:24], "little")
+    cursor = header + 40
+    areas = []
+    for kind in ("data", "metadata"):
+        while True:
+            offset, size = (int.from_bytes(head[cursor + i:cursor + i + 8], "little") for i in (0, 8))
+            cursor += 16
+            if not offset or cursor > len(head):
+                break
+            if kind == "metadata":
+                areas.append(offset)
+    for area in areas[:2]:
+        block = read_at(path, area, 512)
+        if block[4:20] != b" LVM2 x[5A%r0N*>":
             continue
-        path = Path(d["path"])
-        sysdev = Path("/sys/class/block") / path.name
-        if any((sysdev / "holders").iterdir()) or run("wipefs", "-n", "-i", path):
+        start = area + int.from_bytes(block[40:48], "little")
+        length = int.from_bytes(block[48:56], "little")
+        if not 0 < length <= 1 << 20:
             continue
-        d["diskseq"] = (sysdev / "diskseq").read_text().strip()
-        d["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        result.append(dict(path=str(path), size=d["size"], serial=d["serial"],
-                           model=d["model"] or path.name,
-                           token=hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()))
-    return result
+        text = read_at(path, start, length).decode("ascii", "replace")
+        section = text.find("physical_volumes {")
+        if section < 0:
+            continue
+        depth, count = 0, 0
+        for line in text[section:].splitlines():
+            if line.rstrip().endswith("{"):
+                depth += 1
+                count += depth == 2
+            elif line.strip() == "}":
+                depth -= 1
+                if depth == 0:
+                    return count or None
+    return None
+
+
+def layer(types):
+    """Why a member of a volume over several disks is not offered, or None."""
+    if any(t.endswith("_raid_member") for t in types):
+        return "It is part of a RAID set. Erasing it would break the other disks of the set."
+    if "zfs_member" in types:
+        return "It is part of a ZFS pool. Kazeni cannot tell whether the pool uses other disks."
+    if "bcache" in types:
+        return "It is part of a bcache set."
+    return None
+
+
+def multi_disk(kind, devices):
+    if devices == 1:
+        return None
+    if devices == "seed":
+        return f"It is the seed of {kind} volume. Volumes on other disks may be built on it."
+    if devices is None:
+        return f"It holds {kind} volume that Kazeni cannot read. It may use other disks."
+    return f"It is part of {kind} volume over {devices} disks. Erasing it would break the others."
+
+
+def kind_of(part, types):
+    fstype = part.get("fstype") or ""
+    parttype = (part.get("parttype") or "").lower()
+    if "BitLocker" in types:
+        return "Encrypted (BitLocker)"
+    if "crypto_LUKS" in types:
+        return "Encrypted (LUKS)"
+    if fstype == "ntfs":
+        return "Windows"
+    if parttype in KINDS:
+        return KINDS[parttype]
+    if fstype in LINUX:
+        return "Linux"
+    if fstype in DATA:
+        return "Data"
+    return "Unknown"
+
+
+def partition(part, types):
+    fstype = part.get("fstype") or ""
+    return dict(name=clean(part.get("name"), 16), size=part.get("size") or 0,
+                label=clean(part.get("label") or part.get("partlabel")),
+                kind=kind_of(part, types), format=FORMATS.get(fstype, ""))
+
+
+def used_note(disk, parts, disk_types, nonzero):
+    if parts:
+        return ""
+    if disk.get("fstype"):
+        return "A file system on the whole disk, without partitions."
+    table = {"gpt": "GPT", "dos": "MBR"}.get(disk.get("pttype") or "", "")
+    if table or {"gpt", "PMBR", "dos"} & disk_types:
+        return f"A partition table{' (' + table + ')' if table else ''} without partitions that Kazeni can read."
+    if disk_types:
+        return "Signatures of an unknown kind."
+    return "Data without a partition table or known signature." if nonzero else ""
+
+
+def source_disks(source, depth=0):
+    """Whole disks below a mounted device, through partitions, device mapper and loop files."""
+    source = re.sub(r"\[.*\]$", "", source or "")
+    if depth > 4 or not source.startswith("/dev/") or not Path(source).is_block_device():
+        return set()
+    found = set()
+    try:
+        tree = json.loads(run("lsblk", "-Jpo", "PATH,TYPE", "-s", source))["blockdevices"]
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return {source}
+    stack = list(tree)
+    while stack:
+        node = stack.pop()
+        stack += node.get("children") or []
+        if node["type"] == "disk":
+            found.add(node["path"])
+        elif node["type"] == "loop":
+            file = sysfs(Path("/sys/class/block", Path(node["path"]).name, "loop/backing_file"))
+            if file:
+                found |= source_disks(run("findmnt", "-nro", "SOURCE", "-T", file, check=False), depth + 1)
+    return found
+
+
+def live_disks():
+    found = set()
+    for target in (MEDIA, SOURCE, "/run/archiso/img_dev", "/run/archiso/cowspace"):
+        found |= source_disks(run("findmnt", "-nro", "SOURCE", "-M", target, check=False))
+    return found
+
+
+def walk(device):
+    yield device
+    for child in device.get("children") or []:
+        yield from walk(child)
+
+
+def refusal(device, live, repeated):
+    """Why a disk is not offered at all, checked before anything on it is read."""
+    path = device["path"]
+    serial = (device.get("serial") or "").strip()
+    nodes = list(walk(device))
+    if not DISK.fullmatch(path):
+        return "Kazeni cannot install on this kind of disk yet."
+    if path in live:
+        return "Kazeni is running from this disk."
+    if device["ro"]:
+        return "It is read-only."
+    if device["rm"]:
+        return "It is a removable disk."
+    if device["size"] < MIN_SIZE:
+        return "It is smaller than 24 GiB."
+    if not typed_serial(serial):
+        return "It has no serial number to tell it apart from other disks."
+    if repeated[serial] > 1:
+        return "Two disks report the same serial number, so Kazeni cannot tell them apart."
+    if device.get("wwn") and repeated[device["wwn"]] > 1:
+        return "Two disks report the same WWN, so Kazeni cannot tell them apart."
+    if any("[SWAP]" in (n.get("mountpoints") or []) for n in nodes):
+        return "It is in use as swap."
+    if any(m for n in nodes for m in n.get("mountpoints") or []):
+        return "Something on it is in use (mounted)."
+    if any(n["type"] not in ("disk", "part") or holders(n["path"]) for n in nodes):
+        return "It is in use by encryption, LVM, RAID or device mapper."
+    return None
+
+
+def describe(device, boot):
+    path, size = device["path"], device["size"]
+    parts = [c for c in device.get("children") or [] if c["type"] == "part"]
+    disk_sigs = signatures(path)
+    part_sigs = {p["path"]: signatures(p["path"]) for p in parts}
+    disk_types = {s["type"] for s in disk_sigs} | {device.get("fstype") or ""}
+    nodes = [(device, disk_types)] + [
+        (p, {s["type"] for s in part_sigs[p["path"]]} | {p.get("fstype") or ""}) for p in parts]
+    reason = layer(set().union(*(types for _, types in nodes)))
+    parttypes = {(p.get("parttype") or "").lower() for p in parts}
+    if parttypes & DYNAMIC:
+        reason = reason or "It is a Windows dynamic disk. Its volumes may use other disks."
+    if parttypes & SPACES:
+        reason = reason or "It is part of a Windows storage pool (Storage Spaces), which may use other disks."
+    for node, types in nodes:
+        if reason:
+            break
+        if "btrfs" in types:
+            reason = multi_disk("a Btrfs", btrfs_devices(node["path"]))
+        elif "LVM2_member" in types:
+            reason = multi_disk("an LVM", lvm_devices(node["path"]))
+    disk_types.discard("")
+    # Both partition table copies live in the first and last MiB. A change there refuses the token.
+    head, tail = read_at(path, 0, EDGE), read_at(path, size - EDGE, EDGE)
+    require(len(head) == len(tail) == EDGE, "Could not read the disk")
+    nonzero = head.count(0) != EDGE or tail.count(0) != EDGE
+    used = bool(parts or disk_types or device.get("pttype") or nonzero)
+    if used and device.get("hotplug"):
+        reason = reason or ("It is a used disk connected by USB." if device.get("tran") == "usb" else
+                            "It is a used disk that the computer reports as one you can unplug while it runs.")
+    shown = [partition(p, types) for p, types in nodes[1:] if (p.get("parttype") or "").lower() not in EXTENDED]
+    if not parts and device.get("fstype"):
+        shown = [dict(partition(device, disk_types), name="Whole disk")]
+    serial = device["serial"].strip()
+    result = dict(path=path, size=size, serial=clean(serial), model=clean(device.get("model")) or Path(path).name,
+                  state="used" if used else "blank",
+                  table={"gpt": "GPT", "dos": "MBR"}.get(device.get("pttype") or "", ""),
+                  parts=shown, note=used_note(device, parts, disk_types, nonzero) if used else "")
+    result["confirm"] = f"ERASE {path} {typed_serial(serial)}" if used else f"ERASE {path}"
+    identity = dict(device=device, disk=disk_sigs, parts=part_sigs, state=result["state"], boot=boot,
+                    diskseq=sysfs(Path("/sys/class/block", Path(path).name, "diskseq")),
+                    head=hashlib.sha256(head).hexdigest(), tail=hashlib.sha256(tail).hexdigest())
+    result["token"] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return result, reason
+
+
+def inventory(settle=True):
+    """Offered disks, blank ones first, and the other disks with the reason why they are missing."""
+    if settle:
+        run("udevadm", "settle", "--timeout=15")
+    tree = json.loads(run("lsblk", "-Jb", "--tree", "-o", COLUMNS))["blockdevices"]
+    disks = [d for d in tree if d["type"] == "disk" and not re.match(r"(zram|loop|ram)", d["name"])]
+    repeated = Counter(v for d in disks for v in {(d.get("serial") or "").strip(), d.get("wwn") or ""} if v)
+    live = live_disks()
+    boot = sysfs("/proc/sys/kernel/random/boot_id")
+    offered, hidden = [], []
+    for device in disks:
+        # Whatever goes wrong while one disk is read hides only that disk.
+        try:
+            reason = refusal(device, live, repeated)
+            if not reason:
+                disk, reason = describe(device, boot)
+        except Stopped:
+            raise
+        except Exception:
+            reason = "Kazeni could not read it."
+        if reason:
+            hidden.append(dict(path=device["path"], size=device["size"], reason=reason,
+                               model=clean(device.get("model")) or Path(device["path"]).name))
+        else:
+            offered.append((disk, device))
+    offered.sort(key=lambda pair: pair[0]["state"] != "blank")
+    return offered, hidden
+
+
+def select(request, offered):
+    """The disk the person reviewed, found again with the same token, state and confirmation."""
+    match = [pair for pair in offered if pair[0]["token"] == request["token"]]
+    require(len(match) == 1, "Disk changed or unavailable. Refresh the disk list.")
+    disk, device = match[0]
+    require(request["disk"] == disk["state"], "The disk is not in the state you reviewed. Scan again.")
+    require(request["confirm"] == disk["confirm"], "Confirmation must match the selected disk")
+    return disk, device
 
 
 def validate(request):
-    fields = {"token", "confirm", "username", "password", "hostname", "keyboard", "timezone", "locale"}
+    fields = {"token", "disk", "confirm", "username", "password", "hostname", "keyboard", "timezone", "locale"}
     require(isinstance(request, dict) and request.keys() in (fields, fields | {"passphrase", "recovery"})
             and all(isinstance(v, str) for v in request.values()), "Invalid install request")
+    # A request must say that it means a used disk. One from an older window never erases one.
+    require(request["disk"] in ("blank", "used"), "Invalid install request")
     if "passphrase" in request:
         phrase = request["passphrase"]
         require(re.fullmatch(r"[ -~]{16,128}", phrase) and phrase.strip() == phrase
@@ -92,21 +501,10 @@ def check_region(request):
     require(result.returncode == 0, result.stderr.strip() or "Invalid keyboard, time zone or formats")
 
 
-def select(request, disks):
-    match = [d for d in disks if d["token"] == request["token"]]
-    require(len(match) == 1, "Disk changed or unavailable. Refresh the disk list.")
-    path = match[0]["path"]
-    require(request["confirm"] == "ERASE " + path, "Confirmation must match the selected disk")
-    return path
-
-
 @contextmanager
 def mounted(target, *args):
-    run("mount", *args, target)
-    try:
+    with undone(("mount", *args, target), ("umount", target)):
         yield
-    finally:
-        run("umount", target)
 
 
 def media_info():
@@ -141,21 +539,30 @@ def volume(device, request):
     if "passphrase" not in request:
         yield device, None
         return
-    print("Setting up LUKS2 and checking both unlock keys", flush=True)
+    say("Setting up LUKS2 and checking both unlock keys")
     phrase = request["passphrase"]
     provision_keys(device, phrase, request["recovery"])
     uuid = run("cryptsetup", "luksUUID", device)
-    run("cryptsetup", "open", "--key-file=-", device, "kazeni-root", data=phrase)
-    try:
+    with undone(("cryptsetup", "open", "--key-file=-", device, "kazeni-root"),
+                ("cryptsetup", "close", "kazeni-root"), data=phrase):
         run("udevadm", "settle", "--timeout=15")
         yield "/dev/mapper/kazeni-root", uuid
-    finally:
-        run("cryptsetup", "close", "kazeni-root")
 
 
 def boot_options(root_uuid, luks_uuid):
     unlock = f"rd.luks.name={luks_uuid}=kazeni-root " if luks_uuid else ""
     return f"{unlock}root=UUID={root_uuid} rootflags=subvol=@ rw"
+
+
+def package_lists(root):
+    """Give the new system the package lists of the image."""
+    sync = root / "var/lib/pacman/sync"
+    sync.mkdir(parents=True, exist_ok=True)
+    for repo in ("core.db", "extra.db"):
+        shutil.copyfile(root / "usr/local/share/kazeni/offline" / repo, sync / repo)
+        # Pacman fetches a list only if the mirror's is newer than this file. The image was built after the day of
+        # its lists, so with that date the first update would keep an old list.
+        os.utime(sync / repo, (0, 0))
 
 
 def configure(root, esp, system, user, password, host, luks_uuid, region):
@@ -165,11 +572,8 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
     def chroot(*cmd, **opts):
         return run("arch-chroot", "-r", root, *cmd, **opts)
 
-    print("Creating your local account", flush=True)
-    sync = root / "var/lib/pacman/sync"
-    sync.mkdir(parents=True, exist_ok=True)
-    for repo in ("core.db", "extra.db"):
-        shutil.copy2(root / "usr/local/share/kazeni/offline" / repo, sync / repo)
+    say("Creating your local account")
+    package_lists(root)
     # Its files are the live session, this installer and the guest programs.
     chroot("pacman", "-Rn", "--noconfirm", "kazeni-live")
     # The image build adds two lines about the ISO.
@@ -186,7 +590,7 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
     write("etc/hostname", host + "\n")
     write("etc/machine-id", "")
     write("etc/pacman.d/mirrorlist", "Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch\n")
-    print("Preparing the Arch keyring and local networking", flush=True)
+    say("Preparing the Arch keyring and local networking")
     chroot("pacman-key", "--init")
     chroot("pacman-key", "--populate", "archlinux")
     chroot("/usr/local/bin/kazeni-update", "source", "builtin")
@@ -194,10 +598,10 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
     run("systemctl", "--root", root, "enable", "NetworkManager.service", "bluetooth.service",
         "greetd.service", "getty@tty2.service", "systemd-timesyncd.service")
     run("systemctl", "--root", root, "set-default", "graphical.target")
-    print("Setting the keyboard, time zone and formats", flush=True)
+    say("Setting the keyboard, time zone and formats")
     # The initramfs below takes the keyboard of its unlock prompt from here.
     chroot(REGION, "install", data=region)
-    print("Generating the installed kernel and boot menu", flush=True)
+    say("Generating the installed kernel and boot menu")
     uuid = run("blkid", "-s", "UUID", "-o", "value", system)
     fat = run("blkid", "-s", "UUID", "-o", "value", esp)
     write("etc/fstab", f"UUID={uuid} / btrfs defaults,compress=zstd 0 0\n"
@@ -219,43 +623,201 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
           f"initrd /initramfs-linux.img\noptions {boot_options(uuid, luks_uuid)} kazeni.graphics=software\n")
     for path in ("boot/EFI/BOOT/BOOTX64.EFI", "boot/initramfs-linux.img", "boot/vmlinuz-linux"):
         require((root / path).stat().st_size, "Boot assets incomplete")
-    write("etc/kazeni-installed", "0.51.0\n")
+    write("etc/kazeni-installed", "0.53.0\n")
+
+
+RECOVER = "File recovery tools may still find some old files if nothing else is written to the disk."
+DISCARDED = "The disk was told to discard the old blocks, so the old files are probably gone."
+AFTERMATH = {
+    "untouched": "Nothing on the disk was changed.",
+    "erasing": "Erasing had started, so some old partitions on {path} may be erased. Kazeni is not installed.",
+    "erased": "The old partitions on {path} are erased, and Kazeni is not installed.",
+}
+
+
+def aftermath(progress, path):
+    text = AFTERMATH[progress["stage"]].format(path=path)
+    if progress["stage"] == "untouched":
+        return text
+    return f"{text} {DISCARDED if progress['trim'] else RECOVER}"
+
+
+def number(node):
+    major, minor = node["maj:min"].split(":")
+    return os.makedev(int(major), int(minor))
+
+
+def lock(fd):
+    # udev takes a shared lock for a moment while it probes. It probes nothing while this one is held.
+    for _ in range(100):
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            time.sleep(0.1)
+    raise ValueError("Another program is using the disk")
+
+
+def discard(fd, name):
+    """Tell an SSD or a thin virtual disk that the old blocks are free. Fast where it works, never required."""
+    stuck = False
+    try:
+        if not int(sysfs(Path("/sys/block", name, "queue/discard_max_bytes")) or 0):
+            return False
+        say("Discarding the old blocks (TRIM). This is not a secure erase")
+        child = subprocess.Popen(["blkdiscard", "--force", "--step", "4G", f"/proc/self/fd/{fd}"], pass_fds=(fd,),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            if child.wait(timeout=TRIM_LIMIT) == 0:
+                return True
+            say("The disk did not accept the discard. Installation continues")
+        except subprocess.TimeoutExpired:
+            child.kill()
+            # A discard stuck in the kernel can outlive the kill. Never wait for it without a limit.
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                stuck = True
+            else:
+                say("The discard took too long. Installation continues")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        say("The discard failed. Installation continues")
+    # The disk could still discard blocks that are written from here on, so nothing may be written.
+    require(not stuck, "The disk does not answer to a discard (TRIM). It may be failing. Restart the computer")
+    return False
+
+
+def erase(fd, device, progress):
+    """Remove every old signature, so that no tool finds the old system again, then partition."""
+    disk = device["path"]
+    children = device.get("children") or []
+    areas = [(0, device["size"])] + [(part["start"] * 512, part["size"]) for part in children]
+    # Prove everything before the first write: each old partition is still the one on this disk.
+    require(all(start >= 0 and 0 < size and start + size <= device["size"] for start, size in areas),
+            "An old partition lies outside the disk")
+    pins = []
+    try:
+        for part in children:
+            pin = os.open(part["path"], os.O_RDONLY | os.O_CLOEXEC)
+            pins.append(pin)
+            parent = Path(f"/sys/dev/block/{part['maj:min']}").resolve().parent.name
+            require(os.fstat(pin).st_rdev == number(part) and parent == Path(disk).name,
+                    "Partition identity changed")
+        progress["stage"] = "erasing"
+        say(f"Erasing {disk}")
+        for pin in pins:
+            run("wipefs", "--all", "--quiet", f"/proc/self/fd/{pin}", pass_fds=(pin,))
+    finally:
+        for pin in pins:
+            os.close(pin)
+    # Both GPT copies, the protective MBR and RAID or file system signatures on the whole disk.
+    run("wipefs", "--all", "--quiet", f"/proc/self/fd/{fd}", pass_fds=(fd,))
+    progress["trim"] = discard(fd, Path(disk).name)
+    # A discard may let old blocks read back, so zero after it. Both ends of the disk and of each old
+    # partition hold the boot code, both partition tables, boot sectors, encryption headers and the
+    # RAID and ZFS labels at the end. wipefs leaves a boot sector inside a partition, for example.
+    for start, size in areas:
+        length = min(EDGE, size)
+        os.pwrite(fd, bytes(length), start)
+        os.pwrite(fd, bytes(length), start + size - length)
+    os.fsync(fd)
+    say("Creating the EFI and Btrfs partitions")
+    # The lock is held above, so sfdisk must not take its own. It also wipes any old signature
+    # that happens to sit where a new partition starts.
+    run("sfdisk", "--lock=no", "--wipe=always", "--wipe-partitions=always", f"/proc/self/fd/{fd}",
+        data="label: gpt\nsize=2GiB, type=U\ntype=L\n", pass_fds=(fd,))
+    progress["stage"] = "erased"
+
+
+def new_partitions(fd, diskseq):
+    """Open both new partitions of the disk held open as FD. Prove through sysfs that each belongs to it
+    and that the kernel uses the table that was just written."""
+    table = json.loads(run("sfdisk", "--json", f"/proc/self/fd/{fd}", pass_fds=(fd,)))["partitiontable"]
+    scale = table.get("sectorsize", 512) // 512
+    disk = Path(f"/sys/dev/block/{os.major(os.fstat(fd).st_rdev)}:{os.minor(os.fstat(fd).st_rdev)}").resolve()
+    require(sysfs(disk / "diskseq") == diskseq, "Disk changed during installation")
+    require(len(table["partitions"]) == 2, "The new partition table is incomplete")
+    opened = []
+    for index, entry in enumerate(table["partitions"], 1):
+        node = next((child for child in disk.iterdir() if sysfs(child / "partition") == str(index)), None)
+        require(node is not None and sysfs(node / "start") == str(entry["start"] * scale)
+                and sysfs(node / "size") == str(entry["size"] * scale),
+                "The computer still uses the old partition table, probably because a program holds an old "
+                "partition open. Restart the computer and install again")
+        part = os.open(Path("/dev", node.name), os.O_RDWR | os.O_CLOEXEC)
+        opened.append(part)
+        # The node may belong to another disk by now. Its number must be the one in this disk's sysfs.
+        require(stat.S_ISBLK(os.fstat(part).st_mode)
+                and f"{os.major(os.fstat(part).st_rdev)}:{os.minor(os.fstat(part).st_rdev)}" == sysfs(node / "dev")
+                and sysfs(disk / "diskseq") == diskseq, "Partition identity changed")
+    return opened
+
+
+def check_clean(device, esp, system, mapped):
+    """After formatting, only the new signatures may be found anywhere."""
+    expected = {device: {"gpt", "PMBR"}, esp: {"vfat"}, system: {"crypto_LUKS" if mapped != system else "btrfs"}}
+    if mapped != system:
+        expected[mapped] = {"btrfs"}
+    for path, allowed in expected.items():
+        found = {s["type"] for s in signatures(path)}
+        require(found and found <= allowed, f"An old signature was still found on {named(path)}: "
+                + ", ".join(sorted(found - allowed)))
 
 
 def install(request):
     user, password, host = validate(request)
     check_region(request)
-    device = select(request, inventory())
-    print("Checking the offline system image", flush=True)
-    media, length = media_info()
-    # Hold the block device open during the last inventory and partition write.
-    with open(device, "r+b", buffering=0) as disk:
-        fd = disk.fileno()
-        require(stat.S_ISBLK(os.fstat(fd).st_mode) and select(request, inventory()) == device
-                and os.path.samefile(fd, device), "Disk changed during review")
-        print("Creating the EFI and Btrfs partitions", flush=True)
-        run("sfdisk", "--lock=yes", "--wipe=never", "--wipe-partitions=never", f"/proc/self/fd/{fd}",
-            data="label: gpt\nsize=2GiB, type=U\ntype=L\n", pass_fds=(fd,))
-    run("udevadm", "settle", "--timeout=15")
-    prefix = device + ("p" if device[-1].isdigit() else "")
-    esp, system = prefix + "1", prefix + "2"
-    for part in (esp, system):
-        require(run("lsblk", "-ndpo", "PKNAME", part) == device, "Partition identity changed")
-    run("mkfs.fat", "-F", "32", esp)
-    with volume(system, request) as (mapped, luks_uuid):
-        deploy(mapped, esp, media, length, user, password, host, luks_uuid, region_request(request))
-    print("Installation complete", flush=True)
+    progress, device = dict(stage="untouched", trim=False), ""
+    try:
+        disk, _ = select(request, inventory()[0])
+        device = disk["path"]
+        say("Checking the offline system image")
+        media, length = media_info()
+        # Hold the disk open from the last inventory until its new file systems exist.
+        with open(device, "r+b", buffering=0) as handle:
+            fd = handle.fileno()
+            require(stat.S_ISBLK(os.fstat(fd).st_mode), "Disk changed during review")
+            lock(fd)
+            again, node = select(request, inventory(settle=False)[0])
+            require(again["path"] == device and os.path.samefile(fd, device)
+                    and os.fstat(fd).st_rdev == number(node), "Disk changed during review")
+            # Through the device number of the open disk, never through its name.
+            diskseq = sysfs(f"/sys/dev/block/{node['maj:min']}/diskseq")
+            with held_signals():
+                erase(fd, node, progress)
+            # udev must see the new table now, so the lock ends here. The open disk stays.
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            run("udevadm", "settle", "--timeout=15")
+            KEEP[:] = [fd, *new_partitions(fd, diskseq)]
+            try:
+                esp, system = (f"/proc/self/fd/{part}" for part in KEEP[1:])
+                run("mkfs.fat", "-F", "32", esp)
+                with volume(system, request) as (mapped, luks_uuid):
+                    run("mkfs.btrfs", "-L", "Kazeni", mapped)
+                    check_clean(f"/proc/self/fd/{fd}", esp, system, mapped)
+                    deploy(mapped, esp, media, length, user, password, host, luks_uuid, region_request(request))
+            finally:
+                for part in KEEP[1:]:
+                    os.close(part)
+                KEEP.clear()
+    except Exception as error:
+        for line in getattr(error, "log", ()):
+            say(line)
+        expected = isinstance(error, (Stopped, ValueError, OSError, subprocess.SubprocessError))
+        reason = str(error) if expected else f"Unexpected error, {type(error).__name__}: {error}"
+        # Whatever went wrong, say what happened to the old data.
+        raise ValueError(f"{reason.rstrip('.')}. {aftermath(progress, device)}") from None
+    say("Installation complete")
 
 
 def deploy(system, esp, media, length, user, password, host, luks_uuid, region):
-    run("mkfs.btrfs", "-L", "Kazeni", system)
     # Never recursively delete a mountpoint, including after a failed unmount.
     root = Path(tempfile.mkdtemp(prefix="kazeni-install-", dir="/run"))
     with mounted(root, "-t", "btrfs", system):
         for name in ("@", "@home"):
             run("btrfs", "subvolume", "create", root / name)
     with mounted(root, "-o", "subvol=@,compress=zstd", system):
-        print("Copying the desktop and Mission Control", flush=True)
+        say("Copying the desktop and Mission Control")
         run("unsquashfs", "-no-progress", "-processors", "2", "-strict-errors", "-force",
             "-dest", root, "-excludes", MEDIA / "kazeni/x86_64/airootfs.sfs",
             "home/live", "etc/pacman.d/gnupg")
@@ -277,8 +839,10 @@ def main():
             and not Path("/etc/kazeni-installed").exists() and not Path("/dev/kazeni-task").exists()
             and not Path("/dev/virtio-ports/org.kazeni.agent").exists(), "Requires a local UEFI live desktop")
     if sys.argv[1:] == ["list"]:
-        print(json.dumps(inventory()))
+        offered, hidden = inventory()
+        say(json.dumps(dict(disks=[disk for disk, _ in offered], hidden=hidden)))
     elif sys.argv[1:] == ["apply"]:
+        keep_going()
         # Only root may open it. Any program could hold the lock otherwise.
         fd = os.open("/run/kazeni-install.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         with os.fdopen(fd, "r+") as lock:
@@ -291,5 +855,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(f"Installation stopped. {error}")
+    except (Stopped, ValueError, OSError, subprocess.SubprocessError) as error:
+        say(f"Installation stopped. {error}")
+        sys.exit(1)

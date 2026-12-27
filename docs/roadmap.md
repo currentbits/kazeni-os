@@ -2,9 +2,9 @@
 
 [Documentation](README.md) · [Product commitments](product.md)
 
-The [Mission Control host application](mission.md), [live desktop](live.md) and [local task controller](tasks.md) support [owner-planned fleets](mission.md#run-a-fleet), direct prompt-driven coding agents with local or hosted inference, [MCP coding sessions](coding.md), isolated Git reports, desktop input, two approved offline packages, patch export and automatic shutdown. The [CI preview](ci.md) runs Linux matrices with live logs, verified inputs, artifacts, signed Forgejo events and local HTTP and MCP controls. It can analyse GitHub Actions workflows offline and import the parts it supports. The Windows adapter has passed a live trial on Windows Server 2022. Mission Control 0.9 includes [browser pairing](remote.md), [mutually authenticated workers](peers.md), [credential storage](vault.md), [client exports](clients.md) and [Kitsu notifications](notifications.md). Live multi-host tailnet trials, access review and real client-driven sessions remain open. The first milestone remains open. Work still includes pinning the rolling package sources, expanding the package policy, isolation review, repeated failure trials and measurements on the 16 GB reference machine. Keep implementation changes small enough to test, document how each demonstration was run and record regressions before promoting a release.
+The [Mission Control host application](mission.md), [live desktop](live.md) and [local task controller](tasks.md) support [owner-planned fleets](mission.md#run-a-fleet), direct prompt-driven coding agents with local or hosted inference, [MCP coding sessions](coding.md), isolated Git reports, desktop input, two approved offline packages, patch export and automatic shutdown. The [CI preview](ci.md) runs Linux matrices with live logs, verified inputs, artifacts, signed Forgejo events and local HTTP and MCP controls. It can analyse GitHub Actions workflows offline and import the parts it supports. The Windows adapter has passed a live trial on Windows Server 2022. Mission Control 0.9 includes [browser pairing](remote.md), [mutually authenticated workers](peers.md), [credential storage](vault.md), [client exports](clients.md) and [Kitsu notifications](notifications.md). Live multi-host tailnet trials, access review and real client-driven sessions remain open. The first milestone remains open. Work still includes expanding the package policy, isolation review, repeated failure trials and measurements on the 16 GB reference machine. Keep implementation changes small enough to test, document how each demonstration was run and record regressions before promoting a release.
 
-## Where we are · 24 December 2026
+## Where we are · 27 December 2026
 
 **The [first milestone](#first-milestone) is open.** We can boot the desktop, send work to disposable Linux guests, inspect a patch and shut the guests down. The [ten-run Linux trial](reliability.md) passed under a 16 GiB memory ceiling. Cleanup took at most 5.81 seconds against a 60-second target. In 0.47 a suspended desktop also survived a 20-second QEMU stall inside a 6 GiB memory limit, and a rehearsed host restart. The remaining work includes physical 16 GB reference measurements, a wider set of pressure tests and an outside isolation audit.
 
@@ -12,12 +12,57 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 | Stage | Available in development | What still needs proof or implementation |
 | --- | --- | --- |
-| 1–2 · Distribution and desktop | UEFI image, installer, Hyprland, Quickshell, launcher and Kitsu | A public package source, release signing, recovery drills and physical desktop trials |
+| 1–2 · Distribution and desktop | UEFI image, installer, Hyprland, Quickshell, launcher and Kitsu | A public package source with the real key, recovery drills and physical desktop trials |
 | 3–4 · Runtime and clients | Disposable desktops, fleets, patch review, CLI, HTTP and MCP | Outside isolation audit, broader package policy and end-to-end sessions from T3 Code and Solenta |
 | 5 · CI and Forgejo | Independent Linux and Windows workflows, GitHub Actions import, artifact handling, Forgejo integration and objective checks | Large real projects on Windows and running third-party actions |
 | 6 · Private fleet | Paired browsers, worker links, remote controls and objectives across workers | Real multi-host tailnet, Mac and disconnect trials, then a three-platform matrix |
 | 7–8 · Ecosystem and expansion | Planning and early component work | Signed extension lifecycle, native mobile client, ARM64 qualification and managed-service portability |
 | 9 · Studio | Native and browser development previews including team objectives | Complete the Forgejo issue-to-review journey using public interfaces |
+
+## Plan for the next releases
+
+This section says for each item whether it works. The [changelog](../CHANGELOG.md) lists what works in each version. The order can change after trials.
+
+### 0.52: updates and settings · published with 0.53
+
+**All of this is in the [0.52.0 image](image-history.md), which passed its trials in a virtual machine on 25 December 2026.** They include the [whole update path](package-source.md#try-the-whole-path) and an update from 0.51. Nothing of it has been tried on a physical computer.
+
+**Updates**
+
+- **Works: a tested set of Arch packages.** Each release names [one day](package-source.md#the-tested-set) of the [Arch Linux Archive](https://wiki.archlinux.org/title/Arch_Linux_Archive). All Arch packages come from that day, some weeks behind Arch. An urgent security fix gets a release with a later day sooner. The image is built from the same day.
+- **Works: a package source that you build yourself**, with the matching source code beside the packages. **Open: a public one** under kazenios.org.
+- **Works: a key that can be replaced.** The main key stays offline. The computer that builds a release has only a [signing key](release-key.md) that expires and can be revoked. Installed systems accept a new signing key from the same main key without a question. **Open:** the real key of Kazeni has not been made.
+- **Works: a notice when an update is ready.** Kazeni checks once a day if a source is set, and never installs by itself. [A switch](settings.md#updates-and-recovery) turns the check and the notice off.
+- **Works: an interrupted update is repaired**, also one that goes back to older packages.
+
+**Settings**
+
+- **Works:** System settings has pages for [shortcuts](settings.md#shortcuts), [keyboard and pointer](settings.md#keyboard-and-pointer), and [apps that start with the desktop](settings.md#startup-apps). The [display settings](settings.md#displays) are kept after you sign out.
+- **Works:** your choices are in [readable files](settings.md#the-settings-file) in `~/.config`. You can also edit or copy them. Updates do not overwrite them.
+- **Works:** your own `hyprland.lua` has the last word.
+
+**Exit demonstration, passed in a virtual machine on 25 December 2026.** An installed system finds a release on a test server, updates Arch and Kazeni together, keeps every setting, and goes back with a recovery entry. A changed release, an older one and one signed by a revoked key are refused.
+
+**Before a public source, decided but not built.** A daily job compares the security notices of Arch with the current release and warns the owner. An agent prepares and tests an urgent release, and the owner approves it. The goal is three days for serious problems. A signing key lasts six months. The signed release will name the matching image for virtual machines, and the updater will offer to download it.
+
+### 0.53: apps and used disks · published as source code
+
+**All of this is in the [0.53.0 image](image-history.md), which passed its trials in a virtual machine on 27 December 2026.** Nothing of it has been tried on a physical computer.
+
+- **Works: used disks.** The installer can [erase a used disk](install.md#erase-a-used-disk) after it shows what is on it and after a confirmation that names the disk. Installing beside another system is not possible.
+- **Works: [basic apps](daily-use.md#apps-and-default-programs) in the image**, about 0.4 GB more: Chromium as the default browser, a video player, a PDF reader, notes on PDFs, a text editor, a calculator, archives, a system monitor, and fonts for emoji, Chinese, Japanese and Korean. Installing still needs no internet.
+- **Works: [more apps at the first start](session.md#first-start)**, about 0.9 GB in one download, all ticked: LibreOffice, Thunderbird, GIMP, Kdenlive, OBS Studio, Signal, KeePassXC, Neovim and lazygit. Obsidian is offered but not ticked, because it is not open source. All of them come from the Arch repositories.
+
+### Then: the remaining basics · not started
+
+- A firewall that is on by default, screen sharing, USB drives, printing, and screen recording.
+- The first trials on a physical desktop computer with an AMD graphics card. Laptop functions such as battery, brightness and closing the lid stay untested until there is a laptop.
+
+### After the basics · not started
+
+1. **Look and feel.** One menu for everything, themes that also reach the terminal, editor and lock screen, panels in the bar, a scratchpad and web apps in their own window.
+2. **Agents.** Install a coding agent in one step and connect it to Kazeni's virtual machines, see usage in the bar, pick a local model that fits the computer, and give agents instructions about the system.
+3. **Later.** Installing beside Windows, plugins, making a rollback permanent from the desktop, and voice control.
 
 ## 0.51 development preview
 
@@ -321,6 +366,6 @@ Security, accessibility, packaging, offline operation and recovery are tested th
 | Reference qualification | Choose reference hardware, guest graphics path and boot strategy |
 | First public source release | Decide on governance and a private contact for conduct reports. The [licence](licensing.md), [contribution terms](../CONTRIBUTING.md) and [security reporting](../SECURITY.md) are written |
 | Public branding | Check trademarks and domains, review the Kitsu name and evaluate the [fox and logo studies](../design/README.md) for production use |
-| Stable channel | Validate the Arch snapshot supply, package redistribution rights, release signing custody and security patch turnaround |
+| Stable channel | Decided: Arch packages from one dated archive for each release, a package source under kazenios.org, and a main key that stays offline. a signing key for six months, a daily check for security problems with the owner's approval of each urgent release, and an image for virtual machines that comes with a release. Still open: building the last two, and package redistribution rights |
 | Production fleet | Specify supported macOS and Windows images, operational costs, data retention and remote deployment recovery requirements |
 | Commercial launch | Publish hosting terms, pricing, service boundaries, data processing details and export guarantees |

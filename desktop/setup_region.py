@@ -28,10 +28,22 @@ def load_helper(paths=(HELPER, Path(__file__).with_name("kazeni-region"))):
 region = load_helper()
 
 
-def switch_layout(keyboard):
-    """Use a keyboard in the running desktop. Returns an error text, or nothing."""
+# What the Caps Lock choice of System settings adds to the layout's own options.
+CAPS_OPTIONS = frozenset({"ctrl:nocaps", "caps:escape", "compose:caps", "caps:none"})
+
+
+def switch_layout(keyboard, caps=""):
+    """Use a keyboard in the running desktop. Returns an error text, or nothing.
+
+    caps is the user's Caps Lock option, so that a new layout does not turn that choice off."""
     # A layout that somebody set by hand has no entry in the list. The desktop reads it again from its file.
     command = region.hyprland(keyboard) if keyboard in region.KEYMAPS else ["/usr/bin/hyprctl", "reload"]
+    if keyboard in region.KEYMAPS and caps in CAPS_OPTIONS:
+        name, variant, options = region.layout(keyboard)
+        options = ",".join(part for part in (options, caps) if part)
+        command = ["/usr/bin/hyprctl", "eval",
+                   f'hl.config({{ input = {{ kb_layout = "{name}", kb_variant = "{variant}", '
+                   f'kb_options = "{options}" }} }})']
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):

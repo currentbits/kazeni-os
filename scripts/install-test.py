@@ -2,6 +2,7 @@
 """Exercise the graphical installer and recovery on a fresh, disposable QEMU disk."""
 import argparse
 from collections import Counter
+import hashlib
 import io
 import os
 import re
@@ -9,6 +10,7 @@ from contextlib import contextmanager
 import secrets
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -33,6 +35,73 @@ PRINTED = {
            ("qsdfghjklm *", "QSDFGHJKLM%", ""), ("<wxcvbn,;:!", ">WXCVBN?./", "")),
 }
 KEYBOARDS = {"fr": ("french", "paris", "Europe/Paris"), "us": ("english (us)", "new york", "America/New_York")}
+GIB, MIB = 1024**3, 1024**2
+# Where the old Windows and recovery partitions of the used target start.
+OLD = (MIB + 116 * MIB, MIB + 116 * MIB + 26 * GIB)
+
+
+def tool(name):
+    return shutil.which(name) or shutil.which(name, path="/usr/sbin:/sbin")
+
+
+def ntfs(size, label):
+    """The signature of an NTFS volume as libblkid finds it. No Windows files are involved."""
+    boot = bytearray(512)
+    boot[0:11] = b"\xeb\x52\x90NTFS    "
+    struct.pack_into("<HB", boot, 0x0b, 512, 8)
+    boot[0x15], boot[0x40], boot[0x44] = 0xf8, 0xf6, 1
+    struct.pack_into("<QQQ", boot, 0x28, size // 512 - 1, 4, 8)
+    boot[0x48:0x50] = secrets.token_bytes(8)
+    boot[510:512] = b"\x55\xaa"
+    records = bytearray(4 * 1024)
+    name = label.encode("utf-16-le")
+    for index in range(4):
+        record = memoryview(records)[index * 1024:(index + 1) * 1024]
+        record[0:4] = b"FILE"
+        struct.pack_into("<HHQHHHHII", record, 4, 0x30, 3, 0, 1, 1, 0x38, 1, 0x200, 1024)
+        end = 0x38
+        if index == 3:
+            end += (0x18 + len(name) + 7) // 8 * 8
+            struct.pack_into("<IIBBHHHIH", record, 0x38, 0x60, end - 0x38, 0, 0, 0, 0, 0, len(name), 0x18)
+            record[0x50:0x50 + len(name)] = name
+        struct.pack_into("<I", record, end, 0xFFFFFFFF)
+    return [(0, bytes(boot)), (16384, bytes(records))]
+
+
+def write_blobs(path, start, blobs):
+    with open(path, "r+b") as disk:
+        for offset, data in blobs:
+            disk.seek(start + offset)
+            disk.write(data)
+
+
+def make_used(directory):
+    """A target that looks like an old Windows disk and a Linux disk that must not change by one byte."""
+    target, keep = directory / "target.raw", directory / "keep.raw"
+    for path, size in ((target, 32 * GIB), (keep, 25 * GIB)):
+        with open(path, "wb") as disk:
+            disk.truncate(size)
+    subprocess.run([tool("sfdisk"), "-q", target], check=True, text=True, stdout=subprocess.DEVNULL, input=(
+        "label: gpt\nsize=100MiB, type=U\nsize=16MiB, type=E3C9E316-0B5C-4DB8-817D-F92DF00215AE\n"
+        "size=26GiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\ntype=DE94BBA4-06D1-4D40-A16A-BFD50179D6AC\n"))
+    write_blobs(target, OLD[0], ntfs(26 * GIB, "Windows"))
+    write_blobs(target, OLD[1], ntfs(32 * GIB - OLD[1] - 34 * 512, "Recovery"))
+    subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", target, directory / "target.qcow2"],
+                   check=True)
+    target.unlink()
+    subprocess.run([tool("sfdisk"), "-q", keep], check=True, text=True, stdout=subprocess.DEVNULL,
+                   input="label: gpt\nsize=512MiB, type=U\ntype=L\n")
+    subprocess.run([tool("mkfs.ext4"), "-q", "-F", "-L", "home", "-E", f"offset={513 * MIB}", keep,
+                    f"{(25 * GIB - 514 * MIB) // 1024}k"], check=True)
+    return checksum(keep)
+
+
+def checksum(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as disk:
+        while chunk := disk.read(16 * MIB):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def key_map(layout):
@@ -92,6 +161,8 @@ def recovery_text(line):
 
 class Console:
     network = "none"
+    # Extra throwaway disks: (file, serial).
+    extra = ()
 
     def __init__(self, path, output):
         self.path = path
@@ -120,6 +191,9 @@ class Console:
             "-drive", "if=none,id=target,format=qcow2,file=target.qcow2",
             "-device", "virtio-blk-pci,drive=target,serial=KAZENI-TEST",
         ]
+        for index, (file, serial) in enumerate(self.extra):
+            args += ["-drive", f"if=none,id=extra{index},format=raw,file={vm.drive_file(file)}",
+                     "-device", f"virtio-blk-pci,drive=extra{index},serial={serial}"]
         if image:
             args += ["-drive", f"media=cdrom,format=raw,readonly=on,file={vm.drive_file(image)}",
                      "-boot", "order=d"]
@@ -227,7 +301,7 @@ class Console:
         self.send(password, "\n")
 
 
-def install(machine, image, first="us"):
+def install(machine, image, first="us", used=False):
     search, city, _ = KEYBOARDS[first]
     # Digits, the dash and these letters and symbols are on other keys in the other layout.
     password = secrets.token_hex(8) + "-aqzwm"
@@ -256,27 +330,38 @@ def install(machine, image, first="us"):
         machine.send(city, 1, "\n\n\t")
         machine.expect("region-chosen", "567,89" if first == "fr" else "567.89")
         machine.send(("spc",))
-        machine.expect("scan", "Only blank disks")
+        machine.expect("scan", "Disks of at least 24 GiB")
         machine.send(("down",))
         machine.expect("destination", "KAZENI-TEST")
         machine.send("\t\t\t", ("spc",))
+        if used:
+            # A used disk shows what it holds, and continues only after the box is ticked.
+            machine.expect("loss", "This disk has data on it")
+            machine.expect("loss", "Recovery", 5)
+            machine.send(("spc",), "\t\t", ("spc",))
         machine.expect("storage", "Protect your disk")
         machine.send(phrase, "\t", phrase, "\t\t", ("spc",))
         recovery = machine.read_recovery()
         machine.send(("spc",), "\t\t", ("spc",), 1)
         machine.expect("account", "Create your account")
         machine.send("tester\t\t", password, "\t", password, "\t\t", ("spc",))
-        machine.expect("confirmation", "Confirm disk erasure")
-        machine.send("ERASE /dev/vda\t\t", ("spc",))
+        if used:
+            machine.expect("confirmation", "Erase a used disk")
+            machine.send("ERASE /dev/vda KAZENI-TEST\t\t", ("spc",))
+        else:
+            machine.expect("confirmation", "Confirm disk erasure")
+            machine.send("ERASE /dev/vda\t\t", ("spc",))
         machine.expect("installed", "Kazeni is installed", 720)
     return password, phrase, recovery
 
 
-def exercise(machine, image, first):
+def exercise(machine, image, first, kept=None):
     # Install with one layout and change to the other later, so that both must unlock the disk.
     second = "us" if first == "fr" else "fr"
     zone = KEYBOARDS[first][2]
-    password, phrase, recovery = install(machine, image, first)
+    password, phrase, recovery = install(machine, image, first, used=bool(kept))
+    if kept and checksum(machine.extra[0][0]) != kept:
+        raise RuntimeError("The second used disk changed during the installation")
     with machine.boot("installed"):
         machine.login(password, phrase, reject_first=True)
         machine.expect("welcome", "Make Kazeni yours", 90)
@@ -287,15 +372,17 @@ def exercise(machine, image, first):
         machine.send(password, "\n")
         machine.expect("unlocked", "Make Kazeni yours")
         machine.send(("shift", "tab"), ("spc",))
-        machine.expect("browser", "Connect to a network, or skip")
-        machine.send(("shift", "tab"), ("spc",), 1, ("meta_l", "ret"))
+        # "Add your apps" is offline here. Its focus starts on the first app, behind the Wi-Fi button and Skip.
+        machine.expect("apps", "Connect to a network, or skip")
+        machine.send(("shift", "tab"), ("shift", "tab"), ("spc",), 1, ("meta_l", "ret"))
         machine.expect("terminal", "Welcome to fish")
         machine.send("timedatectl show -p Timezone -p NTP; locale -k thousands_sep first_weekday; ls\n")
         machine.expect("region-files", "Timezone=" + zone)
         machine.expect("region-files", "NTP=yes", 5)
         machine.expect("region-files", "Downloads", 5)
-        machine.send("clear; pgrep -l hypr\n")
-        machine.expect("idle-lock", "hypridle")
+        # OCR confuses the letters of the name itself.
+        machine.send("clear; pgrep -x hypridle && echo LOCKS''WHENIDLE\n")
+        machine.expect("idle-lock", "LOCKSWHENIDLE")
         machine.send("clear\n")
         shell = "qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni "
         machine.send(shell + "setDesktopPreference wallpaper Orbit\n", 2)
@@ -314,6 +401,12 @@ def exercise(machine, image, first):
         machine.send("sudo -i\n")
         machine.expect("sudo", "password for tester")
         machine.send(password, "\n", 2)
+        if kept:
+            # Neither the old file systems nor anything else of the old system may be found again.
+            machine.send("clear; " + " && ".join(f"! blkid -p -O {offset} /dev/vda" for offset in OLD)
+                         + " && ! wipefs -n /dev/vda /dev/vda1 /dev/vda2 | grep -qi ntfs && echo OLD''GONE\n")
+            machine.expect("old-signatures", "OLDGONE")
+            machine.send("clear\n")
         machine.send("touch /etc/before\nkazeni-update --checkpoint-only\n")
         machine.expect("checkpoint", "Recovery entry", 90)
         machine.send("touch /etc/after /home/tester/kept\nsync\nexit\n", 1)
@@ -358,6 +451,8 @@ def exercise(machine, image, first):
                      "clear\n", 1, ("meta_l", "n"))
         machine.expect("notifications", "Build complete")
         machine.send(("esc",))
+    if kept and checksum(machine.extra[0][0]) != kept:
+        raise RuntimeError("The second used disk changed")
 
 
 def main():
@@ -366,13 +461,21 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--keyboard", choices=sorted(KEYBOARDS), default="fr",
                         help="layout to install with. The test changes to the other one afterwards")
+    parser.add_argument("--used", action="store_true",
+                        help="erase a used disk while a second used disk must stay unchanged")
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     with tempfile.TemporaryDirectory(prefix="kazeni-install-", dir=output) as temp:
         path = Path(temp)
-        subprocess.run(["qemu-img", "create", "-f", "qcow2", "target.qcow2", "32G"], cwd=path, check=True)
-        exercise(Console(path, output), args.image.resolve(strict=True), args.keyboard)
+        machine = Console(path, output)
+        kept = None
+        if args.used:
+            kept = make_used(path)
+            machine.extra = ((path / "keep.raw", "KAZENI-KEEP"),)
+        else:
+            subprocess.run(["qemu-img", "create", "-f", "qcow2", "target.qcow2", "32G"], cwd=path, check=True)
+        exercise(machine, args.image.resolve(strict=True), args.keyboard, kept)
 
 
 if __name__ == "__main__":

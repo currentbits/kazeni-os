@@ -2,15 +2,66 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.53
+
+This is the first public version after 0.51. It contains everything in 0.52.
+
+- A new installation has [basic apps](docs/daily-use.md#apps-and-default-programs): Chromium as the browser, mpv for video and music, Papers for PDF documents, Xournal++ for notes, Text Editor, Calculator, File Roller for archives and btop. Noto fonts show emoji, Chinese, Japanese and Korean. Installing still needs no network.
+- Opening a file in Files uses the right program for web pages, PDF, video, music, pictures, text and archives. Your own choices come first and are never overwritten.
+- The first start offers [Add your apps](docs/session.md#first-start): LibreOffice, Thunderbird, GIMP, Kdenlive, OBS Studio, Signal, KeePassXC, Neovim and lazygit are ticked, Obsidian is offered but not ticked. The page shows the download and disk space from pacman's data, and installs everything in one transaction with one password and one recovery entry. It replaces the browser step. The launcher and the Store open it again.
+- An update from 0.52 adds no apps. Each account sees Add your apps once after it. Each app can be removed in the Store, and an update does not bring it back.
+- Programs that run in a terminal, such as btop and Neovim, open in Terminal from the launcher.
+- The Store helper accepts 32 packages in one transaction, and its plan names the disk space that each package needs.
+- The Store no longer refuses a package that conflicts only with an older version of a package Kazeni needs. Some apps offered at the first start pull in mdadm, which conflicts with mkinitcpio older than 38, and the Store refused them.
+- Chinese, Japanese and Korean text uses the forms of its own language. Before, fontconfig used the Korean forms for all three.
+- mpv shows video on computers and virtual machines without graphics acceleration.
+- Add your apps suggests system updates first when the package lists are more than three days old, because the mirror no longer has the old versions. Terminal stays open after pacman, so that its result can be read.
+- The installer can [erase a used disk](docs/install.md#erase-a-used-disk), for example one with Windows or Linux on it. It shows the model, size and serial number and each partition with its size, label and kind, and asks for a confirmation that names the disk and its serial number. Blank disks still come first, and nothing is selected for you. Installing beside another system is not possible.
+- The disk list says why a disk is missing, for example that it is too small, part of a RAID set or a volume over several disks, or the disk that Kazeni runs from.
+- Erasing removes old partition tables, file systems, encryption headers and RAID labels, so that nothing of the old system is found again. It is not a secure erase. If the installation stops, the message says whether old partitions are already erased.
+- Erasing does not stop halfway when the window closes. A stop waits until the new partition table is written. Before Setup formats, it checks that the kernel uses the new partitions.
+- Windows dynamic disks, Storage Spaces and Btrfs seed devices are not offered.
+- `scripts/install-test.py --used` installs on a used disk and checks that a second used disk did not change.
+- The Store also refuses a package that conflicts with a name that a package of Kazeni only provides, as pacman does.
+- `make release-check` fails if the ISO is not smaller than 2 GiB, the limit of GitHub for one file.
+- Fixed: the first update of a new installation could keep an old list of the core packages, because the copied list had the date of the image.
+
+## 0.52
+
+Not published by itself. Its changes are part of 0.53.
+
+- A [package source](docs/package-source.md) now names a [tested set](docs/package-source.md#the-tested-set): one version of Kazeni and one day of the archive of Arch. Both move together in one step. One signed release holds the checksums of all package lists, also of the unsigned ones of Arch. The Store and `pacman -Syu` stay inside the set. There is no public package source yet.
+- A computer that followed the newest packages of Arch goes back to the tested ones when you add a source. The updater says how many packages go back and saves a recovery entry first. Without a source, everything follows Arch as before.
+- `scripts/build-repository` makes a complete directory that any web server can serve, with the source code of each version. It works on a computer that has only a signing key. A small server is included. An unfinished upload leads to "try again later" and changes nothing.
+- The updater [keeps the packages of a release on the computer](docs/package-source.md#what-stays-on-the-computer) and checks them there. Pacman installs Kazeni only from that folder and never asks the source. So a source cannot change a release that you use, and it cannot bring another one behind the updater.
+- The signing key of a source can be [replaced, renewed and revoked](docs/release-key.md). Each computer takes over the change with its next `sudo kazeni-update`. The main key stays offline and never moves to the computer that builds the source.
+- When the signing key of a source ends, the Store and the installed packages keep working, but no update comes until the source has a valid key. Settings, `kazeni-update status` and one notification say so two weeks before. Settings also tells you when the newest release is older than 45 days.
+- A source needs an `https://` address. Plain `http://` works only for `localhost` and private addresses. The updater follows no redirect and shows no text that a server wrote.
+- The updater refuses a source whose packages replace, provide or conflict with something outside Kazeni.
+- An interrupted `sudo kazeni-update source remove` no longer leaves a computer with the packages of one day of Arch and no source. Such a computer would get no security fixes and not say so. The next update finishes the removal and says so. It does not trust the key again.
+- The desktop [tells you](docs/package-source.md#the-notice) once when a new release is ready, with a small arrow in the bar. The daily check sends nothing about your computer and installs nothing. Settings shows its result, also when it failed, and has a [switch](docs/settings.md#updates-and-recovery) that turns the check and the notice off.
+- The image, Kazeni's packages and Quickshell are built from the packages of one day of Arch, named in `packaging/arch-date`.
+- `make iso` [builds from the last commit](docs/live.md) and refuses changed files, or a repository that Git cannot read. `scripts/build-iso --changed` builds a trial image of the files as they are.
+- An update to a release that stops in the middle is [repaired](docs/recovery.md#if-an-update-is-interrupted) like any other one, also while packages go back to older versions. The Store installs nothing until then, and the source cannot be changed. If pacman changed nothing, the updater puts the package lists back. A power cut during that does not let the Store install from older lists.
+- With a source, the packages of Arch wait for a good release too, because both were tested together. `sudo kazeni-update source remove` follows Arch alone.
+- A power cut during an update no longer blocks the next one. The updater and the Store [remove a lock](docs/recovery.md#if-an-update-is-interrupted) that the updater left behind, because no package was being changed then. If pacman itself left its lock, the updater checks the packages and asks before it repairs anything.
+- If the [keyring of pacman was made again](docs/recovery.md#after-the-keyring-of-pacman-was-made-again), `sudo kazeni-update` repairs the package list of Kazeni before it does anything else. Until then, pacman refuses its commands on a computer with a source, and the Store says that this update is needed. `sudo kazeni-store-action` in a terminal repairs the list itself.
+- With a clock that is behind, a new signing key looks as if it was made in the future. The updater then [names the clock](docs/release-key.md#a-wrong-clock).
+- System settings has pages for [shortcuts](docs/settings.md#shortcuts), [keyboard and pointer](docs/settings.md#keyboard-and-pointer) and [startup apps](docs/settings.md#startup-apps). Change a shortcut by pressing the new keys, see what already uses them, and add your own shortcuts for apps and commands.
+- Each page of System settings can be found from the launcher. Type for example "display", "touchpad" or "startup apps".
+- [Display settings](docs/settings.md#displays) are kept after you confirm them, for the monitor on any port.
+- Your choices are kept in [one readable file](docs/settings.md#the-settings-file), `~/.config/kazeni/settings.json`, that updates do not change. A change by hand works at once. A mistake in it skips only the wrong part, and your own `hyprland.lua` still has the last word.
+- Apps in `~/.config/autostart` start when you sign in.
+
 ## 0.51
 
 - An installed system can [update Kazeni itself](docs/package-source.md) together with the packages of Arch, in one step with one recovery entry. There is no public package source yet. You can build a signed one from the source code and add it to your own computers. Until then the updater, Settings and the Store say that Kazeni itself is not updated.
-- The updater refuses a package list from another key, one that is older than the last, and an older version of Kazeni. If no updates are waiting, it makes no checkpoint. If only the source of Kazeni has a problem, such as an expired key, the packages of Arch are still updated.
+- The updater refuses a package list from another key, one that is older than the last, and an older version of Kazeni. If no updates are waiting, it makes no checkpoint. Until 0.52, the packages of Arch are still updated if only the source of Kazeni has a problem, such as an expired key.
 - An [interrupted update](docs/recovery.md#if-an-update-is-interrupted) is noticed and repaired. Ctrl+C or a closed terminal no longer ends pacman in the middle of a package. After each change the updater checks the packages, the kernel and the boot image before it says that all is well. Sleep and shutdown wait until then. The Store does the same.
 - The updater describes [every state](docs/recovery.md#if-an-update-is-interrupted) that an interrupted update can leave behind. A repair can be declined and repeated, and it replaces no files of yours. It keeps the record of a package that it cannot install itself, and tells you what to do.
 - The updater and the Store change nothing in a [recovery system](docs/recovery.md#boot-the-previous-system). It shares `/boot` with the main system. The documentation has tested steps to [make a recovery system the main one](docs/recovery.md#make-a-recovery-system-the-main-one).
 - The package source also has [Quickshell](docs/package-source.md#quickshell-and-qt) for the current Qt. The updater stops before it installs a Qt series that no available Quickshell was made for.
-- New signing keys, longer lifetimes and revocations of a source [arrive when you add it again](docs/package-source.md#renew-or-replace-a-key).
+- New signing keys, longer lifetimes and revocations of a source [arrive when you add it again](docs/release-key.md#renew-the-signing-key).
 - The running desktop keeps its own version of the interface during an update, until you sign in again.
 - Settings and the Store show the version of Kazeni, where its updates come from and which image virtual machines use.
 - Virtual machines work with an older guest image if its [protocol number](docs/package-source.md#the-image-for-virtual-machines) is accepted. Otherwise Kazeni says that a new image is needed. `kazeni-update guest-image` installs one that you built.

@@ -1,0 +1,14 @@
+[Unit]
+Description=Look for a Kazeni update about once a day
+# Never in the live image, in an agent's guest or for the account of the sign-in screen.
+ConditionPathExists=/etc/kazeni-installed
+ConditionPathExists=!/run/archiso
+ConditionPathExists=!/dev/kazeni-task
+ConditionPathExists=!/dev/virtio-ports/org.kazeni.agent
+ConditionUser=!@system
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+# A computer that was off at that time looks soon after the next sign-in.
+Persistent=true

@@ -1,4 +1,4 @@
-# Rebuild the Arch Quickshell source with the Qt that Arch offers now, because Quickshell uses private parts of Qt.
+# Rebuild the Arch Quickshell source with the Qt of the tested day, because Quickshell uses private parts of Qt.
 # The commit is the tag v0.3.2. Its files are the same as in the archive that Arch's quickshell 0.3.2-1 is built from. The
 # archives that the server makes are not used, because their packing and so their checksums can change at any time.
 pkgname=quickshell

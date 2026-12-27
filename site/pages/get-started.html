@@ -36,7 +36,7 @@ cd kazeni</code></pre></li>
       <p>Says what this computer can do and which packages are missing. It changes nothing and uses no network.</p>
       <pre tabindex="0"><code>python3 -m kazeni doctor</code></pre></li>
     <li><h3>Build</h3>
-      <p>Downloads Arch Linux packages and writes the ISO to <code>out/</code>, with checksums and a list of all packages.</p>
+      <p>Downloads the Arch Linux packages of one tested day and writes the ISO to <code>out/</code>, with checksums and a list of all packages.</p>
       <pre tabindex="0"><code>make iso
 (cd out &amp;&amp; sha256sum -c SHA256SUMS)</code></pre></li>
     <li><h3>Boot</h3>
@@ -66,8 +66,8 @@ make install-mission</code></pre>
   <p>Then open <strong>Kazeni Mission Control</strong> from your applications menu, choose a Git project and select <strong>New session</strong>. The <a href="{{file docs/first-agent.md}}">first agent guide</a> helps you choose a model and explains what is sent to it.</p>
 
   <h2 id="installing-on-a-disk">Installing on a disk</h2>
-  <p class="warning"><strong>The installer erases the whole disk.</strong> There is no dual boot. Use a virtual machine with an empty disk of at least 24 GiB. It has not been tested on physical computers.</p>
-  <p>Search for <strong>Install Kazeni</strong> in the live desktop. The <a href="{{file docs/install.md}}">installation guide</a> explains encryption, the recovery key and checkpoints.</p>
+  <p class="warning"><strong>The installer erases the whole disk.</strong> It can also erase a disk with Windows or Linux on it, and what was there cannot be brought back. There is no dual boot. The installer has not been tested on physical computers, so use a virtual machine with a disk of at least 24 GiB.</p>
+  <p>Search for <strong>Install Kazeni</strong> in the live desktop. The <a href="{{file docs/install.md}}">installation guide</a> explains encryption, the recovery key, used disks and checkpoints. An installed system updates from Arch. New versions of Kazeni do not arrive by themselves yet, because there is no public source for them.</p>
 
   <h2 id="read-on">Read on</h2>
   <ul class="links">

@@ -1,5 +1,6 @@
 """Test the Kazeni Store without touching the host package database."""
 
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -40,8 +41,8 @@ def done(stdout="", code=0, stderr=""):
 
 
 SI = {
-    "firefox": "Repository      : extra\nName            : firefox\nConflicts With  : None\n",
-    "nss": "Repository      : core\nName            : nss\nConflicts With  : None\n",
+    "firefox": "Repository      : extra\nName            : firefox\nConflicts With  : None\nInstalled Size  : 250.50 MiB\n",
+    "nss": "Repository      : core\nName            : nss\nConflicts With  : None\nInstalled Size  : 900.00 KiB\n",
     "mpv": "Repository      : extra\nName            : mpv\nConflicts With  : None\n",
     "jack2": "Repository      : extra\nName            : jack2\nConflicts With  : pipewire>=1\n",
     "mystery": "Repository      : thirdparty\nName            : mystery\n",
@@ -57,6 +58,7 @@ class FakePacman:
         self.sp = sp or "extra\tfirefox\t133.0-1\t70000000\ncore\tnss\t3.1-1\t2000000\n"
         self.rsp = rsp or "mpv\t0.39-1\t5000000\nlibmpv\t0.39-1\t3000000\n"
         self.calls = []
+        self.provides = {}
 
     def __call__(self, *args):
         self.calls.append(args)
@@ -64,6 +66,9 @@ class FakePacman:
             return done(self.upgrades, 0 if self.upgrades else 1)
         if args == ("-Qq",):
             return done("\n".join(self.installed))
+        if args == ("-Qi",):
+            return done("\n".join(f"Name            : {name}\nVersion         : 1.1-1\n"
+                                  f"Provides        : {self.provides.get(name, 'None')}\n" for name in self.installed))
         if args[:2] == ("-Qq", "--"):
             missing = [name for name in args[2:] if name not in self.installed]
             return done(code=1, stderr=f"error: package '{missing[0]}' was not found") if missing else done()
@@ -82,11 +87,20 @@ class Refused(Exception):
     pass
 
 
+# What pacman 7.1 says after its keyring was made again, to root without a terminal and to other users.
+NEW_KEYRING = ('error: kazeni: key "A7FE8EC89B897BDF9622979B0FCAA3A05AC8E553" is unknown\n'
+               ":: Import PGP key A7FE8EC89B897BDF9622979B0FCAA3A05AC8E553? [Y/n] error: database 'kazeni' is not valid "
+               "(invalid or corrupted database (PGP signature))\n",
+               'error: kazeni: key "A7FE8EC89B897BDF9622979B0FCAA3A05AC8E553" is unknown\nerror: keyring is not writable\n'
+               "error: database 'kazeni' is not valid (invalid or corrupted database (PGP signature))\n")
+
+
 def updater(**parts):
     """The parts of the updater that the Store uses. tests/test_update.py has the tests of what they do."""
     parts = dict(UpdateError=Refused, NOT_FINISHED="not finished", main_system=Mock(), private_lock=lambda _: open(os.devnull, "w"),
-                 UPDATE_LOCK="", abandoned_lock=Mock(return_value=False), transact=Mock(return_value=True),
-                 installed_packages=Mock(return_value={})) | parts
+                 UPDATE_LOCK="", recover_lock=Mock(), abandoned_lock=Mock(return_value=False), transact=Mock(return_value=True),
+                 installed_packages=Mock(return_value={}), pacman_source=Mock(return_value="source"),
+                 renew_list=Mock()) | parts
     return SimpleNamespace(**parts)
 
 
@@ -98,7 +112,7 @@ class HelperTests(unittest.TestCase):
             return action.plan(kind, names)
 
     def test_names_are_validated_before_pacman_runs(self):
-        for names in ([], ["-Syu"], ["Firefox"], ["ok", "../x"], [f"p{i}" for i in range(17)]):
+        for names in ([], ["-Syu"], ["Firefox"], ["ok", "../x"], [f"p{i}" for i in range(33)]):
             with self.assertRaises(action.StoreError):
                 action.validate(names)
         self.assertEqual(action.validate(["mpv", "mpv", "c++utilities"]), ["mpv", "c++utilities"])
@@ -115,6 +129,12 @@ class HelperTests(unittest.TestCase):
         packages = self.plan("install", ["firefox"], FakePacman())
         self.assertEqual([(p["name"], p["repository"], p["requested"]) for p in packages],
                          [("firefox", "extra", True), ("nss", "core", False)])
+        # The page Add your apps shows the disk space that a choice needs.
+        self.assertEqual([(p["size"], p["installed"]) for p in packages],
+                         [(70000000, int(250.5 * 2**20)), (2000000, 900 * 1024)])
+        self.assertEqual(len(action.validate([f"p{i}" for i in range(32)])), 32)
+        self.assertEqual([action.byte_size(text) for text in ("12 B", "1.50 GiB", "None", "", "5 parsecs")],
+                         [12, 3 * 2**29, 0, 0, 0])
         with self.assertRaisesRegex(action.StoreError, "only core and extra"):
             self.plan("install", ["mystery"], FakePacman())
         with self.assertRaisesRegex(action.StoreError, "would come from kazeni"):
@@ -124,8 +144,48 @@ class HelperTests(unittest.TestCase):
 
     def test_install_refuses_conflicts_with_protected_packages(self):
         fake = FakePacman(sp="extra\tjack2\t1.9-1\t400000\n")
-        with self.assertRaisesRegex(action.StoreError, "conflicts with pipewire"):
+        with patch.object(action, "version_order", side_effect=lambda a, b: (a > b) - (a < b)), \
+                self.assertRaisesRegex(action.StoreError, "conflicts with pipewire"):
             self.plan("install", ["jack2"], fake)
+
+    def test_install_accepts_a_conflict_with_an_older_version(self):
+        # mdadm, which some offered apps pull in, conflicts with mkinitcpio<38. Kazeni has a newer one.
+        fake = FakePacman(sp="extra\tmdadm\t4.4-1\t500000\n", installed="mkinitcpio\npipewire\n")
+        with patch.dict(SI, {"mdadm": "Repository      : extra\nName            : mdadm\nConflicts With  : mkinitcpio<38\n"}), \
+                patch.object(action, "PROTECTED", action.PROTECTED | {"mkinitcpio"}), \
+                patch.object(action, "version_order", return_value=1) as order:
+            self.assertEqual([p["name"] for p in self.plan("install", ["mdadm"], fake)], ["mdadm"])
+        order.assert_called_with("1.1-1", "38")
+
+    def test_conflicting_reads_versions(self):
+        with patch.object(action, "version_order", side_effect=lambda a, b: (a > b) - (a < b)):
+            installed = {"mkinitcpio": [("42", "mkinitcpio")], "pipewire": [("1.1", "pipewire")]}
+            self.assertEqual(action.conflicting("mkinitcpio<38 pipewire>=1 other", installed), ["pipewire"])
+            self.assertEqual(action.conflicting("mkinitcpio=42", installed), ["mkinitcpio"])
+            self.assertEqual(action.conflicting("mkinitcpio=41", installed), [])
+            self.assertEqual(action.conflicting("None", installed), [])
+
+    def test_a_conflict_with_a_provided_name_counts(self):
+        # Pacman would ask to remove dbus-broker-units for dbus-daemon-units, because both have dbus-units.
+        text = ("Name            : dbus-broker-units\nVersion         : 37-1\nProvides        : dbus-units  sh=5.3\n\n"
+                "Name            : bash\nVersion         : 5.3-1\nProvides        : None\n")
+        offered = action.names_offered(text)
+        self.assertEqual(offered["dbus-units"], [(None, "dbus-broker-units")])
+        with patch.object(action, "version_order", side_effect=lambda a, b: (a > b) - (a < b)):
+            self.assertEqual(action.conflicting("dbus-units", offered), ["dbus-broker-units"])
+            self.assertEqual(action.conflicting("dbus-units>=1 sh<5.0", offered), [])
+            self.assertEqual(action.conflicting("sh>=5.0", offered), ["dbus-broker-units"])
+        fake = FakePacman(sp="extra\tother-sound\t1-1\t1\n")
+        fake.provides["pipewire"] = "sound-server"
+        with patch.dict(SI, {"other-sound": "Repository      : extra\nName            : other-sound\n"
+                                            "Conflicts With  : sound-server\n"}), \
+                self.assertRaisesRegex(action.StoreError, "other-sound conflicts with pipewire, which Kazeni needs"):
+            self.plan("install", ["other-sound"], fake)
+
+    def test_versions_that_cannot_be_compared_stop_the_plan(self):
+        with patch.object(action.subprocess, "run", return_value=done("", 1)), \
+                self.assertRaisesRegex(action.StoreError, "Could not compare the versions 1 and 2"):
+            action.version_order("1", "2")
 
     def test_remove_guards_kazeni_and_dependencies(self):
         packages = self.plan("remove", ["mpv"], FakePacman())
@@ -139,10 +199,63 @@ class HelperTests(unittest.TestCase):
         self.assertTrue(action.protected("kazeni-anything"))
         self.assertTrue(action.protected("linux-firmware-intel"))
 
-    def execute(self, kind, name, parts, checkpoint=False):
-        with (tempfile.TemporaryDirectory() as tmp, patch.object(action.os, "geteuid", return_value=0),
-              patch.object(action, "check_signatures"), patch.object(action, "UNFINISHED", Path(tmp) / "unfinished"),
-              patch.object(action, "installed_session", return_value=True), patch.object(action, "pacman", FakePacman()),
+    def test_pacman_cannot_wait_for_an_answer_that_nobody_can_give(self):
+        with patch.object(action.subprocess, "run", return_value=done("PackageRequired PackageTrustedOnly")) as run:
+            action.pacman("-Qu")
+            action.check_signatures()
+        self.assertEqual({call.kwargs["stdin"] for call in run.call_args_list}, {subprocess.DEVNULL})
+
+    def test_a_refused_package_list_names_the_way_out(self):
+        for text in NEW_KEYRING:
+            for command in (action.pending_upgrades, lambda: action.plan_install(["firefox"]),
+                            lambda: action.plan_remove(["mpv"])):
+                with (patch.object(action.subprocess, "run", return_value=done(code=1, stderr=text)),
+                      self.assertRaisesRegex(action.StoreError, "refuses the package list kazeni.*sudo kazeni-update")):
+                    command()
+        # Any other error with the number that also says that nothing is waiting.
+        with (patch.object(action.subprocess, "run", return_value=done(code=1, stderr="error: could not open file\n")),
+              self.assertRaisesRegex(action.StoreError, "Could not check pending updates: could not open file")):
+            action.pending_upgrades()
+        for text in ("", "warning: database file for 'kazeni' does not exist (use '-Sy' to download)\n"):
+            with patch.object(action.subprocess, "run", return_value=done(code=1, stderr=text)):
+                self.assertEqual(action.pending_upgrades(), [])
+
+    def test_as_root_the_store_repairs_a_refused_list_itself(self):
+        for kind, name, left in (("install", "firefox", {"firefox": "1"}), ("remove", "mpv", {})):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                lock = Path(tmp, "lock")
+                good, parts = FakePacman(), updater(private_lock=lambda _: lock.open("a"),
+                                                    installed_packages=Mock(return_value=left))
+
+                def fake(*args):
+                    if not parts.renew_list.called:
+                        raise action.ListRefused("refused")
+                    return good(*args)
+
+                def renew(source):
+                    with lock.open("a") as other, self.assertRaises(BlockingIOError):  # No update can run beside it.
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                parts.renew_list.side_effect = renew
+                with self.assertRaises(action.ListRefused):
+                    self.plan(kind, [name], fake)  # Another user can only be told.
+                self.assertEqual(self.execute(kind, name, parts, pacman=fake), 0)
+                parts.renew_list.assert_called_once_with("source")
+                parts.transact.assert_called_once()
+
+                # If that is not possible, its reason is what the owner needs to know.
+                parts.renew_list = Mock(side_effect=Refused("Pacman has no key of its own."))
+                with self.assertRaisesRegex(action.StoreError, "no key of its own"):
+                    self.execute(kind, name, parts, pacman=Mock(side_effect=action.ListRefused("refused")))
+                parts.renew_list, parts.abandoned_lock.return_value = Mock(), True
+                with self.assertRaisesRegex(action.StoreError, "not finished"):
+                    self.execute(kind, name, parts, pacman=Mock(side_effect=action.ListRefused("refused")))
+                parts.renew_list.assert_not_called()
+                parts.transact.assert_called_once()
+
+    def execute(self, kind, name, parts, checkpoint=False, pacman=None):
+        with (patch.object(action.os, "geteuid", return_value=0), patch.object(action, "check_signatures"),
+              patch.object(action.os, "umask"), patch.object(action, "installed_session", return_value=True),
+              patch.object(action, "pacman", pacman or FakePacman()),
               patch.object(action, "load_updater", return_value=parts), redirect_stdout(io.StringIO()),
               patch.object(action.subprocess, "run", return_value=done("Recovery entry: entry.conf\n")) as self.run_):
             return action.execute(kind, [name], checkpoint)
@@ -156,6 +269,8 @@ class HelperTests(unittest.TestCase):
                 self.assertEqual(self.execute(kind, name, parts, checkpoint=True), 0)
                 self.run_.assert_called_once()
                 self.assertEqual(self.run_.call_args.args[0], [action.UPDATE, "--checkpoint-only"])
+                self.assertEqual(self.run_.call_args.kwargs["stdin"], subprocess.DEVNULL)
+                parts.renew_list.assert_not_called()
                 parts.transact.assert_called_once_with(names, "entry.conf", *expected, removing=kind == "remove")
                 self.execute(kind, name, parts)
                 self.run_.assert_not_called()
@@ -192,9 +307,41 @@ class HelperTests(unittest.TestCase):
             parts.transact.assert_not_called()
 
     def test_nothing_is_installed_into_an_unfinished_system(self):
-        with tempfile.NamedTemporaryFile() as marker, patch.object(action, "UNFINISHED", Path(marker.name)), \
-                self.assertRaisesRegex(action.StoreError, "did not finish. Install updates first"):
-            action.plan_install(["firefox"])
+        # Pacman stopped, or an update stopped after it changed the lists and before pacman began.
+        for name in ("UNFINISHED", "SWITCHED"):
+            with (self.subTest(marker=name), tempfile.NamedTemporaryFile() as marker,
+                  patch.object(action, name, Path(marker.name))):
+                with self.assertRaisesRegex(action.StoreError, "did not finish. Install updates first"):
+                    self.plan("install", ["firefox"], FakePacman())
+                # The lists do not matter for a removal.
+                self.assertEqual(self.plan("remove", ["mpv"], FakePacman())[0]["name"], "mpv")
+
+    def test_an_update_between_the_plan_and_the_lock_stops_the_store(self):
+        for name in ("UNFINISHED", "SWITCHED"):
+            with tempfile.TemporaryDirectory() as tmp, patch.object(action, name, Path(tmp) / "marker"):
+                parts = updater(recover_lock=Mock(side_effect=getattr(action, name).touch))
+                with (patch.object(action, "plan", return_value=[{"name": "firefox"}]),
+                      self.assertRaisesRegex(action.StoreError, "not finished|did not finish")):
+                    self.execute("install", "firefox", parts)
+                parts.transact.assert_not_called()
+
+    def test_a_lock_that_an_update_left_behind_does_not_stop_the_store(self):
+        with patch.object(action, "UPDATE", str(ROOT / "desktop/kazeni-update")):
+            real = action.load_updater()
+        for text, stays in (("kazeni-update 1c92f8e9-e64b-4980-a8a8-88d87b794083 1 1\n", False), ("", True)):
+            with (self.subTest(stays=stays), tempfile.TemporaryDirectory() as tmp,
+                  patch.object(real, "DB_LOCK", Path(tmp) / "db.lck"), patch.object(real.time, "sleep"),
+                  patch.object(action, "plan", return_value=[{"name": "firefox"}])):
+                real.DB_LOCK.write_text(text)
+                parts = updater(recover_lock=real.recover_lock, abandoned_lock=real.abandoned_lock,
+                                installed_packages=Mock(return_value={"firefox": "1"}))
+                if stays:
+                    # Pacman was killed. Packages can be half installed.
+                    with self.assertRaisesRegex(action.StoreError, "not finished"):
+                        self.execute("install", "firefox", parts)
+                else:
+                    self.assertEqual(self.execute("install", "firefox", parts), 0)
+                self.assertEqual((real.DB_LOCK.exists(), parts.transact.called), (stays, not stays))
 
     def test_execution_requires_root_and_plan_errors_are_json(self):
         with patch.object(action.os, "geteuid", return_value=1000):
@@ -221,22 +368,22 @@ class StoreTests(unittest.TestCase):
         cls.app = store_ui.QApplication.instance() or store_ui.QApplication([])
         cls.app.setStyleSheet(store_ui.STYLE)
 
-    def make_store(self, upgrades=""):
+    def make_store(self, upgrades="", lists="", refused=""):
         self.calls = []
 
         def query(store, args, callback, timeout=20000):
             self.calls.append((args, callback))
             answers = {
-                "-Sl": (0, self.SYNC), "-Qei": (0, self.EXPLICIT), "-Qmq": (0, "yay\n"),
-                "-Qu": (0 if upgrades else 1, upgrades),
+                "-Sl": (1, "", refused) if refused else (0, self.SYNC, ""), "-Qei": (0, self.EXPLICIT, refused),
+                "-Qmq": (0, "yay\n", refused), "-Qu": (0 if upgrades else 1, upgrades, refused),
             }
             if args == [store_ui.UPDATE, "status", "--json"]:
                 callback(0, json.dumps({"texts": {"state": "Kazeni 0.52.0 is waiting.", "problem": "",
-                                                  "origin": "From a copy."}}), "")
+                                                  "origin": "From a copy.", "lists": lists}}), "")
             elif args[0] == "/usr/bin/findmnt":
                 callback(0, "btrfs /@\n", "")
             elif args[0] == store_ui.PACMAN and args[1] in answers:
-                callback(*answers[args[1]], "")
+                callback(*answers[args[1]])
 
         patcher = patch.object(store_ui.Store, "query", query)
         patcher.start()
@@ -249,12 +396,34 @@ class StoreTests(unittest.TestCase):
         return {widget.item(i).data(store_ui.ROLE)["name"]: widget.item(i).data(store_ui.ROLE)
                 for i in range(widget.count())}
 
+    def test_the_page_add_your_apps_opens_from_discover(self):
+        store = self.make_store()
+        with patch.object(store_ui.QProcess, "startDetached", return_value=(True, 1)) as start:
+            store.add_apps.click()
+        start.assert_called_once_with("/usr/local/bin/kazeni-setup", ["--apps"])
+        self.assertIn("own window", store.feedback.text())
+        store.set_busy(True)
+        self.assertFalse(store.add_apps.isEnabled())
+        store.set_busy(False)
+        names = {entry[0]: entry for entry in store_ui.CATALOG}
+        for name in ("chromium", "mpv", "papers", "xournalpp", "gnome-text-editor", "gnome-calculator", "file-roller",
+                     "btop", "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji", "libreoffice-fresh", "thunderbird",
+                     "gimp", "kdenlive", "obs-studio", "signal-desktop", "keepassxc", "neovim", "lazygit", "obsidian"):
+            self.assertIn(name, names)
+        self.assertIn("Not open source", names["obsidian"][3])
+        self.assertEqual(len(store_ui.CATALOG), len(names))
+
     def test_discover_opens_with_visible_package_details(self):
         store = self.make_store()
         self.assertEqual(store.discover.currentRow(), 0)
         self.assertEqual(store.selected["name"], store_ui.CATALOG[0][0])
         store.choose_category("Utilities")
         self.assertEqual(store.selected["category"], "Utilities")
+
+    def test_the_window_names_the_way_out_if_pacman_refuses_its_lists(self):
+        self.assertIn("run sudo kazeni-update to repair that", self.make_store(refused=NEW_KEYRING[1]).feedback.text())
+        text = self.make_store(refused="error: failed to initialize alpm library").feedback.text()
+        self.assertEqual(text, "Could not read the package lists: error: failed to initialize alpm library")
 
     def test_parsers_and_commands(self):
         self.assertEqual(store_ui.parse_sync_list(self.SYNC)["pipewire"], ("extra", "1.2-1", "1.1-1"))
@@ -284,6 +453,14 @@ class StoreTests(unittest.TestCase):
             os.utime(sync / "core.db", (0, 0))
             self.assertEqual(store_ui.list_age_days(sync, now=86400 * 20), 20)
             self.assertFalse(store_ui.installed_session(sync))
+
+    def test_the_lists_of_a_release_are_not_called_old(self):
+        with patch.object(store_ui, "list_age_days", return_value=30):
+            store = self.make_store()
+            self.assertIn("may be out of date", store.list_state.text())
+            store = self.make_store(lists="Tested with the packages of 10 December 2026.")
+            self.assertEqual((store.list_state.text(), store.list_state.objectName()),
+                             ("Tested with the packages of 10 December 2026.", "muted"))
 
     def test_statuses_and_guardrails(self):
         store = self.make_store()

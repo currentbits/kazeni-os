@@ -1,10 +1,10 @@
 # Package source
 
-[Documentation](README.md) · [Updates and recovery](recovery.md) · [Build the image](live.md#build) · [Licensing](licensing.md)
+[Documentation](README.md) · [Updates and recovery](recovery.md) · [Release key](release-key.md) · [Build the image](live.md#build) · [Licensing](licensing.md)
 
-Kazeni's own code is installed as pacman packages. A **package source** is a signed pacman repository with those packages. An installed system uses it to move to the next version of Kazeni.
+Kazeni's own code is installed as pacman packages. A **package source** is a signed directory with those packages and one signed **release**. The release names the newest version of Kazeni and the [day of Arch Linux](#the-tested-set) that it was tested with. An installed system with a source moves both together, in one step.
 
-**There is no public package source yet.** By default an installed system has none. The updater, Settings and the Store then say that Kazeni itself is not updated. You can build a source from this code and add it to your own computers.
+**There is no public package source yet.** By default an installed system has none. The updater, Settings and the Store then say that Kazeni itself is not updated, and the packages of Arch follow its current mirrors. You can build a source from this code and add it to your own computers.
 
 ## The packages
 
@@ -23,32 +23,76 @@ The image is built from the same three packages. On an installed system every fi
 
 The installer copies `/etc/greetd/config.toml` from `/usr/share/kazeni/session/greetd.toml` once. A later change of the packaged file does not reach an installed system by itself. It needs a [migration](#migrations).
 
+The image and the source also contain [Quickshell](#quickshell-and-qt). No other package may take the place of one from Arch or of one that you installed. The updater refuses a source with a package of another name, and one with a package of Kazeni that says that it replaces, provides or conflicts with something outside Kazeni.
+
+## The tested set
+
+Arch Linux changes every day. A new version of Hyprland or Qt can break the desktop. A release of Kazeni therefore names one day of the public [Arch Linux Archive](https://wiki.archlinux.org/title/Arch_Linux_Archive). The day is in [packaging/arch-date](../packaging/arch-date). The image and the packages of Kazeni are built from the packages of that day.
+
+| | With a source | Without a source |
+| --- | --- | --- |
+| Packages from Arch | Those of the day that the release names | The newest ones of the mirrors |
+| Security fixes from Arch | With the next release. An urgent fix is a release with a later day | At once, with each update |
+| `sudo pacman -Syu` and the Store | Stay inside the tested set | Use the mirrors |
+| Kazeni itself | Updated | Not updated |
+
+**The tested packages are often some weeks old.** Whoever runs a source has to watch for security problems in Arch and publish a release when one matters. A release can say that it is urgent, and computers then show that.
+
+- **From the mirrors to a source.** The computer has packages that are newer than the tested ones. Arch does not support a mixture, so the first update from a source also goes back to the tested versions. The updater says how many packages go back, saves a checkpoint first, and pacman shows the complete list before it asks. Your home folder is not changed. A program can refuse settings that its newer version has written.
+- A package that Arch added after the tested day cannot go back. The updater names it and changes nothing until you remove the package or wait for a later release.
+- **From a source to the mirrors.** `sudo kazeni-update source remove` puts your own mirror list back. Run `sudo kazeni-update` after it, because the lists and the packages must fit.
+- While a source is set, `/etc/pacman.d/mirrorlist` holds only the archive. Your own list is kept in `/var/lib/kazeni/mirrorlist`.
+- Other repositories in `/etc/pacman.conf` are not part of the tested set. The updater names them. The release covers `multilib` too, if you use it.
+
 ### Quickshell and Qt
 
-The image and the source also contain **Quickshell**, which draws the desktop. It uses private parts of Qt, and it warns that another Qt than its own is likely to cause crashes. The build of Arch can be older than the Qt beside it. Kazeni therefore builds the same version of Quickshell again. Its package number names the Qt: `0.3.2-1.612011` was made for Qt 6.12.1.
+**Quickshell** draws the desktop. It uses private parts of Qt, and it warns that another Qt than its own is likely to cause crashes. The build of Arch can be older than the Qt beside it. Kazeni therefore builds the same version of Quickshell again. Its package number names the Qt: `0.3.2-1.612011` was made for Qt 6.12.1.
 
-- The updater takes Kazeni's build if it is newer than the one from Arch. As soon as Arch publishes a newer build, it takes that one.
+- **With a source**, each release brings a Quickshell for the Qt of its day, so the two always fit.
+- **Without a source**, a computer gets the newest Qt of Arch and keeps the Quickshell of its image until Arch publishes a newer build.
 - If an update brings another Qt series, such as 6.13 after 6.12, and no Quickshell was made for it, the updater stops before anything changes and says so. This normally solves itself in a day or two. There is no option to go on anyway. `sudo pacman -Syu` is still possible, but at your own risk, because the desktop may not start afterwards. Run `sudo kazeni-update --checkpoint-only` before it.
-- After a small step of Qt, such as 6.12.2 after 6.12.1, the updater says so and goes on. Arch combines them in the same way. Stopping here could hold back security updates for weeks. Build the source again to get a matching Quickshell.
+- After a small step of Qt, such as 6.12.2 after 6.12.1, the updater says so and goes on. Arch combines them in the same way. Stopping here could hold back security updates for weeks.
 
 ## Build a source
 
 You need Docker or Podman, GnuPG and a signing key of your own:
 
 ```sh
-gpg --quick-generate-key "Kazeni packages" ed25519 sign 1y
-scripts/build-repository --key "Kazeni packages" ~/kazeni-packages
+gpg --quick-generate-key "Kazeni trial (TEST ONLY)" ed25519 sign 30d
+scripts/build-repository --test --key "Kazeni trial (TEST ONLY)" ~/kazeni-packages
 ```
 
-> [!IMPORTANT]
-> The last value is the lifetime of the key. When the key expires, your computers get no new versions of Kazeni until you [renew it](#renew-or-replace-a-key). Packages of Arch are still updated. Choose a short lifetime such as `30d` only for a trial, and renew the key before that day.
+The first run compiles Quickshell, which took 11 minutes on a busy computer. Later runs with the same Qt use that package again and take about a minute. They do so only if your key has signed it and the signature still counts. Otherwise Quickshell is built again. The program prints the key's **fingerprint**. Write it down.
 
-The first run compiles Quickshell, which takes about 12 minutes. Later runs use that package again while Arch has the same Qt, and take about a minute. They do so only if your key has signed it. Otherwise Quickshell is built again. No image is built. The directory then contains the packages, the package lists, a signature for each of them, the source code of Quickshell and the public key as `kazeni.asc`. The program prints the key's **fingerprint**. Write it down.
+The last value of the first command is the lifetime of the key. After it, your computers refuse new releases until you [renew the key](release-key.md#renew-the-signing-key). For a source that others use, follow [the release key](release-key.md) instead.
 
+| File | Contents |
+| --- | --- |
+| `release.json` | The newest release: a signed statement, its signature and the public key. **The only file that computers look at first** |
+| `kazeni.asc` | The public key |
+| `0.53.1-1/` | One directory for each version, which never changes: the packages, the package list, a signature for each file and the source code |
+
+The signed statement holds the version, the time of publication, the day of Arch, whether the release is urgent, and the SHA-256 of the package lists of Kazeni and Arch.
+
+- The packages and the source code archive are made from the **last commit**. The program refuses to start with uncommitted changes. The archive has no Git history, and the [release check](licensing.md#check-a-release) looks for Windows files and private keys in it.
 - The packages are built in a container. The container never sees the private key. The files are signed afterwards, by GnuPG on your computer.
-- Name the key so that exactly one secret key matches. The fingerprint is the safest name.
-- Raise `pkgver` or `pkgrel` in the PKGBUILD for each new build. The program refuses to replace a package of the same version, because installed computers would not notice the difference.
-- Use the same directory again for the next version.
+- Name the key so that exactly one secret key matches. The fingerprint is the safest name. The secret main key can be missing.
+- Raise `pkgver` or `pkgrel` in the PKGBUILD for each new build. The program refuses a version that is not newer, or an earlier day of Arch.
+- To move to a later day, change `packaging/arch-date`, build and test an image, and then build the source.
+- `--urgent` marks the release as urgent.
+- A key with `TEST ONLY` in its name needs `--test`. Never give such a source to others.
+- Use the same directory again for the next version. Computers that are in the middle of a download still need the files of the version before.
+
+### Serve it
+
+Any static web server can serve the directory. Upload the new version's directory first and `release.json` last. Until then, computers see the release before. If a file is missing or does not fit the release, the updater says so, changes nothing and asks you to try again later.
+
+A [small server](../packaging/source-server/Dockerfile) with fitting settings is included. It keeps no access log, and needs a proxy in front of it for HTTPS:
+
+```sh
+docker build -t kazeni-packages packaging/source-server
+docker run --rm -p 127.0.0.1:8080:8080 -v ~/kazeni-packages:/srv:ro kazeni-packages
+```
 
 ## Add the source to an installed computer
 
@@ -56,66 +100,97 @@ Copy the directory to a USB stick or a shared folder, or serve it with any web s
 
 ```sh
 sudo kazeni-update source add /run/media/you/stick/kazeni-packages
-sudo kazeni-update source add http://192.168.1.20:8000/kazeni-packages
+sudo kazeni-update source add https://packages.example.org/kazeni
 ```
 
-The updater shows the fingerprint of the key and asks you to **type the fingerprint that was printed where you built the source**. Copying it from the same screen proves nothing. In a script, give it with `--fingerprint`. Then run `sudo kazeni-update`, or choose **Install updates** in Settings or the Store.
+The address must start with `https://`. Plain `http://` works only for `localhost` and for private addresses, such as `http://192.168.1.20:8000/kazeni-packages`. The updater does not follow a redirect to another address.
+
+The updater shows the fingerprint of the key and asks you to **type the fingerprint that was printed where you built the source**. Copying it from the same screen proves nothing. In a script, give it with `--fingerprint`. This only records the source. Then run `sudo kazeni-update`, or choose **Install updates** in Settings or the Store.
 
 > [!WARNING]
 > Pacman trusts a key for every repository, not only for the one of Kazeni. Whoever holds this key can install anything as an administrator.
 
-- A directory is copied to `/var/lib/kazeni/source`. For the next version, add the directory again. The key is known then, so no question follows.
-- `kazeni-update status` shows the versions, the source, its key and the date of its package list.
-- `sudo kazeni-update source remove` forgets the source, its key and the copy. It removes the key first and checks that pacman does not trust it any more.
+- The release of a directory is checked and copied at once, so you can take the USB stick away. For the next version, add the directory again. The key is known then, so no question follows.
+- `kazeni-update status` shows the versions, the source, its key and when this release was published.
+- `sudo kazeni-update source remove` forgets the source and the copies of its packages, takes its key away from pacman, and [follows the mirrors](#the-tested-set) again. If pacman does not let the key go, the updater says so and ends with an error, although everything else is done. It also works if the settings of the source are damaged. If it was interrupted after its first step, the next `sudo kazeni-update` or `source add` says so and finishes it. The key is not trusted again by itself, because you may be removing it for a good reason. To use the same source again, add it with its fingerprint.
+- A source cannot be added or removed while [an update is unfinished](recovery.md#if-an-update-is-interrupted). Finish that first.
 - One source can be set at a time. Adding another one replaces it and forgets the old key.
 
-`source add` writes `/etc/pacman.d/kazeni.conf`. It is included at the end of `/etc/pacman.conf`, so a package name that Arch uses always means the package of Arch. The only exception is Quickshell, which the updater asks for by name. Pacman itself uses the source only after the updater accepted its first package list, so the Store works in between.
+**From 0.51:** that updater does not know releases yet. Give it the address of one version's directory, such as `https://packages.example.org/kazeni/0.53.0-1`, and run `sudo kazeni-update`. Restart, and run it again. The restart matters if the first run brought a new kernel. The second run is the one of the new updater. It uses the releases of the same source by itself, and moves the computer to the tested set. If you had added a directory, add it once more after the update.
 
-## Renew or replace a key
+### What stays on the computer
 
-Computers trust the fingerprint of your **main key**. Everything below it can change:
+**Only the updater asks the source. Pacman never does.** The updater copies the packages of a release to a folder below `/var/lib/kazeni/repo`, checks the copies, and lets pacman install Kazeni from there. So a server cannot change a release that your computer uses, and the Store and `sudo pacman -Syu` do not depend on it.
 
-- **More time.** Run `gpg --quick-set-expire FINGERPRINT 1y`.
-- **A new signing key below the main key.** Run `gpg --quick-add-key FINGERPRINT ed25519 sign 1y`. Then revoke the old one if it was lost or stolen.
+- The package list in that folder is signed by the key that pacman made on your computer. So it stays valid when the key of the source ends or is revoked. If somebody [makes the keyring of pacman again](recovery.md#after-the-keyring-of-pacman-was-made-again), answer **n** when pacman asks to import a key, and run `sudo kazeni-update` once.
+- An update needs 2 GiB of free space besides the packages. When it has finished, the updater removes the folder of the release before. A [recovery entry](recovery.md) has its own copy, because it is a copy of the whole system.
+- `/etc/pacman.d/kazeni.conf` tells pacman where the folder is. The updater writes this file and includes it in `/etc/pacman.conf` before the repositories of Arch.
+- `/var/lib/kazeni/keys` has the public key of each source that you ever added. The one of a removed source ends in `.removed`, and pacman does not use it. It is kept because it can tell that a signing key was revoked.
 
-Build the source again, or export the key again to `kazeni.asc`. Then run `sudo kazeni-update source add` with the same source **on each computer**. The updater recognises the main key, takes over its new dates, signing keys and revocations, and asks no question.
+## The notice
 
-> [!WARNING]
-> In 0.51 a revocation reaches a computer only through this command. Until then the computer still accepts files signed with the revoked key. Receiving revocations without a command is planned for 0.52.
+An installed system with a source looks for a new release once a day, at a random time within an hour. If there is one, the desktop shows a notification once and a small arrow in the bar. Both lead to **Updates and recovery** in System settings, which shows the version, the day of Arch, whether the release is urgent and when the computer last checked. **Nothing is ever installed by itself.**
 
-A key that was revoked is refused everywhere, also if somebody publishes its old copy again. If the main key itself is lost or stolen, remove the source and add one with a new key.
+The same page tells you
+
+- that the source has news about its key. Install updates once then, also if no new version is ready,
+- from two weeks before it, that the key ends, and what you can do if no new release comes. The desktop also shows a notification about this once,
+- that the newest release is older than 45 days, so that fixes from Arch are missing.
+
+A failed check does not disturb you. You see it on that page and in `kazeni-update status`. To look at once, choose **Check now** there, or run:
+
+```sh
+kazeni-update check
+```
+
+It needs no administrator rights and does not change the system. The switch **Check for updates every day** on the same page turns the daily check off, together with its notifications and the arrow in the bar. It is `updates.check` in the [settings file](settings.md#the-settings-file). The check never runs in the live image or in agents' virtual machines.
+
+**What the server can see:** the check is an ordinary request for `release.json`. It contains the name `kazeni-update` as the user agent, and nothing about your computer, its version or you. As with every request, the server sees your internet address and the time. An update also asks for the package list and the packages of the new release, so the server sees when you update. The packages of Arch come from `archive.archlinux.org`, which sees which ones you download.
 
 ## What is checked
 
 | Problem | Result |
 | --- | --- |
-| The package list is not signed, was changed, or is signed by another key | The list is refused |
-| The key has expired or was revoked | The list is refused, and the message names the reason |
-| The list was signed earlier than one that this computer already used | The list is refused |
-| The list offers an older version of Kazeni | The list is refused |
-| One of the two packages is missing, their versions differ, or there is a package that does not belong to Kazeni | The list is refused |
-| The server does not answer, sends something else or needs longer than a minute for one file | The list is left out |
-| A package of Kazeni is missing, is not signed by a trusted key, was changed, or does not arrive within 30 minutes | The list is left out. This is checked before the checkpoint |
-| The date of the last list on this computer is damaged | A note. The list is checked in every other way |
+| The release is not signed, was changed, or is signed by another key | Refused before anything changes |
+| The signing key was revoked or has ended | Refused before anything changes |
+| The source shows another main key than the one you confirmed | Refused before anything changes |
+| The release was published earlier than one that this computer already used | Refused before anything changes |
+| The release has an older version of Kazeni, or an earlier day of Arch | Refused before anything changes |
+| A package list is not exactly the one that the release names, also a list of Arch | Refused before anything changes |
+| One of the two packages is missing, or their versions differ | Refused before anything changes |
+| A package has a name outside Kazeni, other than `quickshell` | Refused before anything changes |
+| A package replaces, provides or conflicts with something outside Kazeni, or belongs to a group | Refused before anything changes |
+| A package is missing, was changed, or is not signed by a key of the source | Refused before anything changes |
+| The release is dated in the future, or names a later day of Arch than its own date | Refused before anything changes |
+| The signing key is younger than the clock of this computer | Refused before anything changes. The updater names the clock |
+| The source answers with a redirect, very slowly or without end | Refused before anything changes |
+| `IgnorePkg` in `/etc/pacman.conf` holds back Kazeni | Refused before anything changes. Other packages that it holds back are named, and stay as they are |
+| `/etc/pacman.conf` names its own server for a repository of the release | Refused before anything changes |
+| A package of Arch is missing, is not signed by a trusted key, or was changed | Pacman refuses the whole update. The checkpoint exists by then, but no package was changed, and the updater puts the package lists and servers back |
+| The date of the last release on this computer is damaged | A note. The release is checked in every other way |
 
-**Updates of Arch never wait for the source of Kazeni.** If the list is refused or missing, the updater says why, installs the updates of Arch and ends with the reminder that Kazeni itself was not updated. If the list that is already on the computer lost its valid signature, the updater removes it, because pacman would otherwise refuse all work.
+**With a source, updates of Arch wait for a good release.** Both were tested together, so the updater never installs one without the other. To update Arch alone, for example if a source stays away, run `sudo kazeni-update source remove`.
 
-If a package is signed by an unknown key, pacman asks whether to import that key. Answer **n**. An imported key is still not trusted, so the package stays refused either way.
+If a package of Arch is signed by an unknown key, pacman asks whether to import that key. Answer **n**. The name in that question comes from the package itself and can say anything. An imported key is still not trusted, so the file stays refused either way.
 
 What remains:
 
-- **A source can hold back updates.** If a server keeps serving an old list, the computer cannot know that a newer one exists. The updater shows when the list was signed. Compare that date if you expect a new version.
+- **A source can hold back updates.** If a server keeps serving an old release, the computer cannot know that a newer one exists. `kazeni-update status` shows when yours was published, and says so when the newest one that it knows is older than 45 days. After the end date of the signing key, the updater refuses the old release and says why.
+- **A key can end before a new release comes.** Then there are no updates, also none from Arch. The Store and the installed packages keep working. `sudo kazeni-update` takes a later date as soon as the source has one. To follow Arch itself in the meantime, run `sudo kazeni-update source remove`.
+- **A stolen signing key can do much**, and a source can hold back its revocation. See [what a thief can do](release-key.md#what-a-thief-can-do).
 - **Going back is possible by hand.** An administrator can still install an older package with `pacman -U`. The updater never does. To go back, use a [recovery entry](recovery.md#boot-the-previous-system).
-- **The lists of Arch are not signed.** This is the same on every Arch system. Their packages are.
-- Removing a source also forgets the date of its last list.
+- **The lists of Arch are not signed.** With a source, the signed release has their checksums. Without one, this is the same as on every Arch system. The packages are signed in both cases.
+- Removing a source also forgets which release this computer used last. It does not forget which keys were revoked.
 
 ## Build an image that has a source
 
-Before you build an image, fill in [packaging/source.conf](../packaging/source.conf): the address, the fingerprint, and the public key from `kazeni.asc` at the end of the file. The build stops if the key and the fingerprint do not match. Computers installed from this image trust that key from the start. Never put a private key there.
+Before you build an image, fill in [packaging/source.conf](../packaging/source.conf): the address, the fingerprint, and the public key from `kazeni.asc` at the end of the file. Commit the change, because the image is built from the last commit. The build stops if the key and the fingerprint do not match. Computers installed from this image trust that key from the start, and use the packages of the image's day until their first update. Never put a private key there.
+
+The build refuses a key with `TEST ONLY` in its name, and so does the [release check](licensing.md#check-a-release). For an image that only a trial uses, run `scripts/build-iso --test` and `scripts/release-check.py --allow-test-key`.
 
 ## Migrations
 
-A package update replaces files of the system. A **migration** changes something else, such as a setting in a home directory. Version 0.51 needs none. The [rules for writing one](../packaging/migrations/README.md) are beside them.
+A package update replaces files of the system. A **migration** changes something else, such as a setting in a home directory. Versions 0.51 to 0.53 need none. The [rules for writing one](../packaging/migrations/README.md) are beside them.
 
 - Migrations for the system run as root, right after the packages are installed. Migrations for a user run without root at that user's next sign-in, before the desktop appears.
 - They run once and in the order of their numbers. The record is in `/var/lib/kazeni/migrations.json` and `~/.local/state/kazeni/migrations.json`.
@@ -131,7 +206,7 @@ The programs inside the image and the ones on your computer talk to each other. 
 To replace the image, [build an ISO](live.md#build) and keep its `SHA256SUMS`, `SHA256SUMS.sig` and `build-key.asc` beside it:
 
 ```sh
-sudo kazeni-update guest-image out/kazeni-0.51.0-x86_64.iso
+sudo kazeni-update guest-image out/kazeni-0.53.0-x86_64.iso
 ```
 
 It checks the signature, the checksum and the protocol number, and asks for the fingerprint of the build key. That key expires a day after the build. The image stays usable, because the updater checks that it was signed before then. The old image stays in place until the new one is complete. [Suspended sessions](suspend.md) continue only with the image they started from, so finish or discard them first.
@@ -153,21 +228,32 @@ make update-container-test
 make update-live-test
 ```
 
-The first command needs Docker or Podman and takes a few minutes. It runs the real updater, the Store helper and pacman with small pretend packages. It goes through the [states of an update](recovery.md#if-an-update-is-interrupted): it presses Ctrl+C, closes the terminal, sends the signal of a shutdown, and kills pacman in the middle of an update and of a repair. It lets steps fail, damages boot images, uses a second kernel, takes the lock away and pretends to be a recovery system. It also tries expired, renewed and revoked keys and a faulty server. Each time it checks the message and the resulting system. `scripts/update-container-test.py NAME` runs only that trial.
+The first command needs Docker or Podman and takes a few minutes. It runs the real updater, the Store helper and pacman with small pretend packages. It goes through the [states of an update](recovery.md#if-an-update-is-interrupted): it presses Ctrl+C, closes the terminal, sends the signal of a shutdown, and kills pacman in the middle of an update and of a repair. It lets steps fail, damages boot images, uses a second kernel, takes the lock away and pretends to be a recovery system. It does some of this with a package source too, also while packages go back to older versions, and it updates a computer from 0.51. Each time it checks the message and the resulting system. `scripts/update-container-test.py NAME` runs only that trial.
 
-The second one needs an ISO, KVM and the internet, and takes about 45 minutes. It installs the ISO in a disposable machine and builds a pretend next version with keys made for the run. It has three parts:
+The second command needs an ISO that is some days older than today, Docker or Podman, KVM, the internet and about 8 GB of free disk space. It installs the ISO in a disposable machine, replaces the image for virtual machines there, and builds two pretend next versions with keys made for the run. The first one names a later day of Arch than the image. The trial then
 
-- **version** shows that a wrong fingerprint, a wrong key, a changed list, an older version, a wrongly signed package and a changed guest image are refused. Then it updates, signs in, repairs a migration that fails on purpose, and boots the recovery entry.
+1. looks for the notice, the arrow in the bar and the Updates page,
+2. offers sources that each have one thing wrong and shows that the system stays as it was. Unit tests cover the rest of [the table above](#what-is-checked),
+3. updates Arch and Kazeni together, signs in, installs an app from the tested set and repairs a migration that fails on purpose,
+4. meets a server that mixes two releases, an unfinished upload, a new signing key and a revoked one, and updates again,
+5. boots the recovery entry from before the update,
+6. interrupts the removal of the source at three places, finishes it, moves to the newest packages of Arch, adds the source again and goes back to the tested set,
+7. moves the clock of the machine to the end of the signing key and past it, uses the Store there, and renews the key without a new release.
+
+Two parts use their own copies of the installed disk:
+
 - **kernel** installs an older kernel from the archive of Arch. It interrupts the next update while the boot image is made and repairs it. It boots the recovery entry with the older kernel, where the Store and the updater must change nothing, and then starts the repaired system.
 - **restore** updates a system with an older kernel, destroys it and boots the recovery entry. It follows the written steps to [make a recovery system the main one](recovery.md#make-a-recovery-system-the-main-one), starts and updates that system, and removes the old one.
 
-It ends with `PASS` or with the first step that failed. With `--disk DIRECTORY`, `scripts/update-test.py` keeps the installed disk there and uses it again. With `--part` it runs one part. The screens are in `out/update-*/`.
+It ends with `PASS` or with the first step that failed. The screens are in `out/update-*/`. To do it in parts, keep the machine with `--work DIRECTORY`. The next run goes on after the last part that passed. `--only PART` runs one part and those that it needs. Finish it within two weeks, because the signing key of the second release ends after 16 days.
+
+All parts passed on 27 December 2026, in QEMU with the [0.53.0 image](image-history.md). An installed 0.51.0 system was updated to 0.53.0 on the same day, by the steps under [Add the source to an installed computer](#add-the-source-to-an-installed-computer). Nothing of this has been tried on a physical computer, and no real power cut was tried. The parts end programs or start the machine again. The trial stopped twice before that. In the first run an update did not finish within seven minutes, probably because of a slow download. In the second run the check did not know a font link that Arch's fontconfig makes. Both limits were in the trial. The parts that had passed in the second run were not repeated.
 
 ## Before you publish a source for others
 
 This has not been done for Kazeni. These are the open points:
 
-- **Keep the key offline.** Use a primary key that stays offline, with a separate signing key that expires. Keep a backup and a revocation certificate. The key must never be on a web server or in a build service.
-- **Plan the change of key.** An installed computer trusts one main key. Changes below it arrive with `source add`, and a new main key needs a new source. Neither happens without a command yet.
-- **Offer the source code of each version.** The packages are under the [GPL](licensing.md#licence-of-kazeni-os). Keep the matching source beside them. `build-repository` adds the source of Quickshell, but not that of Kazeni.
-- **Upload the packages first and the package list last.** `build-repository` does it in this order in its directory.
+- **Make the key** as described in [the release key](release-key.md), and publish its fingerprint in a place that people already trust.
+- **Watch Arch for security problems.** Computers with a source get fixes from Arch only through you. The plan is a daily job that compares the security notices of Arch with the current release and warns the owner, who approves each urgent release. It is not built yet.
+- **Update the image for virtual machines.** It is not part of the source yet. The plan is that a signed release names the matching image and the updater offers to download it.
+- **Decide where the packages of Arch come from.** All computers with a source download them from the public archive of Arch. Find out whether that is welcome for many users, or serve these packages too.

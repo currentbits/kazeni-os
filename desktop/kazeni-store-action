@@ -2,6 +2,7 @@
 """Plan and run guarded Kazeni Store package transactions with pacman."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 from importlib.machinery import SourceFileLoader
 import json
@@ -14,10 +15,13 @@ from types import ModuleType
 
 
 PACMAN = '/usr/bin/pacman'
+VERCMP = '/usr/bin/vercmp'
 UPDATE = '/usr/local/bin/kazeni-update'
 UNFINISHED = Path('/var/lib/kazeni/unfinished')
+SWITCHED = Path('/var/lib/kazeni/switched.json')
 OFFICIAL = ('core', 'extra')
-MAX_PACKAGES = 16
+# Enough for every app that the first start offers, in one transaction with one recovery entry.
+MAX_PACKAGES = 32
 NAME = re.compile(r'[a-z0-9@_+][a-z0-9@._+-]{0,127}')
 # Removing any of these could leave Kazeni unbootable, locked or without a session.
 PROTECTED = frozenset({
@@ -31,10 +35,22 @@ PROTECTED = frozenset({
     'libglvnd', 'wayland', 'pipewire', 'wireplumber', 'polkit', 'kazeni', 'kazeni-desktop',
 })
 PROTECTED_PREFIXES = ('kazeni-', 'linux-firmware')
+REFUSED = re.compile(r"^error: (\S+): key |database '([^']+)' is not valid", re.M)
 
 
 class StoreError(Exception):
     pass
+
+
+class ListRefused(StoreError):
+    pass
+
+
+def refusal(errors):
+    """What to say if pacman refuses one of its package lists, or None. Its own words name no way out."""
+    match = REFUSED.search(errors)
+    return match and (f'Pacman refuses the package list {match[1] or match[2]}, for example because its keyring was made '
+                      'again. Install updates or run sudo kazeni-update to repair that. Then try again.')
 
 
 def protected(name):
@@ -49,8 +65,12 @@ def installed_session(root=Path('/')):
 
 
 def pacman(*args):
-    env = {'PATH': '/usr/bin', 'LC_ALL': 'C'}
-    return subprocess.run([PACMAN, *args], capture_output=True, text=True, env=env, check=False)
+    # Without the empty input, pacman would wait on a terminal for the answer to a question that nobody sees.
+    result = subprocess.run([PACMAN, *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            env={'PATH': '/usr/bin', 'LC_ALL': 'C'}, check=False)
+    if words := refusal(result.stderr):
+        raise ListRefused(words)
+    return result
 
 
 def failure(result):
@@ -74,7 +94,8 @@ def validate(names):
 def pending_upgrades():
     # -Qu only compares against the sync databases already on disk; it never refreshes them.
     result = pacman('-Qu')
-    if result.returncode not in (0, 1) or (result.returncode == 1 and result.stdout.strip()):
+    # It ends with 1 if nothing is waiting, and also after an error.
+    if result.returncode and (result.returncode != 1 or result.stdout.strip() or 'error: ' in result.stderr):
         raise StoreError(f'Could not check pending updates: {failure(result)}')
     return [line.split()[0] for line in result.stdout.splitlines()
             if line.strip() and not line.rstrip().endswith('[ignored]')]
@@ -101,15 +122,65 @@ def fields(text):
     return packages
 
 
-def depend_names(value):
-    if not value or value == 'None':
-        return []
-    return [re.split(r'[<>=:]', item, maxsplit=1)[0] for item in value.split()]
+def byte_size(value):
+    """Read a size such as '446.12 MiB' from pacman -Si, which prints it with LC_ALL=C."""
+    match = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?) (B|KiB|MiB|GiB|TiB)', (value or '').strip())
+    if not match:
+        return 0
+    return int(float(match[1]) * 1024 ** ('B', 'KiB', 'MiB', 'GiB', 'TiB').index(match[2]))
+
+
+def version_order(first, second):
+    """-1, 0 or 1, as pacman orders versions. Its own tool knows epochs and release numbers."""
+    result = subprocess.run([VERCMP, first, second], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                            env={'PATH': '/usr/bin', 'LC_ALL': 'C'}, check=False)
+    try:
+        return (int(result.stdout.strip()) > 0) - (int(result.stdout.strip()) < 0)
+    except ValueError:
+        raise StoreError(f'Could not compare the versions {first} and {second}.') from None
+
+
+def names_offered(text):
+    """What the installed packages answer to, from pacman -Qi: {name: [(version or None, package)]}. A package answers to
+    its own name and to each that it provides, such as sh for bash."""
+    offered = {}
+    for item in fields(text):
+        package = item.get('Name')
+        offered.setdefault(package, []).append((item.get('Version'), package))
+        provides = item.get('Provides')
+        for entry in [] if not provides or provides == 'None' else provides.split():
+            name, _, version = entry.partition('=')
+            offered.setdefault(name, []).append((version or None, package))
+    return offered
+
+
+def conflicting(value, installed):
+    """The installed packages that a Conflicts With field really names, by their own name or by one that they provide.
+    mdadm conflicts with mkinitcpio<38, for example, which is no conflict with mkinitcpio 42. Pacman does the same: a
+    provided name without a version meets only a conflict without one."""
+    found = []
+    for item in [] if not value or value == 'None' else value.split():
+        match = re.fullmatch(r'([^<>=]+)(?:(<=|>=|<|>|=)(.+))?', item)
+        if not match or match[1] not in installed:
+            continue
+        name, operator, version = match.groups()
+        for present, package in installed[name]:
+            if operator and (present is None or version_order(present, version) not in {
+                    '<': {-1}, '<=': {-1, 0}, '=': {0}, '>=': {0, 1}, '>': {1}}[operator]):
+                continue
+            found.append(package)
+    return found
+
+
+def check_updated():
+    # An update that stopped can leave lists that are older than the installed packages. Pacman does not count those as
+    # waiting, and an app from such lists would not fit.
+    if UNFINISHED.exists() or SWITCHED.exists():
+        raise StoreError('The last change of packages did not finish. Install updates first.')
 
 
 def plan_install(names):
-    if UNFINISHED.exists():
-        raise StoreError('The last change of packages did not finish. Install updates first.')
+    check_updated()
     pending = pending_upgrades()
     if pending:
         raise StoreError(
@@ -137,15 +208,19 @@ def plan_install(names):
         if repo not in OFFICIAL:
             raise StoreError(f'{name} would come from {repo}. The store installs only core and extra packages.')
         packages.append({'name': name, 'version': version, 'repository': repo,
-                         'size': int(size) if size.isdigit() else 0,
+                         'size': int(size) if size.isdigit() else 0, 'installed': 0,
                          'requested': name in names})
     if packages:
-        installed = set(pacman('-Qq').stdout.split())
+        installed = names_offered(pacman('-Qi').stdout)
         detail = pacman('-Si', '--', *[item['name'] for item in packages])
+        disk = {}
         for item in fields(detail.stdout):
-            for conflict in depend_names(item.get('Conflicts With')):
-                if conflict in installed and protected(conflict):
+            disk.setdefault(item.get('Name'), byte_size(item.get('Installed Size')))
+            for conflict in conflicting(item.get('Conflicts With'), installed):
+                if protected(conflict):
                     raise StoreError(f'{item.get("Name")} conflicts with {conflict}, which Kazeni needs.')
+        for item in packages:
+            item['installed'] = disk.get(item['name'], 0)
     return packages
 
 
@@ -191,9 +266,37 @@ def plan(action, names):
     return (plan_install if action == 'install' else plan_remove)(names)
 
 
+def plan_as_root(action, names, updater):
+    """The same, but let pacman accept the list of Kazeni again if somebody made its keyring anew."""
+    try:
+        return plan(action, names)
+    except ListRefused:
+        with changing(updater):
+            updater.renew_list(updater.pacman_source())
+    return plan(action, names)
+
+
+@contextmanager
+def changing(updater):
+    """Hold the lock of the updates, in a system that no earlier change of packages left incomplete."""
+    with updater.private_lock(updater.UPDATE_LOCK) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise StoreError('A Kazeni update is in progress. Try again when it finishes.') from exc
+        try:
+            # The updater's own old lock says nothing about packages, so the Store works again after a power cut.
+            updater.recover_lock()
+            if updater.abandoned_lock() or UNFINISHED.exists():
+                raise StoreError(updater.NOT_FINISHED)
+            yield
+        except updater.UpdateError as exc:
+            raise StoreError(str(exc)) from exc
+
+
 def check_signatures():
     def conf(*args):
-        return subprocess.run(['/usr/bin/pacman-conf', *args], capture_output=True, text=True,
+        return subprocess.run(['/usr/bin/pacman-conf', *args], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               check=True).stdout.strip()
     global_policy = conf('SigLevel')
     for repo in OFFICIAL:
@@ -206,8 +309,10 @@ def execute(action, names, checkpoint):
     if os.geteuid() != 0:
         raise StoreError('Run this action with sudo.')
     names = validate(names)
+    os.umask(0o022)  # Everyone reads the lists of pacman. Sudo can bring a stricter mask along.
     check_signatures()
-    packages = plan(action, names)
+    updater = load_updater()
+    packages = plan_as_root(action, names, updater)
     if not packages:
         print('Nothing to do: the selected packages are already installed.')
         return 0
@@ -217,24 +322,17 @@ def execute(action, names, checkpoint):
     recovery = None
     if checkpoint:
         print('Creating a recovery checkpoint first.', flush=True)
-        made = subprocess.run([UPDATE, '--checkpoint-only'], check=True, stdout=subprocess.PIPE, text=True).stdout
+        made = subprocess.run([UPDATE, '--checkpoint-only'], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              text=True).stdout
         print(made, end='', flush=True)
         recovery = made.strip().rpartition(' ')[2]
-    updater = load_updater()
-    with updater.private_lock(updater.UPDATE_LOCK) as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise StoreError('A Kazeni update is in progress. Try again when it finishes.') from exc
-        # Never refresh the sync databases here: -Sy without -u is a partial upgrade.
-        command = ['-S', '--needed'] if action == 'install' else ['-Rs']
-        try:
-            if updater.abandoned_lock() or UNFINISHED.exists():
-                raise StoreError(updater.NOT_FINISHED)
-            changed = updater.transact([item['name'] for item in packages], recovery, *command, '--', *names,
-                                       removing=action == 'remove')
-        except updater.UpdateError as exc:
-            raise StoreError(str(exc)) from exc
+    # Never refresh the sync databases here: -Sy without -u is a partial upgrade.
+    command = ['-S', '--needed'] if action == 'install' else ['-Rs']
+    with changing(updater):
+        if action == 'install':
+            check_updated()  # Another update may have run since the plan.
+        changed = updater.transact([item['name'] for item in packages], recovery, *command, '--', *names,
+                                   removing=action == 'remove')
         installed = updater.installed_packages()
     # A repair makes the system complete, but it does not finish what was asked for here.
     left = [name for name in names if (name in installed) != (action == 'install')]

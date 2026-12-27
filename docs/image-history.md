@@ -4,9 +4,42 @@
 
 Each entry records one development image of Kazeni OS: its checksum, what was tried with it and what was not. The images were not offered for download, so the checksums are a record and not something you can compare your own build with. A later build contains newer Arch packages. Build your own image with the [live image guide](live.md).
 
-**Devices without checked firmware.** Every build from 0.26 to 0.51.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
+**Devices without checked firmware.** Every build from 0.26 to 0.53.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
+
+## 0.53.0 development image, 27 December 2026
+
+The x86-64 preview has SHA-256 `3d2366be70ba7bbda60f2713f567b024d2775cabadbc618c3c0a5192da5f709c` and 2,103,382,016 bytes. It has the Arch packages of 10 December 2026. The [release check](licensing.md#check-a-release) of the source, its history and this image found no problems.
+
+These trials passed on this image, in QEMU:
+
+- the headless desktop boot, twice
+- a complete practice installation on a blank disk with the recovery key, a checkpoint rollback and the automatic lock
+- the same installation on a [used disk](install.md#erase-a-used-disk) that looked like an old Windows disk, with a second used disk beside it that did not change
+- the installer stopped with Ctrl+C and by a logout while it erased a used disk, and then an installation without encryption on that disk
+- on that system, the first `pacman -Sy` fetched new package lists, and the Store accepted all ten apps of [Add your apps](session.md#first-start) together. They were not installed in this trial
+- an installed 0.51.0 system that was updated to 0.53.0 and then moved to the tested set, with a restart in between. Add your apps opened once
+- [all parts of the update trial](package-source.md#try-the-whole-path), after two corrections of the trial itself
+
+These trials passed on 26 December 2026 with trial images of 0.53, before the last corrections: opening files in the basic apps, video, emoji and Japanese text, a small and the full selection of Add your apps, a selection without network, with a full disk and with a stopped download, and the [other trials of used disks](install.md#erase-a-used-disk).
+
+Not tried: physical hardware, a real power cut, several monitors, CI and Windows jobs with this image as the virtual machine, a coding model of a provider, and a public package source.
+
+## 0.52.0 development image, 25 December 2026
+
+The x86-64 preview has SHA-256 `ac2415633767dea8336787d630ebdd642b8eb325f5c2add2086276b147346c5e`. It has the Arch packages of 10 December 2026. The [release check](licensing.md#check-a-release) of the source, its history and this image found no problems.
+
+These trials passed on this image, in QEMU:
+
+- the headless desktop boot, twice
+- a complete practice installation with the recovery key, a checkpoint rollback and the automatic lock
+- [all parts of the update trial](package-source.md#try-the-whole-path) in one run, from the first notice to a signing key that ends and is renewed
+- an installed 0.51.0 system that was updated to 0.52.0 and then moved to the tested set, with a restart in between
+- on that system, a [settings file](settings.md#the-settings-file) written by hand: changed shortcuts, an own shortcut, the keyboard, the switch for the daily check, and a damaged file. The launcher opened the pages for shortcuts, keyboard and pointer, startup apps and displays
+- a task with a virtual machine and a scripted coding session
+
+Not tried: physical hardware, a real power cut, several monitors on this image, CI and Windows jobs, a coding model of a provider, and a public package source.
 
 ## 0.51.0 development image, 25 December 2026
 

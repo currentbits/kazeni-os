@@ -16,6 +16,7 @@ qs -p /usr/share/kazeni/quickshell/shell.qml
 - **Desktop overview.** Super+Tab opens a [workspace map](../../docs/overview.md). Use Tab to select a window, Enter to focus it, or drag it to another workspace.
 - **Control centre.** Theme tiles for Wind, Orbit and Porcelain (each sets the wallpaper and accent), a volume slider and mute, brightness, microphone and media controls when the hardware or a player is there, Night light, Show Kitsu, Reduce motion, and Terminal/Files buttons. It can be used with the keyboard (Tab, Space/Enter, arrow keys on the slider, Esc).
 - **Notifications.** Click the bell or press Super+N for [desktop notifications](../../docs/notifications.md#desktop-notification-centre), recent history and Do not disturb.
+- **Updates.** A small arrow appears in the bar when the daily check found a new release of Kazeni. An urgent one also says so in words. Click it, or choose **See the new release** in the launcher, to open the Updates page. The shell reads only what the check has written, and only on an installed system.
 - **Wallpapers.** These sit on the background layer and cross-fade when the theme changes.
 - **Kitsu.** The [interactive fox](../../docs/kitsu.md) sits on the bottom layer in the bottom-right corner. It hides when the monitor's active workspace has windows or when it is turned off, and never takes keyboard focus. Without a coding session it sleeps and looks up when pointed at. During a session its pose follows the agent. Clicking the fox or the bar button opens the Kitsu panel.
 - **Coding agent status.** In a task desktop the guest agent atomically replaces `$XDG_RUNTIME_DIR/kazeni-agent.json`. The shell reads it every second and when it changes. The Kitsu panel shows the state (working, paused, finished or failed), the short commit, the number of commands run and the latest progress message as plain text. If the file is missing, there is no coding session and the panel says so. The file may appear after the shell starts. **Pause agent** creates `$XDG_RUNTIME_DIR/kazeni-pause` and **Resume agent** removes it. The agent checks this file before its next command and reports the new state, so the panel shows *Pausing* or *Resuming* until it does.
@@ -25,7 +26,7 @@ Open Mission Control for project-wide session lists, approvals and fleet control
 
 ## Hyprland bindings
 
-The [live configuration](../hypr/hyprland.lua) uses Super+Space for the launcher, Super+S for the control centre, Super+N for notifications and Super+K for Kitsu. Every binding there has a description, `Group: action`, from which the shortcut list is made. The same actions are available from the terminal.
+The [live configuration](../hypr/hyprland.lua) uses Super+Space for the launcher, Super+S for the control centre, Super+N for notifications and Super+K for Kitsu. Every binding there has a description, `Group: action`, from which the shortcut list is made. The keys of the panels reach the shell as Hyprland global shortcuts, also if you change them in System settings. So each name in `call()` needs a `PanelKey` or `Key` in `shell.qml`. The same actions are available from the terminal.
 
 ```sh
 qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni launcher

@@ -6,15 +6,20 @@ On an installed Kazeni system, open a terminal and run:
 sudo kazeni-update
 ```
 
-The updater first fetches the package lists beside the ones in use and checks them. If no updates are waiting, it stops there and makes no checkpoint. If only the [list of Kazeni](package-source.md#what-is-checked) is refused or cannot be reached, it says why and updates the packages of Arch alone. Every configured repository must require trusted package signatures.
+The updater first fetches the package lists beside the ones in use and checks them. If no updates are waiting, it stops there and makes no checkpoint. With a [package source](package-source.md), it also fetches and [checks](package-source.md#what-is-checked) the newest release and its packages. If one of these is refused or cannot be reached, it says why and changes nothing. Every configured repository must require trusted package signatures.
 
 It then checks that you booted the main Btrfs system and mounted the EFI system partition at `/boot`. It checks for a running package transaction and free space, takes a writable snapshot of the system, copies the kernel and initramfs to the EFI partition, and publishes a dated systemd-boot recovery entry. It then upgrades all packages in one interactive pacman transaction. Reboot after a successful upgrade. The updater needs at least 2 GiB free on the Btrfs filesystem and space for the copied boot files and a boot partition reserve. Very large upgrades can still need more space.
 
-Packages of Arch and [Kazeni's own packages](package-source.md) are upgraded together, in one transaction. Quickshell, which draws the desktop, depends on the exact version of Qt. [Quickshell and Qt](package-source.md#quickshell-and-qt) explains what the updater does about that. **There is no public source for Kazeni's packages yet.** Without one, the updater says that Kazeni itself is not updated and upgrades the packages of Arch. You can [build a source yourself](package-source.md#build-a-source).
+Packages of Arch and [Kazeni's own packages](package-source.md) are upgraded together, in one transaction. **There is no public source for Kazeni's packages yet.** Without one, the updater says that Kazeni itself is not updated and upgrades the packages of Arch to the newest ones. You can [build a source yourself](package-source.md#build-a-source). With a source, both move to a [tested set](package-source.md#the-tested-set), and the first update can also go back to older packages of Arch. The updater says so before pacman asks. Quickshell, which draws the desktop, depends on the exact version of Qt. [Quickshell and Qt](package-source.md#quickshell-and-qt) explains what the updater does about that.
 
 ```sh
 kazeni-update status        # versions, package source and virtual machine image
+kazeni-update check         # look for a new release now, without installing it
 ```
+
+With a source, the desktop [tells you](package-source.md#the-notice) when a new release is ready.
+
+If pacman changed no package, the updater says so and puts the package lists and servers back. If it changed only some, the new lists stay, and the Store installs nothing until an update has finished.
 
 Some changes finish after the packages are installed or at your next sign-in. [Migrations](package-source.md#migrations) explains what happens if one fails.
 
@@ -43,13 +48,14 @@ The table shows what the updater does in each state.
 | State | What happens |
 | --- | --- |
 | You answered **n** to pacman, or pacman refused before it changed the first package | Nothing needs a repair. The updater says that no package was changed |
+| The power failed while the updater itself held the lock of the package database | No package was being changed then. The next update or the Store removes this lock and does not ask |
 | Pacman was killed before the first package | Its lock is removed after your consent. If the boot image is missing, it is made again |
 | Pacman was stopped between two packages or inside one | The same packages are installed again, in the same version and from the same repository. The rest of the update follows |
 | All packages are installed, but a last step failed or nobody saw its result | The packages are installed again, because that repeats the steps. If only the boot image failed, only that is made |
 | The same step fails again | It is named and not tried a third time, so that later updates are not held back |
 | A last step of a removal failed | It is named. Nothing can repeat it |
 | All is complete, but some files differ from their package | A note, and no repair. A program of your own that changes these files can be the reason |
-| The versions are no longer available | The current package lists are fetched, and the repair becomes a full update |
+| The versions are no longer available | The package lists are fetched again, and the repair becomes a full update. With a package source, these are still the lists of its tested day |
 | No package list has the package, for example one from the AUR | It is named, also if only some of its files may be damaged. [Install it again yourself](#a-package-that-no-list-has) |
 | The boot image of the kernel `linux` cannot be made | The change stays unfinished. Do not restart |
 | The boot image of another kernel cannot be made | It is named. Kazeni does not start this kernel by itself, so later updates are not held back |
@@ -64,7 +70,9 @@ A checkpoint needs the kernel package `linux`, because the boot entries of Kazen
 > [!WARNING]
 > Do not sign the kernel in `/boot` yourself, for example with `sbctl` for Secure Boot. The updater compares it with the kernel of the package. It then takes the signed one for a damaged file. It either replaces it with the unsigned one, or refuses all further changes. Secure Boot must stay off.
 
-If a repair stops because the packages of Kazeni cannot be fetched from its [source](package-source.md), it also holds back the packages of Arch. Run `sudo kazeni-update source remove`, then `sudo kazeni-update` for the repair. Add the source again when it works.
+A repair does not need the [package source](package-source.md) of Kazeni, because its packages were copied to this computer before the update began. It can need the internet for packages of Arch. Until the repair has worked, you cannot add or remove a source. The packages that the repair needs would be gone.
+
+There is one exception. If the signing key of the source ends before the repair, pacman refuses the packages of Kazeni. The updater then asks the source whether the key was renewed. If it was not, the repair stops and says so. Wait for the renewed key, or go back with the recovery entry.
 
 ### A package that no list has
 
@@ -165,6 +173,15 @@ mount -o subvolid=5 "UUID=$(findmnt -nro UUID /)" /mnt &&
 btrfs subvolume delete --recursive /mnt/@broken
 umount /mnt
 ```
+
+## After the keyring of pacman was made again
+
+Some guides for package errors tell you to delete `/etc/pacman.d/gnupg` and to run `pacman-key --init` and `pacman-key --populate archlinux`. On a computer with a [package source](package-source.md), pacman then refuses its commands or asks `Import PGP key`. The list of Kazeni's packages was signed by a key that existed only in the old keyring.
+
+1. Answer **n** to that question. With **y**, pacman sends the fingerprint of your computer's own old key to a public key server. Nobody has that key, so it does not help.
+2. Run `sudo kazeni-update` once. It signs the list again and lets pacman accept the key of the source again before it does anything else, also if the source cannot be reached. Pacman and the Store work after that.
+
+Until then, the Store cannot read the package lists. It says so and names this command. If you install or remove an app with `sudo kazeni-store-action` in a terminal, that program signs the list again itself. The key of the source still waits for the next update.
 
 ## Graphics and network diagnostics
 

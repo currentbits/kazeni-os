@@ -57,6 +57,22 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(set(scores)), 4)
         self.assertEqual(self.score(dict(title="A"), "b"), -1)
 
+    def test_the_pages_of_system_settings_are_found(self):
+        launcher = (SHELL / "Launcher.qml").read_text()
+        pages = self.run_js("PAGES.map(it => ({ title: it.title || it.page, sub: 'System settings', keywords: it.keywords }))")
+        # The entry for the shortcuts of the desktop, which keeps its place in front.
+        entries = [dict(title="Keyboard shortcuts", sub="Super+F1", keywords="keys bindings hotkeys help cheat sheet"),
+                   dict(title="System settings", sub="Wi-Fi, Bluetooth, audio, display and recovery", keywords="network"), *pages]
+        self.assertIn('title: "Keyboard shortcuts"', launcher)
+        for query, title in (("keyboard & pointer", "Keyboard & pointer"), ("keyboard and pointer", "Keyboard & pointer"),
+                             ("touchpad", "Keyboard & pointer"), ("startup apps", "Startup apps"), ("display", "Display"),
+                             ("monitor", "Display"), ("wifi", "Wi-Fi"), ("shortcuts", "Keyboard shortcuts"),
+                             ("change shortcuts", "Change shortcuts"), ("updates", "Updates & recovery"),
+                             ("system settings", "System settings")):
+            scores = self.run_js(f"{json.dumps(entries)}.map(entry => score(entry, {json.dumps(query)}))")
+            self.assertGreater(max(scores), 0, query)
+            self.assertEqual(entries[scores.index(max(scores))]["title"], title, query)
+
     def test_a_whole_word_comes_before_the_beginning_of_a_longer_one(self):
         theme = dict(title="Theme: Wind", sub="Current theme", keywords="appearance wallpaper wind")
         window = dict(title="Screenshot of an area or window", sub="Print Screen", keywords="capture print")
@@ -138,12 +154,13 @@ class ShellSourceTests(unittest.TestCase):
         # Only the helper may call hl.bind, so the list on Super+F1 is complete.
         self.assertEqual(config.count("hl.bind("), 1)
         shell = (SHELL / "shell.qml").read_text()
-        for name in re.findall(r'call\("(\w+)"\)', config):
-            self.assertIn(f"function {name}()", shell)
-        names = re.findall(r'"XF86\w+", "[^"]+", "(\w+)"', config)
-        self.assertEqual(len(names), 10)
-        for name in names:
-            self.assertIn(f'name: "{name}"', shell)
+        panels = re.findall(r'call\("(\w+)"\)', config)
+        media = re.findall(r'"XF86\w+", "[^"]+", "(\w+)"', config)
+        self.assertEqual((len(panels), len(media)), (8, 10))
+        # Hyprland drops a key without a word if the shell has no shortcut of that name.
+        names = re.findall(r'^    (?:Panel)?Key \{\n        name: "(\w+)"$', shell, re.M)
+        self.assertEqual(sorted(names), sorted({*panels, *media}))
+        self.assertEqual(shell.count("GlobalShortcut {"), 1)  # The component that all of them use.
 
     def test_descriptions_can_be_run_from_the_list(self):
         launcher = (SHELL / "Launcher.qml").read_text()

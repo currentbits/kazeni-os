@@ -1,0 +1,811 @@
+{
+"about": "Recorded in a Kazeni 0.52 live VM from throwaway disk images by the disk scan of kazeni-install. tests/test_install_disks.py replays it.",
+"run": [
+[
+[
+"findmnt",
+"-nro",
+"SOURCE",
+"-M",
+"/run/archiso/bootmnt"
+],
+"/dev/sr0"
+],
+[
+[
+"lsblk",
+"-Jpo",
+"PATH,TYPE",
+"-s",
+"/dev/sr0"
+],
+"{\n   \"blockdevices\": [\n      {\n         \"path\": \"/dev/sr0\",\n         \"type\": \"rom\"\n      }\n   ]\n}"
+],
+[
+[
+"findmnt",
+"-nro",
+"SOURCE",
+"-M",
+"/run/archiso/airootfs"
+],
+"/dev/loop0"
+],
+[
+[
+"lsblk",
+"-Jpo",
+"PATH,TYPE",
+"-s",
+"/dev/loop0"
+],
+"{\n   \"blockdevices\": [\n      {\n         \"path\": \"/dev/loop0\",\n         \"type\": \"loop\"\n      }\n   ]\n}"
+],
+[
+[
+"findmnt",
+"-nro",
+"SOURCE",
+"-T",
+"/run/archiso/bootmnt/kazeni/x86_64/airootfs.sfs"
+],
+"/dev/sr0"
+],
+[
+[
+"lsblk",
+"-Jpo",
+"PATH,TYPE",
+"-s",
+"/dev/sr0"
+],
+"{\n   \"blockdevices\": [\n      {\n         \"path\": \"/dev/sr0\",\n         \"type\": \"rom\"\n      }\n   ]\n}"
+],
+[
+[
+"findmnt",
+"-nro",
+"SOURCE",
+"-M",
+"/run/archiso/img_dev"
+],
+""
+],
+[
+[
+"findmnt",
+"-nro",
+"SOURCE",
+"-M",
+"/run/archiso/cowspace"
+],
+"cowspace"
+],
+[
+[
+"udevadm",
+"settle",
+"--timeout=15"
+],
+""
+],
+[
+[
+"lsblk",
+"-Jb",
+"--tree",
+"-o",
+"NAME,PATH,TYPE,SIZE,RO,RM,HOTPLUG,TRAN,MOUNTPOINTS,FSTYPE,LABEL,UUID,PTTYPE,PTUUID,PARTTYPE,PARTLABEL,PARTUUID,START,SERIAL,MODEL,WWN,MAJ:MIN"
+],
+"{\n   \"blockdevices\": [\n      {\n         \"name\": \"loop0\",\n         \"path\": \"/dev/loop0\",\n         \"type\": \"loop\",\n         \"size\": 1553952768,\n         \"ro\": true,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": null,\n         \"mountpoints\": [\n             \"/run/archiso/airootfs\"\n         ],\n         \"fstype\": \"squashfs\",\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": null,\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"7:0\"\n      },{\n         \"name\": \"sda\",\n         \"path\": \"/dev/sda\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": null,\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"26871c56-77f1-47f7-be7f-aa138fb5caf6\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"HOSTILE-15\",\n         \"model\": \"Model-with-a-lon\",\n         \"wwn\": null,\n         \"maj:min\": \"8:0\",\n         \"children\": [\n            {\n               \"name\": \"sda1\",\n               \"path\": \"/dev/sda1\",\n               \"type\": \"part\",\n               \"size\": 10737418240,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": null,\n               \"mountpoints\": [],\n               \"fstype\": \"ntfs\",\n               \"label\": \"‮gnp.exe\\n\\u001b[31m‏١ ̀̀̀̀̀̀WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\",\n               \"uuid\": \"1234ABCD5678EF00\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"26871c56-77f1-47f7-be7f-aa138fb5caf6\",\n               \"parttype\": \"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7\",\n               \"partlabel\": \"‮exe.lanif‬ Kazeni\",\n               \"partuuid\": \"3f33fc3e-04d5-48e9-aa1e-b9b1a1136aa9\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"8:1\"\n            },{\n               \"name\": \"sda2\",\n               \"path\": \"/dev/sda2\",\n               \"type\": \"part\",\n               \"size\": 23620222976,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": null,\n               \"mountpoints\": [],\n               \"fstype\": \"ext4\",\n               \"label\": \"\\\\u202E\\\\U0001F642\",\n               \"uuid\": \"29060bf8-5d1d-4b1a-a8dd-b2fb731a83c6\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"26871c56-77f1-47f7-be7f-aa138fb5caf6\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\n               \"partuuid\": \"6e0cef60-155d-470a-af37-633e7ca44719\",\n               \"start\": 20973568,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"8:2\"\n            }\n         ]\n      },{\n         \"name\": \"sdb\",\n         \"path\": \"/dev/sdb\",\n         \"type\": \"disk\",\n         \"size\": 17179869184,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": null,\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"SMALL-16\",\n         \"model\": \"QEMU HARDDISK\",\n         \"wwn\": null,\n         \"maj:min\": \"8:16\"\n      },{\n         \"name\": \"sdc\",\n         \"path\": \"/dev/sdc\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": null,\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"noserial\",\n         \"model\": \"QEMU HARDDISK\",\n         \"wwn\": null,\n         \"maj:min\": \"8:32\"\n      },{\n         \"name\": \"sr0\",\n         \"path\": \"/dev/sr0\",\n         \"type\": \"rom\",\n         \"size\": 1682067456,\n         \"ro\": true,\n         \"rm\": true,\n         \"hotplug\": false,\n         \"tran\": \"sata\",\n         \"mountpoints\": [\n             \"/run/archiso/bootmnt\"\n         ],\n         \"fstype\": \"iso9660\",\n         \"label\": \"KAZENI_M0\",\n         \"uuid\": \"2026-12-25-17-30-36-00\",\n         \"pttype\": \"PMBR\",\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"QM00001\",\n         \"model\": \"QEMU DVD-ROM\",\n         \"wwn\": null,\n         \"maj:min\": \"11:0\"\n      },{\n         \"name\": \"vda\",\n         \"path\": \"/dev/vda\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"BLANK-0001\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:0\"\n      },{\n         \"name\": \"vdb\",\n         \"path\": \"/dev/vdb\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"6d4d98ed-be54-4bbf-9464-a038b183faf4\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"WD-WINDOWS-01\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:16\",\n         \"children\": [\n            {\n               \"name\": \"vdb1\",\n               \"path\": \"/dev/vdb1\",\n               \"type\": \"part\",\n               \"size\": 104857600,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"vfat\",\n               \"label\": \"SYSTEM\",\n               \"uuid\": \"42C4-D00F\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"6d4d98ed-be54-4bbf-9464-a038b183faf4\",\n               \"parttype\": \"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\",\n               \"partlabel\": \"EFI system partition\",\n               \"partuuid\": \"2d15b695-2649-4ba4-8cb1-feb9b3dde145\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:17\"\n            },{\n               \"name\": \"vdb2\",\n               \"path\": \"/dev/vdb2\",\n               \"type\": \"part\",\n               \"size\": 16777216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": null,\n               \"label\": null,\n               \"uuid\": null,\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"6d4d98ed-be54-4bbf-9464-a038b183faf4\",\n               \"parttype\": \"e3c9e316-0b5c-4db8-817d-f92df00215ae\",\n               \"partlabel\": \"Microsoft reserved partition\",\n               \"partuuid\": \"24789c8d-b8cf-4fe4-afd1-5036609d8a67\",\n               \"start\": 206848,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:18\"\n            },{\n               \"name\": \"vdb3\",\n               \"path\": \"/dev/vdb3\",\n               \"type\": \"part\",\n               \"size\": 32212254720,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ntfs\",\n               \"label\": \"Windows\",\n               \"uuid\": \"1234ABCD5678EF00\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"6d4d98ed-be54-4bbf-9464-a038b183faf4\",\n               \"parttype\": \"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7\",\n               \"partlabel\": \"Basic data partition\",\n               \"partuuid\": \"8b2150d0-3f38-4754-b6c9-805fe8953529\",\n               \"start\": 239616,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:19\"\n            },{\n               \"name\": \"vdb4\",\n               \"path\": \"/dev/vdb4\",\n               \"type\": \"part\",\n               \"size\": 2023751680,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ntfs\",\n               \"label\": \"Recovery\",\n               \"uuid\": \"1234ABCD5678EF00\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"6d4d98ed-be54-4bbf-9464-a038b183faf4\",\n               \"parttype\": \"de94bba4-06d1-4d40-a16a-bfd50179d6ac\",\n               \"partlabel\": null,\n               \"partuuid\": \"34753bbe-5bd6-428d-90a5-33320551e4a8\",\n               \"start\": 63154176,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:20\"\n            }\n         ]\n      },{\n         \"name\": \"vdc\",\n         \"path\": \"/dev/vdc\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"bdb196b2-8621-4dc4-b1f3-888dff3aa299\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"WD-BITLOCK-02\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:32\",\n         \"children\": [\n            {\n               \"name\": \"vdc1\",\n               \"path\": \"/dev/vdc1\",\n               \"type\": \"part\",\n               \"size\": 104857600,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"vfat\",\n               \"label\": null,\n               \"uuid\": \"42C9-4119\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"bdb196b2-8621-4dc4-b1f3-888dff3aa299\",\n               \"parttype\": \"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\",\n               \"partlabel\": \"EFI system partition\",\n               \"partuuid\": \"2070fc6f-a194-4c49-a412-f42e9d637eaf\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:33\"\n            },{\n               \"name\": \"vdc2\",\n               \"path\": \"/dev/vdc2\",\n               \"type\": \"part\",\n               \"size\": 16777216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": null,\n               \"label\": null,\n               \"uuid\": null,\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"bdb196b2-8621-4dc4-b1f3-888dff3aa299\",\n               \"parttype\": \"e3c9e316-0b5c-4db8-817d-f92df00215ae\",\n               \"partlabel\": \"Microsoft reserved partition\",\n               \"partuuid\": \"158bf06f-d622-4231-9af0-90f851af59d2\",\n               \"start\": 206848,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:34\"\n            },{\n               \"name\": \"vdc3\",\n               \"path\": \"/dev/vdc3\",\n               \"type\": \"part\",\n               \"size\": 32212254720,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"BitLocker\",\n               \"label\": null,\n               \"uuid\": null,\n               \"pttype\": \"dos\",\n               \"ptuuid\": \"bdb196b2-8621-4dc4-b1f3-888dff3aa299\",\n               \"parttype\": \"ebd0a0a2-b9e5-4433-87c0-68b6b72699c7\",\n               \"partlabel\": \"Basic data partition\",\n               \"partuuid\": \"3d8eb6a1-e65b-48ce-8abe-df585651a667\",\n               \"start\": 239616,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:35\"\n            },{\n               \"name\": \"vdc4\",\n               \"path\": \"/dev/vdc4\",\n               \"type\": \"part\",\n               \"size\": 2023751680,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ntfs\",\n               \"label\": \"Recovery\",\n               \"uuid\": \"1234ABCD5678EF00\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"bdb196b2-8621-4dc4-b1f3-888dff3aa299\",\n               \"parttype\": \"de94bba4-06d1-4d40-a16a-bfd50179d6ac\",\n               \"partlabel\": null,\n               \"partuuid\": \"4bab0662-def4-4960-8330-0a768b364580\",\n               \"start\": 63154176,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:36\"\n            }\n         ]\n      },{\n         \"name\": \"vdd\",\n         \"path\": \"/dev/vdd\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"3b865d23-1da1-4ad2-9cce-12407bf57ada\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"LNX-EXT4-03\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:48\",\n         \"children\": [\n            {\n               \"name\": \"vdd1\",\n               \"path\": \"/dev/vdd1\",\n               \"type\": \"part\",\n               \"size\": 536870912,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"vfat\",\n               \"label\": null,\n               \"uuid\": \"42D3-6437\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"3b865d23-1da1-4ad2-9cce-12407bf57ada\",\n               \"parttype\": \"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\",\n               \"partlabel\": null,\n               \"partuuid\": \"5a7ba680-c210-4050-8c8e-b2c04399c48e\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:49\"\n            },{\n               \"name\": \"vdd2\",\n               \"path\": \"/dev/vdd2\",\n               \"type\": \"part\",\n               \"size\": 2147483648,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"swap\",\n               \"label\": \"swap\",\n               \"uuid\": \"9824b9d1-12cb-4d60-9a61-a5a3d804be6a\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"3b865d23-1da1-4ad2-9cce-12407bf57ada\",\n               \"parttype\": \"0657fd6d-a4ab-43c4-84e5-0933c84b4f4f\",\n               \"partlabel\": null,\n               \"partuuid\": \"187bdbff-2bc4-420b-8b28-f0563268f7c4\",\n               \"start\": 1050624,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:50\"\n            },{\n               \"name\": \"vdd3\",\n               \"path\": \"/dev/vdd3\",\n               \"type\": \"part\",\n               \"size\": 31673286656,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ext4\",\n               \"label\": \"arch-root\",\n               \"uuid\": \"5b1b1fa3-6a2d-4919-becf-3cb9c81f99de\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"3b865d23-1da1-4ad2-9cce-12407bf57ada\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": \"root\",\n               \"partuuid\": \"d020ca56-9943-444e-859d-c57733819eaf\",\n               \"start\": 5244928,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:51\"\n            }\n         ]\n      },{\n         \"name\": \"vde\",\n         \"path\": \"/dev/vde\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"dfead137-ea69-4f8e-b37e-1d9dd9308fff\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"LNX-LUKS-04\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:64\",\n         \"children\": [\n            {\n               \"name\": \"vde1\",\n               \"path\": \"/dev/vde1\",\n               \"type\": \"part\",\n               \"size\": 536870912,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"vfat\",\n               \"label\": null,\n               \"uuid\": \"42D9-A60C\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"dfead137-ea69-4f8e-b37e-1d9dd9308fff\",\n               \"parttype\": \"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\",\n               \"partlabel\": null,\n               \"partuuid\": \"9aa3b40c-9876-49a8-9bc1-bf32b5f68b76\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:65\"\n            },{\n               \"name\": \"vde2\",\n               \"path\": \"/dev/vde2\",\n               \"type\": \"part\",\n               \"size\": 1073741824,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ext4\",\n               \"label\": \"boot\",\n               \"uuid\": \"a22fff79-4179-46b9-825b-4b84042600c7\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"dfead137-ea69-4f8e-b37e-1d9dd9308fff\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": null,\n               \"partuuid\": \"15c10427-da49-40d8-87f6-65cf1f86e0e0\",\n               \"start\": 1050624,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:66\"\n            },{\n               \"name\": \"vde3\",\n               \"path\": \"/dev/vde3\",\n               \"type\": \"part\",\n               \"size\": 32747028480,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"crypto_LUKS\",\n               \"label\": \"cryptroot\",\n               \"uuid\": \"c5d7e6ce-cc97-422a-855c-452a25630354\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"dfead137-ea69-4f8e-b37e-1d9dd9308fff\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": null,\n               \"partuuid\": \"52c208dc-7e50-457b-aebc-c617a05cee64\",\n               \"start\": 3147776,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:67\"\n            }\n         ]\n      },{\n         \"name\": \"vdf\",\n         \"path\": \"/dev/vdf\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"b0a76a68-0ad5-4f94-8a16-295d5b015de1\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"LVM-ONE-05\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:80\",\n         \"children\": [\n            {\n               \"name\": \"vdf1\",\n               \"path\": \"/dev/vdf1\",\n               \"type\": \"part\",\n               \"size\": 536870912,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"vfat\",\n               \"label\": null,\n               \"uuid\": \"42E7-9792\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"b0a76a68-0ad5-4f94-8a16-295d5b015de1\",\n               \"parttype\": \"c12a7328-f81f-11d2-ba4b-00a0c93ec93b\",\n               \"partlabel\": null,\n               \"partuuid\": \"80cd9021-809c-4af8-b1f8-09ea4c438e76\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:81\"\n            },{\n               \"name\": \"vdf2\",\n               \"path\": \"/dev/vdf2\",\n               \"type\": \"part\",\n               \"size\": 33820770304,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"LVM2_member\",\n               \"label\": null,\n               \"uuid\": \"PVID00-0000-0000-0000-0000-0000-000000\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"b0a76a68-0ad5-4f94-8a16-295d5b015de1\",\n               \"parttype\": \"e6d6d379-f507-44c2-a23c-238f2a3df928\",\n               \"partlabel\": null,\n               \"partuuid\": \"5d3bb635-89a9-492d-967f-5b0b5e82cb84\",\n               \"start\": 1050624,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:82\"\n            }\n         ]\n      },{\n         \"name\": \"vdg\",\n         \"path\": \"/dev/vdg\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"d4cbb442-130b-4207-8c72-50aa85a261c2\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"LVM-TWO-06\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:96\",\n         \"children\": [\n            {\n               \"name\": \"vdg1\",\n               \"path\": \"/dev/vdg1\",\n               \"type\": \"part\",\n               \"size\": 34357641216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"LVM2_member\",\n               \"label\": null,\n               \"uuid\": \"PVID00-0000-0000-0000-0000-0000-000001\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"d4cbb442-130b-4207-8c72-50aa85a261c2\",\n               \"parttype\": \"e6d6d379-f507-44c2-a23c-238f2a3df928\",\n               \"partlabel\": null,\n               \"partuuid\": \"ca16788b-6d4b-4b95-a76d-12f9b672e376\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:97\"\n            }\n         ]\n      },{\n         \"name\": \"vdh\",\n         \"path\": \"/dev/vdh\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"7ea54cbc-0026-4edc-b817-e6384a0f1251\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"RAID-MEMBER-07\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:112\",\n         \"children\": [\n            {\n               \"name\": \"vdh1\",\n               \"path\": \"/dev/vdh1\",\n               \"type\": \"part\",\n               \"size\": 34357641216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"linux_raid_member\",\n               \"label\": \"server:0\",\n               \"uuid\": \"00000000-0000-0000-0000-000000005eed\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"7ea54cbc-0026-4edc-b817-e6384a0f1251\",\n               \"parttype\": \"a19d880f-05fc-4d3b-a006-743f0f84911e\",\n               \"partlabel\": null,\n               \"partuuid\": \"9c19e597-ad1e-43dc-898c-5069fb2e52b7\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:113\"\n            }\n         ]\n      },{\n         \"name\": \"vdi\",\n         \"path\": \"/dev/vdi\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"71e92a3c-3c5d-47a0-acaa-e4568157bd61\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"BTRFS-A-08\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:128\",\n         \"children\": [\n            {\n               \"name\": \"vdi1\",\n               \"path\": \"/dev/vdi1\",\n               \"type\": \"part\",\n               \"size\": 34357641216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"btrfs\",\n               \"label\": \"pool\",\n               \"uuid\": \"d35b2535-412b-471c-b725-0ca8c5560f77\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"71e92a3c-3c5d-47a0-acaa-e4568157bd61\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": null,\n               \"partuuid\": \"775be6a0-f673-40e2-9c08-0d15395d35bd\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:129\"\n            }\n         ]\n      },{\n         \"name\": \"vdj\",\n         \"path\": \"/dev/vdj\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"7d01d26b-a192-40d9-8533-329d1002a6f9\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"BTRFS-B-09\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:144\",\n         \"children\": [\n            {\n               \"name\": \"vdj1\",\n               \"path\": \"/dev/vdj1\",\n               \"type\": \"part\",\n               \"size\": 34357641216,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"btrfs\",\n               \"label\": \"pool\",\n               \"uuid\": \"d35b2535-412b-471c-b725-0ca8c5560f77\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"7d01d26b-a192-40d9-8533-329d1002a6f9\",\n               \"parttype\": \"0fc63daf-8483-4772-8e79-3d69d8477de4\",\n               \"partlabel\": null,\n               \"partuuid\": \"58b0927a-75e4-4d32-b6a1-51d37d3f4ba7\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:145\"\n            }\n         ]\n      },{\n         \"name\": \"vdk\",\n         \"path\": \"/dev/vdk\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"7adc51e2-f336-4504-a2fc-7d6ed0a1526c\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"ZFS-10\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:160\",\n         \"children\": [\n            {\n               \"name\": \"vdk1\",\n               \"path\": \"/dev/vdk1\",\n               \"type\": \"part\",\n               \"size\": 33285996544,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"zfs_member\",\n               \"label\": \"tank\",\n               \"uuid\": \"1234605616436508552\",\n               \"pttype\": \"gpt\",\n               \"ptuuid\": \"7adc51e2-f336-4504-a2fc-7d6ed0a1526c\",\n               \"parttype\": \"6a898cc3-1dd2-11b2-99a6-080020736631\",\n               \"partlabel\": \"zfs-pool\",\n               \"partuuid\": \"92530aae-eedc-4180-a810-17b9ff67ba93\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:161\"\n            }\n         ]\n      },{\n         \"name\": \"vdl\",\n         \"path\": \"/dev/vdl\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"gpt\",\n         \"ptuuid\": \"2607a9cb-7a88-4bdb-99a5-a29d722469b1\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"GPT-ONLY-11\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:176\"\n      },{\n         \"name\": \"vdm\",\n         \"path\": \"/dev/vdm\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"PMBR\",\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"DAMAGED-12\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:192\"\n      },{\n         \"name\": \"vdn\",\n         \"path\": \"/dev/vdn\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": \"dos\",\n         \"ptuuid\": \"eb35584e\",\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"MBR-13\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:208\",\n         \"children\": [\n            {\n               \"name\": \"vdn1\",\n               \"path\": \"/dev/vdn1\",\n               \"type\": \"part\",\n               \"size\": 21474836480,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ntfs\",\n               \"label\": \"Windows XP\",\n               \"uuid\": \"1234ABCD5678EF00\",\n               \"pttype\": \"dos\",\n               \"ptuuid\": \"eb35584e\",\n               \"parttype\": \"0x7\",\n               \"partlabel\": null,\n               \"partuuid\": \"eb35584e-01\",\n               \"start\": 2048,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:209\"\n            },{\n               \"name\": \"vdn2\",\n               \"path\": \"/dev/vdn2\",\n               \"type\": \"part\",\n               \"size\": 1024,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": null,\n               \"label\": null,\n               \"uuid\": null,\n               \"pttype\": \"dos\",\n               \"ptuuid\": \"eb35584e\",\n               \"parttype\": \"0x5\",\n               \"partlabel\": null,\n               \"partuuid\": \"eb35584e-02\",\n               \"start\": 41945088,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:210\"\n            },{\n               \"name\": \"vdn5\",\n               \"path\": \"/dev/vdn5\",\n               \"type\": \"part\",\n               \"size\": 5368709120,\n               \"ro\": false,\n               \"rm\": false,\n               \"hotplug\": false,\n               \"tran\": \"virtio\",\n               \"mountpoints\": [],\n               \"fstype\": \"ext4\",\n               \"label\": \"data\",\n               \"uuid\": \"c7784574-4e6e-4bbb-b7e3-4a9149d0c7fb\",\n               \"pttype\": \"dos\",\n               \"ptuuid\": \"eb35584e\",\n               \"parttype\": \"0x83\",\n               \"partlabel\": null,\n               \"partuuid\": \"eb35584e-05\",\n               \"start\": 41947136,\n               \"serial\": null,\n               \"model\": null,\n               \"wwn\": null,\n               \"maj:min\": \"254:213\"\n            }\n         ]\n      },{\n         \"name\": \"vdo\",\n         \"path\": \"/dev/vdo\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": \"ext4\",\n         \"label\": \"backup\",\n         \"uuid\": \"70b47c57-1af8-40f9-aa63-27a4946d2c1c\",\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"WHOLE-FS-14\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:224\"\n      },{\n         \"name\": \"vdp\",\n         \"path\": \"/dev/vdp\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"TWICE\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:240\"\n      },{\n         \"name\": \"vdq\",\n         \"path\": \"/dev/vdq\",\n         \"type\": \"disk\",\n         \"size\": 34359738368,\n         \"ro\": false,\n         \"rm\": false,\n         \"hotplug\": false,\n         \"tran\": \"virtio\",\n         \"mountpoints\": [],\n         \"fstype\": null,\n         \"label\": null,\n         \"uuid\": null,\n         \"pttype\": null,\n         \"ptuuid\": null,\n         \"parttype\": null,\n         \"partlabel\": null,\n         \"partuuid\": null,\n         \"start\": null,\n         \"serial\": \"TWICE\",\n         \"model\": null,\n         \"wwn\": null,\n         \"maj:min\": \"254:256\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/sda"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"sda\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"sda\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"sda\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/sda1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"sda1\",\n         \"offset\": \"0x3\",\n         \"type\": \"ntfs\",\n         \"uuid\": \"1234ABCD5678EF00\",\n         \"label\": \"‮gnp.exe\\n\\u001b[31m‏١ ̀̀̀̀̀̀WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW\"\n      },{\n         \"device\": \"sda1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/sda2"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"sda2\",\n         \"offset\": \"0x438\",\n         \"type\": \"ext4\",\n         \"uuid\": \"29060bf8-5d1d-4b1a-a8dd-b2fb731a83c6\",\n         \"label\": \"\\\\u202E\\\\U0001F642\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/sdc"
+],
+"{\n   \"signatures\": [\n\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vda"
+],
+"{\n   \"signatures\": [\n\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdb"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdb\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdb\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdb\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdb1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdb1\",\n         \"offset\": \"0x52\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C4-D00F\",\n         \"label\": \"SYSTEM\"\n      },{\n         \"device\": \"vdb1\",\n         \"offset\": \"0x0\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C4-D00F\",\n         \"label\": \"SYSTEM\"\n      },{\n         \"device\": \"vdb1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C4-D00F\",\n         \"label\": \"SYSTEM\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdb2"
+],
+"{\n   \"signatures\": [\n\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdb3"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdb3\",\n         \"offset\": \"0x3\",\n         \"type\": \"ntfs\",\n         \"uuid\": \"1234ABCD5678EF00\",\n         \"label\": \"Windows\"\n      },{\n         \"device\": \"vdb3\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdb4"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdb4\",\n         \"offset\": \"0x3\",\n         \"type\": \"ntfs\",\n         \"uuid\": \"1234ABCD5678EF00\",\n         \"label\": \"Recovery\"\n      },{\n         \"device\": \"vdb4\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdc"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdc\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdc\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdc\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdc1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdc1\",\n         \"offset\": \"0x52\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C9-4119\",\n         \"label\": null\n      },{\n         \"device\": \"vdc1\",\n         \"offset\": \"0x0\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C9-4119\",\n         \"label\": null\n      },{\n         \"device\": \"vdc1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42C9-4119\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdc2"
+],
+"{\n   \"signatures\": [\n\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdc3"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdc3\",\n         \"offset\": \"0x0\",\n         \"type\": \"BitLocker\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdc3\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdc4"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdc4\",\n         \"offset\": \"0x3\",\n         \"type\": \"ntfs\",\n         \"uuid\": \"1234ABCD5678EF00\",\n         \"label\": \"Recovery\"\n      },{\n         \"device\": \"vdc4\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdd"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdd\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdd\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdd\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdd1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdd1\",\n         \"offset\": \"0x52\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D3-6437\",\n         \"label\": null\n      },{\n         \"device\": \"vdd1\",\n         \"offset\": \"0x0\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D3-6437\",\n         \"label\": null\n      },{\n         \"device\": \"vdd1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D3-6437\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdd2"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdd2\",\n         \"offset\": \"0xff6\",\n         \"type\": \"swap\",\n         \"uuid\": \"9824b9d1-12cb-4d60-9a61-a5a3d804be6a\",\n         \"label\": \"swap\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdd3"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdd3\",\n         \"offset\": \"0x438\",\n         \"type\": \"ext4\",\n         \"uuid\": \"5b1b1fa3-6a2d-4919-becf-3cb9c81f99de\",\n         \"label\": \"arch-root\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vde"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vde\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vde\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vde\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vde1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vde1\",\n         \"offset\": \"0x52\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D9-A60C\",\n         \"label\": null\n      },{\n         \"device\": \"vde1\",\n         \"offset\": \"0x0\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D9-A60C\",\n         \"label\": null\n      },{\n         \"device\": \"vde1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42D9-A60C\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vde2"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vde2\",\n         \"offset\": \"0x438\",\n         \"type\": \"ext4\",\n         \"uuid\": \"a22fff79-4179-46b9-825b-4b84042600c7\",\n         \"label\": \"boot\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vde3"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vde3\",\n         \"offset\": \"0x0\",\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c5d7e6ce-cc97-422a-855c-452a25630354\",\n         \"label\": \"cryptroot\"\n      },{\n         \"device\": \"vde3\",\n         \"offset\": \"0x4000\",\n         \"type\": \"crypto_LUKS\",\n         \"uuid\": \"c5d7e6ce-cc97-422a-855c-452a25630354\",\n         \"label\": \"cryptroot\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdf"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdf\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdf\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdf\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdf1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdf1\",\n         \"offset\": \"0x52\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42E7-9792\",\n         \"label\": null\n      },{\n         \"device\": \"vdf1\",\n         \"offset\": \"0x0\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42E7-9792\",\n         \"label\": null\n      },{\n         \"device\": \"vdf1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"vfat\",\n         \"uuid\": \"42E7-9792\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdf2"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdf2\",\n         \"offset\": \"0x218\",\n         \"type\": \"LVM2_member\",\n         \"uuid\": \"PVID00-0000-0000-0000-0000-0000-000000\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdg"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdg\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdg\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdg\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdg1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdg1\",\n         \"offset\": \"0x218\",\n         \"type\": \"LVM2_member\",\n         \"uuid\": \"PVID00-0000-0000-0000-0000-0000-000001\",\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdh"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdh\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdh\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdh\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdh1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdh1\",\n         \"offset\": \"0x1000\",\n         \"type\": \"linux_raid_member\",\n         \"uuid\": \"00000000-0000-0000-0000-000000005eed\",\n         \"label\": \"server:0\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdi"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdi\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdi\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdi\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdi1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdi1\",\n         \"offset\": \"0x10040\",\n         \"type\": \"btrfs\",\n         \"uuid\": \"d35b2535-412b-471c-b725-0ca8c5560f77\",\n         \"label\": \"pool\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdj"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdj\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdj\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdj\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdj1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdj1\",\n         \"offset\": \"0x10040\",\n         \"type\": \"btrfs\",\n         \"uuid\": \"d35b2535-412b-471c-b725-0ca8c5560f77\",\n         \"label\": \"pool\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdk"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdk\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdk\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdk\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdk1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdk1\",\n         \"offset\": \"0x4000\",\n         \"type\": \"zfs_member\",\n         \"uuid\": \"1234605616436508552\",\n         \"label\": \"tank\"\n      },{\n         \"device\": \"vdk1\",\n         \"offset\": \"0x44000\",\n         \"type\": \"zfs_member\",\n         \"uuid\": \"1234605616436508552\",\n         \"label\": \"tank\"\n      },{\n         \"device\": \"vdk1\",\n         \"offset\": \"0x7bff84000\",\n         \"type\": \"zfs_member\",\n         \"uuid\": \"1234605616436508552\",\n         \"label\": \"tank\"\n      },{\n         \"device\": \"vdk1\",\n         \"offset\": \"0x7bffc4000\",\n         \"type\": \"zfs_member\",\n         \"uuid\": \"1234605616436508552\",\n         \"label\": \"tank\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdl"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdl\",\n         \"offset\": \"0x200\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdl\",\n         \"offset\": \"0x7fffffe00\",\n         \"type\": \"gpt\",\n         \"uuid\": null,\n         \"label\": null\n      },{\n         \"device\": \"vdl\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdm"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdm\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"PMBR\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdn"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdn\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdn1"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdn1\",\n         \"offset\": \"0x3\",\n         \"type\": \"ntfs\",\n         \"uuid\": \"1234ABCD5678EF00\",\n         \"label\": \"Windows XP\"\n      },{\n         \"device\": \"vdn1\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdn2"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdn2\",\n         \"offset\": \"0x1fe\",\n         \"type\": \"dos\",\n         \"uuid\": null,\n         \"label\": null\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdn5"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdn5\",\n         \"offset\": \"0x438\",\n         \"type\": \"ext4\",\n         \"uuid\": \"c7784574-4e6e-4bbb-b7e3-4a9149d0c7fb\",\n         \"label\": \"data\"\n      }\n   ]\n}"
+],
+[
+[
+"wipefs",
+"--no-act",
+"--json",
+"/dev/vdo"
+],
+"{\n   \"signatures\": [\n      {\n         \"device\": \"vdo\",\n         \"offset\": \"0x438\",\n         \"type\": \"ext4\",\n         \"uuid\": \"70b47c57-1af8-40f9-aa63-27a4946d2c1c\",\n         \"label\": \"backup\"\n      }\n   ]\n}"
+]
+],
+"read": [
+[
+"/dev/sda",
+0,
+1048576,
+"eNrt0jFI1UEYAPDvqZBE8AZxCETeZEu8xcFJTUj/iktEOSkkYmiIg0slhoKCm85uKi6+RRoq3iJOCk4uQVOLOoiQuOgi/PuLr8jNwEHh9zuOu++77+6Guwjus6r4laZpLptlQ/X/7n5d6uzqKbzoePkqIhf9WaZxJnlyuZKrVPw9tfYq/lmJ+xrmm07fnyeb06W6xS+7Z1WV+plKL+XL+17n7ltd3js+LDc/n98a+fqtaWmn7aK5/XvNUXepsfx5pe7d+p93Tx88y/27r1gYjg8xHMUYi8EYj9F4G08LhejNosksf5m5iY3W7fzs3ESy8LF19Efy6eDNyaPxgfqHyUbLUNvUWvI4aq/uTc+v/+6OW2oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADA7fkNYHNQcg=="
+],
+[
+"/dev/sda",
+34358689792,
+1048576,
+"eNrt3CFI3FEcB/DfMWEyBIMsCEMumeTKDZbUCc6/wyIiJgWHKFOHYUUnGxMUbMqiTcXileOCyhVZmrC0IphccAvDIBavDP6e3DGMBoODz+fxwu/L+/Hg9d+LAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP/f9uaP89/lfO/q17f7B+0bR11/893HDX/6C23l0lbLzG401s6lj19mbvflspOxEJORi3fxJuZiOqaiI5uNgWq1WM1vkrsodn5rXl55n6x96Jw+ST79Gr9omht7+iQpvpjo+riTtEZj7d60kj663ddzTwsAAAAAAAAAAAAAAAAAAAAegld9r7ODPUPDEZkYrdZfSrPPb/I0rc3b/xv6r/8DcFrPR56ttl/OV5LDz4WW9b3vVz/r+VJ9F5rLZ1734bsGH+9MOA=="
+],
+[
+"/dev/sdc",
+0,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+],
+[
+"/dev/sdc",
+34358689792,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+],
+[
+"/dev/vda",
+0,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+],
+[
+"/dev/vda",
+34358689792,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+],
+[
+"/dev/vdb",
+0,
+1048576,
+"eNrt009IFUEcB/B5RhEEQQc7Bb0gTAMvmSEI/ZE0RB5ZWJeEknz9AzWyIg+B0SGohA4KBQUWRhJRSGBaoUWHeKc0yFtCaBBE0SHoz6HXpM/AU9khCj4fmJ397c7Od5bZDYH/WV54n81mE/EsdvPm+vSOm5VV1cnaTdvrQkiE+nhlZ7p02Y87idyIn7MunK7Hc/W7i6mmuqHhms7G7rK+018/5uXGt+fa4qK+h3bn31fYuvrx8s/Pl9yvCd2Z9Znyrv784uqCnprzfd8G7758VTmz79lVsz+uylAVqkMytIa22I6GdGiK1eHQEI7E6uBUawnNv8xfOpGZqF80kDp18kvxh7z82x2XT6x8NjC59c5o7bo9V87uD4XTudkbs/NTcf69MaslpreEfTEvGat0rNKxPx6Pjb+1nmvdI29fD5ZsPvPoQP+9gktPR2pXnCvbULelP9O++01XaVHoncl/MmsBFXHm1qk1JGNSQ5y/4Y/ev+dB5/jogo2pq4eGXyTaxm4NlR9bO7aro+LC9ZI187dN9obe6dzsp7n/3QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPC3fQc6IIMT"
+],
+[
+"/dev/vdb",
+34358689792,
+1048576,
+"eNrt3E1IVFEYBuBjUgRB0cKgVROEaeAmKwShH2kMkaEpZpdQkvYHNpEVuQiMFkEltFAoKLAwchGFBKYVWrSIWaVBQouM0CCIoEXQz6Lp5IwLV0WriueBcy/f4dzvPfdyt/eGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP++ivY1j1d8eb70fmPozW3M1fYMllU1lPc1Xhj4Pnz31ZtkWFhYl19dOue6ZKgPDSER2kNHHMdCa2iL1ZHQHI7G6uDMyIbDv8xfNpWbalo0lDp96mvVx3llt7uunFz1bGh6+53x9IY9V8/tDxWF3PzNufmp2H9vzMrG9GzYF/MSsWqNVWs8n4jHlt/az/Xesfdvh6u3nn10YPBe+eWnY+mV52s2ZbYN5jp3v+tZXxn6Z/OfzNlAXezcPrOHRExqjv2b/+j++x50T44v2Jy6dmj0RUnHxK2R2uPrJnZ11V28Ub12/o7p/tBfyM1/zpd6WwEAAAAAAAAAAAAAAAAAAP5fyfqGRHrLzkwIJaEp1i8zy5f8nM/nC9+bl8wuLP4HYLI4/+FSqi0zMtrY3dJbM3Dm26fXxfnO4lhcOfDQ0/37/QBV6n5N"
+],
+[
+"/dev/vdc",
+0,
+1048576,
+"eNrt019ojlEcB/DzTt7EFTW583LBUkRqF0QsW97mLRMiuzAz/4p3mVa7oGmFLHKx1Ehta7GQNRfzL/+i1m7Eyi7nYnGjtLIypV7H9k7tirkQ9fnUec7ze57znO95Os8TAv+zgvApl8sl4lnsZkz36R03S8vSqa0bt20PIREq45XqmX0LftxJ5Ef8nHXWRD2Ur+9e7nm86MzLTM/ncxdyazpaC/LjG/MtebWp2O78+4rqlj1fODYw92F5aOtf3782+6021dKe3tI5b3TFtepT3ZP7nls69eMqDWUhHVKhLjTEdiLUhKOxqg1V4XisDo+3bDj2y/z5w/3DlXPuZ06f/Lp8pKDwTnakuXDx4KqSKyOXxiq6dw+Eoonc3I2p+Zk4f3XMysb0bDgQ81KxqolVTezr43H/b62no+31x/cPVm86++xQ770lrX3tvRfX7fnwavP5J+927ay4fjB0Tea/mLKAkjhz3fgaUjGpKs5f9Ufv3/moZehNckOm/cjTt4mGwdv7krfKR4f2pptWzq5vLi5tDF0Tubkv0/+7AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4G/7DsHig8Q="
+],
+[
+"/dev/vdc",
+34358689792,
+1048576,
+"eNrt3E1IFVEYBuBjgkSuCmzbrUVJUBSFi6IoSeliFzIiilx0M/uDupIhuCgMoSIpWkhgEahICUViC/ujPwrCTZSQS11IbWwhJGQQTCfvdeGqaFXxPHBm+A5nvvfMMNuZEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAODfV9608uWS6eGFj2tC19DmoY25742pju70jt5FU6tv1p/tD/Pz65IVxXOuqwrVIR1SoSm0xHE6NIQTsWoM2XAqVsdmRi6c/GX+4vGh8brSh5lzZ76tmpxXdi832V62bGRt5fXJq9O1/fuGQ3k+N7k9Nz8T+9fHrFxMz4XDMS8Vq4ZYNcRzczwe+q399HS9m/j4aN22Cy+ODj5Y3vmme/DKpv2f3m6/9Gxs757aW0dC32z+qzkbqIydm2b2kIpJ2dg/+0f33/ukY/R9yZZM9/HnH4paRu4eLLlTMzV6IN22ZkFze0VVa+jL5yZfk2JvKwAAAAAAAAAAAAAAAAAAwP+rqjqd2rl11+4QikJdrD+vnyj9OZ8k+e/Ni2YXFv4DMFqYv39t4OnS868zA18uXk429HSOFeZbC6PkRluFp/v3+wFki3+E"
+],
+[
+"/dev/vdd",
+0,
+1048576,
+"eNrt0z9I1UEcAPB7CvXCoWeDtEiCi9SmoynWq6SEfIgpSO46hKCC6ENR0pbi7UJFgTjYIDQ2qTwlGyR0CQUnxU2ECF3k5xN/io4NgsLncxz373v3He4uBK6zorAbRVGi0Cs0xf+7+9XM02fPKzKPWlpDSITXhZm5vw+rj1cSccTZqcmT8WY8rux8V/u1fPXFx5U7Ddl/Q+tFcfxoXEfWynbcztVX1Xd//t7BaumPpvBluX65dnQ625FayDR8yH2fS0/mc6f3Ht1MXUr+N4ftN75N5dPj27dqfjY1N0cb2bv5ByWP31fttVV37edDMhXnz1xK/tm6pdtvx3sbc4N13X8ah7faflX8Tk++fDLxaXGgZuzzbEie5I32L/6u3tBTKP0eEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJxzBONIU0Y="
+],
+[
+"/dev/vdd",
+34358689792,
+1048576,
+"eNrt3L9L1GEcB/BHAr1w8GqIFtFwkdpyFMM69TDBOyQUxHYdItAg9CgUfyzK7QcqCtLSIDg6qZyiDiG6SIIuiquL2CLfjPsK/QEJBq/XwzM8Hz4Pb3h41ucJAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP5/9UPP12t+7T9a7QgLO692Gke/5XqTG9nmmfzKWqpQzIdEqS+qSN5J/ofrnvLvS8XUxNnDhu2OTCY6yj0tvqh8M11/0f2y/6oYEsk4P3sn+ctNW1XjE4Pp/HDTwGH6y2n3bu1eqtDZMjm3+blhbH45JEq50VX04O99g+HjzfjkAgEAAAAAAAAAAAAAAAAAAPBPtLa112Zfd70LoSz03awzG8lnf+pRVHrvXnbbGP8DcBzX695PNS5W77+d/fG4OXc58vMkro/G8+vBk3One//9BmhJTVg="
+],
+[
+"/dev/vde",
+0,
+1048576,
+"eNrt0z8o7VEcAPBzPeUOCoNM/mwkgywGEQrd3uB28zbje4OVUtKVIgbFKlJkeb3hveG9t0jpUupOYvJewmCQwXjZfq782A1EPp86nfM953vOd/h2QuA9KwnXURQliqvi9Om5t7/86OtPNaR7MkMhJMJwceeyLr9xf5KIM55eTT7Ep3Hcfnh1NnK1OPh7qnbtX+tSVBLnT8djryXbqztvX9NYc67+9qhq63NYz3flO8r/bK6ML39PreZ22v4WFsYf+x6VVb5I/V+d+xUzs6MDixOdI8cD2YvG0lx16v9x93zh20H93Pl5SFbG9Vtfpf5JcjeTnprs+7m9X7M+fP01JB/qRjfP/10AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADw0dwBlphUiw=="
+],
+[
+"/dev/vde",
+34358689792,
+1048576,
+"eNrt3L8rhVEcB+Bzo9xBYZBJbCRFFoMIhW4GktFIslK3JDdFDIpVpJTFRPmxSOlSyiQmJAwsdzBie9F9/QlEPU+d4Xz61qdOZz0nBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPj/aifqslXvV2WHvWHjvO28pXh/czW9spVayx43HbwupkMyPxcVlf5I/07rWcns3HjP0mTr2HXP9FNNYbY8dXvdvvA6clE1//gYkqVxf+Ov9N8lTwb6M1Nd20dnFRtDL8Mhme+N3qICtwUAAAAAAAAAAAAAAAAAAICf0tWdqu7vGBgMIRGGPvejDc+7X3kU5d+7J74H438A7uO8+TL3MJZb6tvLVK7fNC5HD3E+E6/T+ulOp/v3fQAHAU85"
+],
+[
+"/dev/vdf2",
+0,
+2048,
+"eNpjYBgFIxn4ODq5+vj7uTJC+QtKt9xWAImH+RopGBgYBoR5uhjgAQx73t9nB+sUwG8RTPoD/2igj4JRMApGwSAAADofEP0="
+],
+[
+"/dev/vdf2",
+4096,
+512,
+"eNpjYGBgUPAJ8zVSqIg2dVQtMvDTsmMEijEIMEDAB34IzQShfKH0KBgeAACxQwWJ"
+],
+[
+"/dev/vdf2",
+4608,
+589,
+"eNp9klFPgzAUhX2+v6KpryYrRJf54AM6XEgwmm3BRENIhW6SAMW2kE3jf/e2uIX5IH3gnpbb890TNqKQipMvKAtyQ2iyiOYUtPhoJEoPNlLV3NiTqq99PDHcdBr1K12Gq+glDG7jkF4QVMHcvp+X0TqkKYidEY3JdPkp8OuZd+1DzXdZ1aNirmyHEtr3vS5zXmW9rLpaaGSBtmdHpKckmrN/HgqF6Mvc2tAJlhNd8FPSII4f74K1Q01hU/Gt209t44FwOmVXM59NoRUZtio7s88uZ1bnsmus9hiDb1xQye1fYiWlOSLHiUtxnNU4HSySaBUNOFpsa5vU0QQOWx7e51CyIUwX12+uYySzb93w2qiyFYU1tsXJjW7HsQDFcBGBQeqGseucLEQjFDeiIG97EicPPkAuG2tlm+gabcn98C8kbmiyULJrKfRC6VI2zubsBzXCrb8="
+],
+[
+"/dev/vdf",
+0,
+1048576,
+"eNrt0j8oxFEcAPDfMdxhYTEpZDlXymI6lPypQ5GYzpllVWRyycKAQQZRsoiJxWBjcslCjMpiMNjkTD+nO/YbiPp86vXe973ve9/h+4KA/6wieAnDMFJYFabKcm9PHPUPpJpGe8bGgyASTBZ2dudz258nkVLG96uxYvxQiqdnDo7vqjdHVutbM+lI5rGilJ8tjfbLhi3d+fvis4nzxvxN3dlQsJfrziWbN66zO9n84Em+6nm4d23uq+9htPZH6i/c3j9FXy/69jtb1hNd7/GO02TmcKUttbWYrplauloOYsW64Vv5vxsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4XR+SeT8M"
+],
+[
+"/dev/vdf",
+34358689792,
+1048576,
+"eNrt3LErxGEYB/D3MtxhwWBSyHKulMV0KOHqUCQbZ5ZVKZNLljNg0E0GWWRjMdiYXLIQIxkY7HKmH7qfP0Ghz6ee4f321FPvO79PCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPD3pZcyZ+3V6+bT8bBXGaxkO7evirvF6thxtf5lYnhzOaRqfVGy6Ufmr9zcPSdfz0f2+7u2MgPv6b6TbOGw1JMvr842zq9drodUbW70FtV5LQAAAAAAAAAAAAAAAAAAAP6r0Vy+Y2poeiaERJj7PLfknkpfeRTV/tsnvhvjPQD3cb6weHB027AzudHaXZhNFB4f4rwYV+9FW9nt/n4fOV05TA=="
+],
+[
+"/dev/vdg1",
+0,
+2048,
+"eNpjYBgFIxn4ODq5+vj7uTJC+Vu5DngqgMTDfI0UDAwMA8I8XQxwA0OGPe//s4N1CuC3CCb9gX800EfBKBgFo2AQAADe/hBC"
+],
+[
+"/dev/vdg1",
+4096,
+512,
+"eNpjYGBgUPAJ8zVSqIg2dVQtMvDTsmMEijEIMEDAB34IzQShnkPpUTA8AADIcgYj"
+],
+[
+"/dev/vdg1",
+4608,
+743,
+"eNq1klFPgzAUhX2+v6KpryYrxGzzwQd0uJBgNNuCiYaQDrpJArS2hWya/Xfb4pbNGOOL8MA9LZfz3R4Kqin6gLJA1wgn02iCQbG3hhvpwYrLmmq7U3W1b3Y01a0y+gXPwnn0HAY3cYgvkFHBxD6fZtEixCmwjWaNzlT5zszbY+/Kh5pusqozirhS9CWI160qc1plHa/aminDAqIjB6THJJqQXy4MBevK3NrggSkHqqCnpEEcP9wGC4eawqqia7ee2sY94XDkkeFo7INgmWmVdmafXI6tznnbWO0RAjvD5v2VzfuBbfmfbDuAiq+/n6bkXB+Q48QlfJzjcXKmSKJ51OMotq5tigcT2C/ZI3AoWR+0i/Ir82MkvRVueKVlKVhhjW1x8kW34lgAm+ANAoHUDWPvczRlDZNUswIttyhO7n2AnDfWyjbhhbFFd/1/mrih0VTyVmDomFQlb5zN2SflCta2"
+],
+[
+"/dev/vdg",
+0,
+1048576,
+"eNrt0iFLQ1EUAOD7tjBhbQOzsDJs6y44VJBXhkwwWAyLryyMrVmWJpgE84qwLP6ARVcExSiCYLSJLD2f7GlfU/w+ONx77j33lHND4C8rhLc0TaNsly3FVV8fTnf39jfa2wedEKJwnJ0kz/HR102UV/x0XVvmT3neup4/lKul1lmvPR1NTmaFvP40j+5l4850fr/h/eNr6X22M9mqnW82F/XxYP02Ti7iq6SyuOm99L/nnn6s/rsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACA/+UT5SovyQ=="
+],
+[
+"/dev/vdg",
+34358689792,
+1048576,
+"eNrt3LFKQnEUB+C/NCi0FTgHLdLWbkOiQdxFpLHFQZxcHKI2FycFJ8HZRXCOHsDRlqJoVFDoDSKcroq3RxASvg/OcH6c6eznhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACH7+nj6zv9MykO8+e9i6tVrvOYnUaNfjRqnKxemsuHkNnNxb/xkW0BAAAAAAAAAAAAAAAAAADAfpRubs/K15W7EFLhftMv3uvRNo/j3b1/6m8w+QMwS/LC8+vn8Wm60G2Wx+1hdTJP8lZStcHlm+3+f2vDNSsv"
+],
+[
+"/dev/vdh",
+0,
+1048576,
+"eNrt0iFLQ1EUAOD7JortgUUsw2Q0Dw0iMmGiso1n2x+wm0XE4GBl6ZUNXLAIZg3+EWHYXFw1KFyf+LSvTfw+ONx77j33lHND4C+rhGmMMSl2xbIw6+uTu/p+Y725285CSEKnOHneyuLXTVJW/HZd/s5fyvzp8PZ8I4yPH1cntYN0pVUp6y/KyC9DbjrzL70ejj4Wt49uls520qt+NX9dG1Tvx3vdXvP0fbP98DP3+Db77wIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD+l0/5Hyyu"
+],
+[
+"/dev/vdh",
+34358689792,
+1048576,
+"eNrt3LFKQnEUB+C/hCE0XHAJF3FqbA4aRCLBMDERJ1+g3aFJIhwSXJzuUlCDo7MNPoroVFN7Q8HV8PYIgsH3wRnOjzOd/ZwQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA4P+LHp9ff7Ln1y+HvXI0GBfj98JTcbq4GI6at9+nrVnIbeeSr+TAtgAAAAAAAAAAAAAAAAAAAGA3Lqu1UrPSaoeQCd1N3zm6+/zNk2R775/5G0z/ACzTfF6f9E/CovF2/HF2FeVvVml+n1b8EGLb3X9rnvYm/g=="
+],
+[
+"/dev/vdi1",
+65536,
+4096,
+"eNqbvEBoMwMecDla1dRR211muyrPiqNh/OUMDIxgcUaofLyTR1BacLwvB0IHRMohgBG7iQf+84OoBiYwjw0qygSTFgDphWIguxFIcaCZwA2lE5mRBBG2PfjPDqYbGuAGwjBecF3/9KSd2/x7Z13d/ifzRJwmutcL8vNzGEbByAXQJPaEgQGWthtQ0y5UhRAKnxGc9JiANCKJQvSjJziEOZC0+v0M3/Y7kX7nO1948jhuk9ChhwWjYBSMglEwCkbBKEBruV4A16qsaLUsnN9wEY2Prh5N/gAaH9Y0dmBCa1aQCBwg9rLhdOclVHly3dlAoTsZIO5gx+VOh4uo8gPmTkiXBt4NgXZt4PwDl1D56O6ExgcHzd05CkYBiQAAT99ssw=="
+],
+[
+"/dev/vdi",
+0,
+1048576,
+"eNrt0i9LQ1EUAPD79mCsDJNlaU2wGwYbaHAPm4h/gi4YjdMgBkHZmuAnMCwPxU+wOvYRxGCQIawYXXx7sqd9beLvB4d7z73nnnJuCPxlhfCZpmmU7bIlXvT1QX+7uVPd3drbDyEKJ9nJ2qj49H0T5RW/XUvz/C3P6+uTdqveSx7748Pbo8FpIa+/yeMufq2YzvJ7bgxXOt3z5P6qcfaSXI97H8eXF1/vmw+l8mqttTH4mXs6Xfx3AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/LDITkLik="
+],
+[
+"/dev/vdi",
+34358689792,
+1048576,
+"eNrt3LFKQnEUB+C/uLhIk0tTs3tDoGBDXdpEogZ1cHTMhmgQjNyEnsDBUUTwCWzsGcJBQSToBZSma+L1EYSC74MznB9nOvs5IQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD/Nyl+nLx2W9Hbc7H5GbVXg6/q0+N6WepnsrmL+vk0ZPZz8SZO2xYAAAAAAAAAAAAAAAAAAAAcx9X1zVn5snIbQirUfvvhT/59l8fx/t4/dRhM/gDMk7yQ/36oFwbReLS6e7mfNhZJ3kmql56d2u7ftwUDoyoB"
+],
+[
+"/dev/vdj1",
+65536,
+4096,
+"eNozcb9xhwEPuBytauqo7S6zXZVnxdEw/nIGBkawOCNUPt7JIygtON6XA6EDIuUQwIjdxAP/+UFUAxOYxwYVZYJJC4D0QjGQ3QikONBM4IbSicxIgnADGB78ZwfTDQ1wA2EYL/h+hm/7nUi/850vPHkct0nooHu9ID8/h2EUjFwATdBPGBhgabsBLelBhIVQ+IzgpMcEpBEZAqL/uv7pSTu3+ffOurr9T+aJOE2EOQJYEyQ9LBgFo2AUjIJRMApGAVrL9QK4VmVFq2Xh/IaLaHx09WjyB9D4sKaxAxNas4JE4ACxlw2nOy+hypPrzgYK3ckAcQc7Lnc6XESVHzB3Qro08G4ItGsD5x+4hMpHdyc0Pjho7s5RMApIBADQYms+"
+],
+[
+"/dev/vdj",
+0,
+1048576,
+"eNrt0jFLQlEUAOD7ngRt9RP6DTZLNajEI6goCOkPRJvgoPAgUKGpwb3BpaClprbWfkAuujg5u4bT64Uvd7ei74PDvefec89ybgj8ZXGYZ1kW5bt8Ka37+vypWjvcOT44PQshCpf5yeJtvPF9ExUVq66by3xa5NcfUToYTvb7u+X77fhhERf1N0XcNpK56fx+z5X3rW6vWb9rV67G9XTWGbxczFrlo9fhySjdSx5/5p59rv+7AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgP/lC3vPMBA="
+],
+[
+"/dev/vdj",
+34358689792,
+1048576,
+"eNrt3LFKQnEUB+D/zcWtJmefwWZJh5KQoKRBwheQNkGh4EJQgkM0uDe45KiTj9AD6GJLLs5NgTTdFG+PICR8H5zh/DjT2c8JAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbfqPh++PjUqrzcFZvzSry874/ry3bhYjK4msUn1WHIbueSVZKxLQAAAAAAAAAAAAAAAAAAANiN07Pz/GW5dh1CFBrrvvP8ndvkSbK994/+BtM/AJ9pfjuN4v7go9Q9LrweHbz9LNL8Ia3eTfXLdv+/X9TjKno="
+],
+[
+"/dev/vdk",
+0,
+1048576,
+"eNrt0qFKREEUAND7VsGHSZNBhP0Bg8W+4AoGQVdtVleURYXXFoStgkmTUYOIwbBNqz8g5kXED9hiFcYnPgWjTeGcYZi5M3cmzJ0I/rNaDFNKWTkrh5Hfnt64bi4u1VcarfWILDbLlYV8efpjJ6syvm/NP+OnKn5ZHXTnX0ebF2+Hew/nrU6tyu9Vvdjq76jO33d/fLT7ONOfPLvMo160527G104Gw17jamLqNm3fnX7VPY09//hd3WhHEbNxEPtl63hIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIN4Bsn0wrQ=="
+],
+[
+"/dev/vdk",
+34358689792,
+1048576,
+"eNrt3CFLg2EQAOAbExxLmkzC/oDBIhgXJti2abQYnCjDCV8bCKuCaaZFDWIyrGk1WsQ8VPYDVqzC69g+wW5ReJ6XC3fclev3RgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMD/93hxfvyyOlwe3JSikrXW78o7/dGkV71dWrlPhw+XUZr3pcX34s+5brQii7U4jc70tS0SAAAAAAAAAAAAAAAAAAAAfqG2tV2pV5u7EYXYm+ZPm/uzi/+U0uzev/DdmP8D8JrXx41Rd+NjoXb9eXbyfNVsv+X1Xh7ZwfDIdv++L71YLFc="
+],
+[
+"/dev/vdl",
+0,
+1048576,
+"eNrt0TEOAUEUANDZVXAMhbiHghCNyOpcQKtUqcQFFAqNRLFULuACOq3EERQusFZM9ErxXjL5/8//M80PgV+WhntRFEmZlaHy7evRvt3p1QetYRZCEsblzWnVfbw6SZz4/Fp717dYn/Nqczm79te77WbamBzTOD+PZ3HJDrYDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8D+eKGceOg=="
+],
+[
+"/dev/vdl",
+34358689792,
+1048576,
+"eNrt0KEOgWEUBuDzT+AyBNNdgsBmitkfRUUVJcncgqAYwSTXoak25ko+/vlcgSI8z3b27rw76UQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwO96/UFz1B2XEUVM3ntnP31WfUqpVmXxPWx84p77y7HeXi9uw81ht523ZudH7pd5Vtfy5Lv/7wV3Phi4"
+],
+[
+"/dev/vdm",
+0,
+1048576,
+"eNrt0rErxFEcAPD3O+mOxb9gU+oWynblBi7FdYntsssiMkhXirLdIIkRG13MxCijkeU3iZLYWNTP6X7st1zU51Ov977vfd/7Dt8XAv9ZJrwmSRI1V82pq93bs8dj4xP9leL0TAhRqDZ34sbV2/dJlGb8vpprxXEa589qR8srN8WLxvleefI5n0nz19OxUOle052/77Rw3bexuVSqrxbm70q1h+3Bp7nFnuHybvW+9/HgcOen70l2NOpE/c/4Mntym5/aHxl6fxnYqodcq27y0f7vBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADrrCyuHQlc="
+],
+[
+"/dev/vdm",
+34358689792,
+1048576,
+"eNrt3LErxGEYB/D3ku7c4l+wKfVbKNuVG7gU1yXjZZdFLoN0pSjbDZIYMepiJkYZjSw/iygpG4t60e+XP0Ho86lneL+99dTzzs8bAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPx9x5XL/vWNpVpnpTJ/U2vfbw09zi32jdR3mrflh/2D7VDK7sXiWOEn+r+n58Wj62R6b3T49XlwsxNKWd/4Fnu8FgAAAAAAAAAAAAAAAAAAAP/V+MTkQKM6MxtCITQ/z2n34uUrjzHbt/9e+s//AUjzPDlpH7aWr6pn3dPd+tRTcpfna3ktNHpXTff3+wCafz1I"
+],
+[
+"/dev/vdn",
+0,
+1048576,
+"eNrt0LENQFAUBdBHIozBENbQSWzjz2M1C6h8nwU0Gsk51X23uMWL4I+mZdwjUj9Ee+Yc3d2lOkpunrvkY63eVubNJwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4wgXbrw8T"
+],
+[
+"/dev/vdn",
+34358689792,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+],
+[
+"/dev/vdo",
+0,
+1048576,
+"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"
+],
+[
+"/dev/vdo",
+34358689792,
+1048576,
+"eNrtwTEBAAAAwqD1T20IX6AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4DAPAAAQ=="
+]
+],
+"sysfs": {
+"/sys/class/block/loop0/loop/backing_file": "/run/archiso/bootmnt/kazeni/x86_64/airootfs.sfs",
+"/proc/sys/kernel/random/boot_id": "0b59a090-efe0-4b2a-93cf-f24eb09f38d9",
+"/sys/class/block/sda/diskseq": "18",
+"/sys/class/block/sdc/diskseq": "20",
+"/sys/class/block/vda/diskseq": "1",
+"/sys/class/block/vdb/diskseq": "2",
+"/sys/class/block/vdc/diskseq": "3",
+"/sys/class/block/vdd/diskseq": "4",
+"/sys/class/block/vde/diskseq": "5",
+"/sys/class/block/vdf/diskseq": "6",
+"/sys/class/block/vdg/diskseq": "7",
+"/sys/class/block/vdh/diskseq": "8",
+"/sys/class/block/vdi/diskseq": "9",
+"/sys/class/block/vdj/diskseq": "10",
+"/sys/class/block/vdk/diskseq": "11",
+"/sys/class/block/vdl/diskseq": "12",
+"/sys/class/block/vdm/diskseq": "13",
+"/sys/class/block/vdn/diskseq": "14",
+"/sys/class/block/vdo/diskseq": "15"
+},
+"holders": {
+"/dev/sda": [],
+"/dev/sda1": [],
+"/dev/sda2": [],
+"/dev/sdc": [],
+"/dev/vda": [],
+"/dev/vdb": [],
+"/dev/vdb1": [],
+"/dev/vdb2": [],
+"/dev/vdb3": [],
+"/dev/vdb4": [],
+"/dev/vdc": [],
+"/dev/vdc1": [],
+"/dev/vdc2": [],
+"/dev/vdc3": [],
+"/dev/vdc4": [],
+"/dev/vdd": [],
+"/dev/vdd1": [],
+"/dev/vdd2": [],
+"/dev/vdd3": [],
+"/dev/vde": [],
+"/dev/vde1": [],
+"/dev/vde2": [],
+"/dev/vde3": [],
+"/dev/vdf": [],
+"/dev/vdf1": [],
+"/dev/vdf2": [],
+"/dev/vdg": [],
+"/dev/vdg1": [],
+"/dev/vdh": [],
+"/dev/vdh1": [],
+"/dev/vdi": [],
+"/dev/vdi1": [],
+"/dev/vdj": [],
+"/dev/vdj1": [],
+"/dev/vdk": [],
+"/dev/vdk1": [],
+"/dev/vdl": [],
+"/dev/vdm": [],
+"/dev/vdn": [],
+"/dev/vdn1": [],
+"/dev/vdn2": [],
+"/dev/vdn5": [],
+"/dev/vdo": []
+},
+"live": []
+}

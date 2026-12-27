@@ -10,7 +10,7 @@ mkdir -p "$repo" "$dest"
 install -d -m700 "$GNUPGHOME"
 chmod 755 "$root"  # Pacman downloads as another user.
 trap 'gpgconf --kill gpg-agent || true' EXIT
-python -I /src/desktop/kazeni-update source builtin --check /src/packaging/source.conf
+python -I /src/desktop/kazeni-update source builtin --check /src/packaging/source.conf "$@"
 cp /var/tmp/quick/quickshell-*.pkg.tar.zst "$repo/"
 # The image needs several GiB. Drop the installed packages first.
 rm -rf /var/tmp/quick

@@ -75,6 +75,7 @@ A few pages describe plans and not finished features. They are listed under [Des
 - [Hardware qualification](hardware.md): test a physical computer. Reports are very welcome
 - [Reliability trials](reliability.md), [publication trials](publication-trials.md), [image history](image-history.md)
 - [Licensing and redistribution](licensing.md): what a release contains
+- [Release key](release-key.md): make, renew and revoke the key of a package source for others
 - [Changelog](../CHANGELOG.md)
 
 ### Design and plans

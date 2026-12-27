@@ -1,4 +1,5 @@
 """The release check finds Windows files in a Git history and in a small hand-made ISO."""
+import base64
 import bz2
 import lzma
 import os
@@ -200,6 +201,12 @@ class Classify(unittest.TestCase):
         many = gzip.compress(b"") * 30_000 + gzip.compress(PE)
         self.assertEqual(release_image.unpack(many, 2 ** 20), PE)
         self.assertLess(time.monotonic() - began, 10)
+        for name, reason in (("Kazeni trial (TEST ONLY)", check.TEST_KEY), ("Kazeni OS", None)):
+            packet = b"\x98\x33" + bytes(51) + b"\xb4" + bytes([len(name)]) + name.encode() + bytes(80)
+            data = base64.encodebytes(packet).decode()
+            for block in (data, "Comment: x\n\n" + data, "\n" + data + "=abcd\n"):
+                text = f"Server =\n-----BEGIN PGP PUBLIC KEY BLOCK-----\n{block}-----END PGP PUBLIC KEY BLOCK-----\n"
+                self.assertEqual(check.classify("source.conf", text.encode()), reason)
         for head in (key + b"...\n", b"<AdministratorPassword>" + b"<Value>{password}</Value>", b"\x7fELF" + key + b"A" * 60):
             self.assertIsNone(check.classify("notes.txt", head))
 
@@ -236,6 +243,26 @@ class History(unittest.TestCase):
     def test_every_name_of_one_blob_counts(self):
         self.commit("tool.exe", b"hello")
         self.assertIn(("tool.exe", "named like a Windows program"), check.check_history(self.repo)[1])
+
+    def test_a_test_key_needs_the_flag(self):
+        key = base64.encodebytes(b"Kazeni trial (TEST ONLY)").decode()
+        self.commit("source.conf", ("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + key
+                                    + "-----END PGP PUBLIC KEY BLOCK-----\n").encode())
+        for flags, code in ((), 1), (("--allow-test-key",), 0):
+            result = subprocess.run([sys.executable, ROOT / "scripts/release-check.py", "--repo", self.repo, *flags],
+                                    capture_output=True, text=True)
+            self.assertEqual((result.returncode, check.TEST_KEY in result.stdout), (code, bool(code)))
+
+    @unittest.skipUnless(shutil.which("xorriso"), "xorriso is not installed")
+    def test_an_image_that_is_too_large_for_github_is_not_a_pass(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "large.iso"
+        for size, words in ((check.LIMIT, "GitHub accepts only files below"), (check.LIMIT - 2**20, "1 MiB below the limit")):
+            with self.subTest(size=size), open(path, "wb") as image:
+                image.truncate(size)
+                result = subprocess.run([sys.executable, ROOT / "scripts/release-check.py", "--repo", self.repo, "--iso", path],
+                                        capture_output=True, text=True)
+                self.assertIn(words, result.stdout)
+                self.assertNotEqual(result.returncode, 0)
 
     def test_other_branches_only_on_request(self):
         self.git("switch", "-qc", "other")

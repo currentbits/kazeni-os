@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -21,6 +22,16 @@ class SettingsTests(unittest.TestCase):
     def setUpClass(cls):
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = system_ui.QApplication.instance() or system_ui.QApplication([])
+        # The window reads and writes the user's settings: never those of the person who runs the tests.
+        cls.home = tempfile.TemporaryDirectory()
+        cls.environ = patch.dict(os.environ, {"XDG_CONFIG_HOME": cls.home.name, "XDG_DATA_HOME": cls.home.name,
+                                              "XDG_DATA_DIRS": cls.home.name})
+        cls.environ.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.environ.stop()
+        cls.home.cleanup()
 
     def test_only_installed_sessions_have_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -54,7 +65,7 @@ class SettingsTests(unittest.TestCase):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
             self.addCleanup(window.close)
-            window.nav.setCurrentRow(4)
+            window.nav.setCurrentRow(window.page_index("Appearance"))
             self.assertEqual(query.call_args.args[0][-1], "desktopPreferences")
             choices = {"theme": "Orbit", "wallpaper": "Wind", "showKitsu": False, "reduceMotion": True}
             query.call_args.args[1](True, json.dumps(choices))
@@ -70,7 +81,7 @@ class SettingsTests(unittest.TestCase):
         with patch.object(system_ui, "ASSETS", assets), patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
             self.addCleanup(window.close)
-            window.nav.setCurrentRow(4)
+            window.nav.setCurrentRow(window.page_index("Appearance"))
             choices = {"theme": "Orbit", "wallpaper": "Theme", "showKitsu": True, "reduceMotion": False}
             query.call_args.args[1](True, json.dumps(choices))
             self.assertEqual(list(window.previews), list(system_ui.THEMES))
@@ -135,6 +146,50 @@ class SettingsTests(unittest.TestCase):
                 self.assertTrue(window.qualification_button.isEnabled())
                 self.assertEqual(json.loads(path.read_text()), report)
 
+    def test_looking_for_an_update_changes_nothing_else(self):
+        texts = dict(state="Kazeni 0.60.0 is installed.", problem="", checked="Last checked today.", origin="", machines="")
+        with patch.object(system_ui.Settings, "query") as query:
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+            window.nav.setCurrentRow(window.nav.count() - 1)
+            self.assertFalse(window.look.isEnabled())
+            window.show_kazeni(True, json.dumps(dict(texts=dict(texts, checked=""))))
+            self.assertFalse(window.look.isEnabled())  # No source.
+            window.show_kazeni(True, json.dumps(dict(texts=texts)))
+            self.assertEqual(window.kazeni_texts.text(), "Kazeni 0.60.0 is installed.\n\nLast checked today.")
+            query.reset_mock()
+            window.look.click()
+            self.assertEqual(query.call_args.args[0], [system_ui.UPDATE, "check"])
+            self.assertFalse(window.look.isEnabled())
+            query.call_args.args[1](False, "The server is away.")
+            self.assertTrue(window.look.isEnabled())
+            self.assertIn("The check failed", window.feedback.text())
+            self.assertEqual(query.call_args.args[0], [system_ui.UPDATE, "status", "--json"])
+
+    def test_the_launcher_and_the_bar_open_a_page(self):
+        with patch.object(system_ui.Settings, "query"):
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+        pages = [window.nav.item(row).text() for row in range(window.nav.count())]
+        search = (Path(system_ui.__file__).parent / "quickshell/search.js").read_text()
+        self.assertEqual(re.findall(r'\{ page: "([^"]+)"', search), pages)
+        with (patch.object(system_ui, "QApplication") as app, patch.object(system_ui, "Settings") as settings,
+              patch.object(system_ui, "installed_session", return_value=True),
+              patch.object(system_ui, "STYLE", ""), patch.dict("os.environ", HYPRLAND_INSTANCE_SIGNATURE="x")):
+            app.return_value.exec.return_value = 0
+            with patch.object(system_ui.sys, "argv", ["x"]):
+                nav = settings.return_value.nav = system_ui.QListWidget()
+                nav.addItems(pages)
+                nav.setCurrentRow(0)
+                self.assertEqual(system_ui.main(), 0)
+                self.assertEqual(nav.currentItem().text(), pages[0])
+            for words, page in ((["updates"], "Updates & recovery"), (["shortcuts"], "Shortcuts"), (["nothing"], pages[0]),
+                                *(([name], name) for name in pages)):
+                with self.subTest(words), patch.object(system_ui.sys, "argv", ["x", *words]):
+                    nav.setCurrentRow(0)
+                    self.assertEqual(system_ui.main(), 0)
+                    self.assertEqual(nav.currentItem().text(), page)
+
     def region_window(self, encrypted="/dev/disk/by-uuid/x", interrupted=False, **state):
         self.state = dict(dict(keyboard="us", timezone="UTC", locale=""), **state)
         for name, value in (("current", lambda: dict(self.state)), ("encrypted_volume", lambda: encrypted),
@@ -146,7 +201,7 @@ class SettingsTests(unittest.TestCase):
         with patch.object(system_ui.Settings, "query"):
             window = system_ui.Settings()
             self.addCleanup(window.close)
-            window.nav.setCurrentRow(5)
+            window.nav.setCurrentRow(window.page_index("Keyboard & region"))
         return window
 
     def test_keyboard_is_tried_at_once_and_undone_without_apply(self):
@@ -161,11 +216,11 @@ class SettingsTests(unittest.TestCase):
         with patch.object(system_ui, "switch_layout", return_value="") as switch:
             window.pickers["keyboard"].search.setText("french azerty")
             window.pickers["keyboard"].commit()
-            switch.assert_called_once_with("fr:azerty")
+            switch.assert_called_once_with("fr:azerty", "")
             self.assertTrue(window.region_apply.isEnabled())
             with patch.object(window, "query"):
                 window.nav.setCurrentRow(0)
-            switch.assert_called_with("us")
+            switch.assert_called_with("us", "")
 
     def test_new_keyboard_needs_the_disk_passphrase_on_standard_input(self):
         window = self.region_window()
@@ -299,6 +354,32 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["/usr/bin/hyprctl", "reload"])
         self.assertEqual(window.session_keyboard, "de:neo")
 
+    def test_a_new_keyboard_keeps_the_caps_lock_choice(self):
+        settings = Path(self.home.name) / "kazeni" / "settings.json"
+        settings.parent.mkdir(exist_ok=True)
+        settings.write_text('{"version": 1, "keyboard": {"caps_lock": "escape"}}')
+        self.addCleanup(settings.unlink)
+        window = self.region_window()
+        commands = []
+        with patch("setup_region.subprocess.run") as run:
+            run.return_value.returncode, run.return_value.stdout = 0, "ok"
+            run.side_effect = lambda command, **_: commands.append(command) or run.return_value
+            window.pickers["keyboard"].search.setText("french azerty")
+            window.pickers["keyboard"].commit()
+            window.pickers["keyboard"].select("ru:phonetic")
+            window.try_keyboard("ru:phonetic")
+            window.undo_keyboard()
+        self.assertEqual([command[-1] for command in commands], [
+            'hl.config({ input = { kb_layout = "fr", kb_variant = "azerty", kb_options = "caps:escape" } })',
+            'hl.config({ input = { kb_layout = "us,ru", kb_variant = ",phonetic", '
+            'kb_options = "grp:alt_shift_toggle,caps:escape" } })',
+            'hl.config({ input = { kb_layout = "us", kb_variant = "", kb_options = "caps:escape" } })'])
+        # Only options from the list reach the desktop.
+        with patch("setup_region.subprocess.run") as run:
+            run.return_value.returncode, run.return_value.stdout = 0, "ok"
+            system_ui.switch_layout("fr", 'x" } }) os.exit() --')
+        self.assertEqual(run.call_args.args[0], system_ui.region.hyprland("fr"))
+
     def test_a_partly_failed_change_shows_what_changed(self):
         window = self.region_window()
         self.choose_keyboard(window, "french azerty")
@@ -331,7 +412,7 @@ class SettingsTests(unittest.TestCase):
             process.return_value.readAllStandardError.return_value = b""
             self.state["keyboard"] = "fr"
             window.region_applied(True)
-            switch.assert_called_once_with("fr")
+            switch.assert_called_once_with("fr", "")
         self.assertEqual(window.pickers["keyboard"].committed, "fr")
         self.assertEqual(window.region_status.text(), "The interrupted change is put right.")
 

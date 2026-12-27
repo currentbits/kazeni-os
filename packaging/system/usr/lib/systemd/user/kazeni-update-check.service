@@ -1,0 +1,19 @@
+[Unit]
+Description=Look for a Kazeni update without installing it
+ConditionPathExists=/etc/kazeni-installed
+ConditionPathExists=!/run/archiso
+ConditionPathExists=!/dev/kazeni-task
+ConditionPathExists=!/dev/virtio-ports/org.kazeni.agent
+# Only root writes this key, when a package source is set.
+ConditionPathExistsGlob=/var/lib/kazeni/keys/*.asc
+# After four attempts, for example without a network, the next one is on the next day.
+StartLimitIntervalSec=12h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-update check --scheduled
+TimeoutStartSec=3min
+Restart=on-failure
+RestartSec=20min
+NoNewPrivileges=yes
