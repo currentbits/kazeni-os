@@ -4,7 +4,7 @@
 
 The [Mission Control host application](mission.md), [live desktop](live.md) and [local task controller](tasks.md) support [owner-planned fleets](mission.md#run-a-fleet), direct prompt-driven coding agents with local or hosted inference, [MCP coding sessions](coding.md), isolated Git reports, desktop input, two approved offline packages, patch export and automatic shutdown. The [CI preview](ci.md) runs Linux matrices with live logs, verified inputs, artifacts, signed Forgejo events and local HTTP and MCP controls. It can analyse GitHub Actions workflows offline and import the parts it supports. The Windows adapter has passed a live trial on Windows Server 2022. Mission Control 0.9 includes [browser pairing](remote.md), [mutually authenticated workers](peers.md), [credential storage](vault.md), [client exports](clients.md) and [Kitsu notifications](notifications.md). Live multi-host tailnet trials, access review and real client-driven sessions remain open. The first milestone remains open. Work still includes expanding the package policy, isolation review, repeated failure trials and measurements on the 16 GB reference machine. Keep implementation changes small enough to test, document how each demonstration was run and record regressions before promoting a release.
 
-## Where we are · 27 December 2026
+## Where we are · 28 December 2026
 
 **The [first milestone](#first-milestone) is open.** We can boot the desktop, send work to disposable Linux guests, inspect a patch and shut the guests down. The [ten-run Linux trial](reliability.md) passed under a 16 GiB memory ceiling. Cleanup took at most 5.81 seconds against a 60-second target. In 0.47 a suspended desktop also survived a 20-second QEMU stall inside a 6 GiB memory limit, and a rehearsed host restart. The remaining work includes physical 16 GB reference measurements, a wider set of pressure tests and an outside isolation audit.
 
@@ -21,7 +21,17 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-This section says for each item whether it works. The [changelog](../CHANGELOG.md) lists what works in each version. The order can change after trials.
+**[0.55.1](#0551--hardware-and-stability) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
+
+| Version | Planned result |
+| --- | --- |
+| [0.55.1](#0551--hardware-and-stability) | Check firmware, try the desktop on hardware and finish the recording and sharing trials |
+| [0.56](#056--agents-on-the-desktop) | Set up and follow an agent from the desktop |
+| [0.57](#057--workspaces-and-everyday-controls) | Choose layouts and use several displays independently |
+| [0.58](#058--capture-and-voice) | Edit captures, extract text and dictate offline |
+| [0.59](#059--system-reliability) | Recover from the desktop, improve power controls and deliver signed updates |
+| [0.60](#060--compute-pool-preview) | Try automatic placement of a T3 Code task on an approved worker |
+| [0.61](#061--customisation-and-extensions) | Share themes and settings, then try a permission-controlled plugin |
 
 ### 0.52: updates and settings · published with 0.53
 
@@ -53,16 +63,125 @@ This section says for each item whether it works. The [changelog](../CHANGELOG.m
 - **Works: [basic apps](daily-use.md#apps-and-default-programs) in the image**, about 0.4 GB more: Chromium as the default browser, a video player, a PDF reader, notes on PDFs, a text editor, a calculator, archives, a system monitor, and fonts for emoji, Chinese, Japanese and Korean. Installing still needs no internet.
 - **Works: [more apps at the first start](session.md#first-start)**, about 0.9 GB in one download, all ticked: LibreOffice, Thunderbird, GIMP, Kdenlive, OBS Studio, Signal, KeePassXC, Neovim and lazygit. Obsidian is offered but not ticked, because it is not open source. All of them come from the Arch repositories.
 
-### Then: the remaining basics · not started
+### 0.54: the remaining basics · published with 0.55.1
 
-- A firewall that is on by default, screen sharing, USB drives, printing, and screen recording.
-- The first trials on a physical desktop computer with an AMD graphics card. Laptop functions such as battery, brightness and closing the lid stay untested until there is a laptop.
+The [0.54.0 image](image-history.md) includes these changes. We tried them in virtual machines. Physical hardware still needs testing.
 
-### After the basics · not started
+- **[Firewall](settings.md#firewall).** A new installation blocks incoming connections to apps, including from the local network and Tailscale. Allow a port or port range in System settings. Updates leave the firewall off to keep existing access such as SSH.
+- **[Printers](settings.md#printers).** Add a driverless printer by address or allow network discovery. The print service starts on demand. We tried a simulated network printer. USB printers still need a trial.
+- **USB drives.** A message shows the name and size. Choose **Open** to mount the drive or remove it safely from the desktop.
+- **Screen sharing.** Choose a window, an area or a monitor in apps that use the portal. The bar shows when sharing is active.
+- **[Screen recording](daily-use.md#screen-recording).** Record a monitor or an area, with optional sound. In 0.54, choosing a window records its original area, including anything that covers it.
 
-1. **Look and feel.** One menu for everything, themes that also reach the terminal, editor and lock screen, panels in the bar, a scratchpad and web apps in their own window.
-2. **Agents.** Install a coding agent in one step and connect it to Kazeni's virtual machines, see usage in the bar, pick a local model that fits the computer, and give agents instructions about the system.
-3. **Later.** Installing beside Windows, plugins, making a rollback permanent from the desktop, and voice control.
+#### Follow-ups for 0.54
+
+**[Verified in QEMU](image-history.md)** on the installed 0.54.0 image. An NTFS drive stayed unmounted until Open and could be removed safely. Recording each of two virtual displays at different scales produced the expected resolution. A PDF opened from Files reached a simulated printer through Papers. The update trial now waits for confirmation of an administrator shell.
+
+- **[Window sharing](image-history.md#resize-regression-trial-on-installed-0551).** Passed in QEMU with the rebuilt 0.55.1 packages. A covered window kept updating across scale changes and rapid resizing. Closing it ended its share and left a separate session running. Repeat on physical displays with hardware buffers.
+- **[Drives after wake](image-history.md#usb-after-suspend-in-qemu).** Passed with QEMU standard VGA and [one VirtIO VGA display](image-history.md#virtio-vga-wake-on-installed-0551) after the desktop package update. The drive stayed unmounted until **Open**. Repeat on physical hardware and with multiple active displays.
+- **Printing.** Repeat the trial from Files with a physical USB printer.
+- **Hardware and network.** Check microphone playback and hardware video encoding on real hardware. On a real Tailscale network, allow one service for Tailscale only, test from both networks, then remove the exception and try again.
+
+### Trials on a physical computer · not started
+
+The first is a desktop computer with an AMD graphics card. Laptop functions such as battery, brightness and closing the lid stay untested until there is a laptop.
+
+### 0.55 · Everyday desktop
+
+**Published with 0.55.1.** These changes build on the [everyday shortcuts](daily-use.md).
+
+- **[Window recording](daily-use.md#screen-recording).** Record one window even when another covers it. Keep recording when the window moves or changes size and save the video when it closes.
+- **Command menu.** Use Super+Space to search across apps, settings, tools and system actions or browse one group. Keep the separate shortcuts for agent commands, clipboard history and keyboard help.
+- **Drop-down terminal.** Show and hide a terminal from any workspace. A command in it should keep running while the terminal is hidden. Super+Return should still open a separate terminal.
+- **[Desktop themes](settings.md#appearance).** Wind, Orbit and Porcelain apply to new terminals, Text Editor, notifications and the lock screen. Personal settings take precedence.
+- **[Bar controls](daily-use.md#bar-controls).** Click the clock to browse the calendar. Adjust audio, Wi-Fi and Bluetooth from the bar or Control centre.
+- **[Scratchpad](daily-use.md#scratchpad).** Super+Shift+N opens a local note that stays with the account.
+- **[Web apps](daily-use.md#web-apps).** Save sites in the launcher and open them in separate Chromium windows.
+- **[First sign-in](session.md#first-start).** Learn the first shortcuts, choose a theme with the keyboard and reach the setup buttons on a small display.
+
+**First desktop trial, 27 December 2026.** We loaded the new desktop files on a disposable copy of a 0.53 installation in QEMU. We browsed the menu with the keyboard and mouse, opened Calculator and tried all three themes and reduced motion. A command finished while the terminal was hidden. The same shell appeared on another workspace. After `exit` the shortcut opened a new shell. We reassigned the shortcut and increased the display scale. The terminal initially extended past the edge of the screen. After a fix, it fitted on the smaller desktop and kept the session. The [rebuilt 0.55.0 image](image-history.md) later passed the desktop boot test. The [upgrade and recovery trial](#0551--hardware-and-stability) later passed in QEMU. Physical trials remain open.
+
+**Themes and bar trial, 27 December 2026.** On another disposable 0.53 installation we loaded desktop files from the 0.55 package. We tried all three themes, changed colours with Text Editor open, locked and unlocked the session and checked that personal terminal, editor and lock settings survived. We opened Calendar from the clock and the command menu, moved from December to January, muted audio and adjusted its volume with the keyboard. We fixed and retested two issues in the guest. The panel now detects a missing Wi-Fi adapter, and the Control centre scrolls as you tab through it at 640×400. The guest had no Wi-Fi or Bluetooth hardware, so connecting and pairing still need trials.
+
+**Window recording trial, 28 December 2026.** We installed the recorder changes on a disposable 0.55 system in QEMU. A red terminal covered the recorded terminal completely. The original recorder showed red in 172 frames. We decoded all 889 frames from the new recorder and found no red. The video showed the terminal turn blue while covered, then cyan after we moved it from a 100% display to a 200% display and resized it. Closing the terminal saved the MP4 at its original 480 × 300 resolution. We repeated the trial, then stopped a window recording with system sound using the toggle. That video and a separate recording with an emulated microphone both had AAC tracks. Physical audio devices still need a playback check.
+
+**Release trial.** The [0.55.0 upgrade and recovery](image-history.md#earlier-0550-image-and-upgrade-trial) passed in QEMU. Eight hours of automated work on a fresh installation exposed two Files crashes. The [fallback icon fix](image-history.md#files-crash-investigation-on-0551) passed a focused package trial. With the decoder timeout in place, the [rebuilt 0.55.1 image](image-history.md#0551-stability-trial-29-december-2026) passed eight continuous hours in a 2 GiB guest without swap. The 0.54 to 0.55.1 upgrade and recovery also passed in QEMU.
+
+### 0.55.1 · Hardware and stability
+
+**Published as source code.** The 0.55.0 live image includes seven drivers for which the boot image builder could not find some firmware. The warnings describe hardware the image could encounter. They do not identify the devices in the computer that will boot it.
+
+- **Verified in the [28 December image](image-history.md#0551-development-image-28-december-2026).** The live image and desktop package use `linux-firmware-qlogic` from the same Arch snapshot. All 14 files declared by `qla1280`, `qla2xxx`, `bfa` and `qed` are in both the early boot image and the live filesystem. The package list matches the manifest. The ISO is 9.7 MiB below the 2 GiB limit.
+- **Package and early boot trial, 29 December 2026.** Rebuilding the 0.55.1 initramfs with the new packages added checksum-verified Adaptec firmware and preserved all 976 kernel modules byte for byte. The three generic firmware warnings are gone. Two notices name the [local files](live.md#build-with-local-firmware) omitted from standard builds for [WD719x and Renesas](licensing.md#western-digital-scsi-firmware). In a private build trial, three test files matched byte for byte in the extracted initramfs and a sample SquashFS filesystem. The [30 December rebuild](image-history.md#0551-combined-image-30-december-2026) passed the firmware checks, encrypted installation, upgrade and rollback in QEMU. Physical controller tests remain open.
+- **Implemented and tested with simulated devices.** [Settings → Hardware](settings.md#hardware-diagnostics) and the [qualification report](hardware.md#pci-driver-firmware) distinguish failed load attempts, possibly missing files, drivers attached to devices and unavailable information. Check the results on physical machines.
+- **Desktop trials.** See the [0.54 follow-ups](#follow-ups-for-054) for the results and the [installed system checks](hardware.md#desktop-follow-ups-on-the-installed-system) for the remaining hardware and network trials.
+
+**Verified in QEMU.** The live ISO booted and its checksums and temporary signature verified. An encrypted 0.54.0 installation kept its preferences through a signed update to 0.55.1. We booted the checkpoint, restored 0.54.0 and verified the restored system after another restart.
+
+**Still open.** Start [physical qualification](hardware.md) with the AMD desktop. Compare live and installed reports, check a 16 GB machine with an agent running and record which peripherals still need testing. Keep laptop claims open until a laptop passes.
+
+### 0.56 · Agents on the desktop
+
+**Proposed.** Bring the existing [setup guide](first-agent.md), [clients](clients.md) and [usage](usage.md) into one panel. The [Omarchy agents panel](https://omarchy.org/manual/ai/) is a reference for setup and model selection.
+
+- Offer one guided flow to install a supported tool, sign in, configure MCP and test a disposable VM. Show where Codex, Claude, T3 Code and other integrations run and what each can access.
+- Show running and queued tasks, approvals and available worker slots in the bar. Open the current project conversation in a drop-down console. Show observed usage, estimates, project budgets and provider limits and reset times when reported.
+- Recommend local models using available RAM, VRAM and GPU support. Reserve room for the desktop and guests. Offer large downloads separately. List [shared models](shared-model.md) on approved workers and distinguish remote inference from moving the whole task.
+- Give agents documentation for the installed version, including commands, settings and recovery procedures.
+
+**Trial.** Connect a client to a fresh VM, verify where its commands run, inspect an approval and review a patch. Try local inference offline and a shared model with its grant revoked. Check that usage the provider did not report stays unknown.
+
+### 0.57 · Workspaces and everyday controls
+
+**Proposed.** Keep tiling as the default. Add independent numbered workspaces per monitor, tiling, scrolling and floating layouts per workspace, and an optional dock. Extend [dragging windows between workspaces](overview.md) to rearranging windows and reordering workspaces.
+
+- Extend [display settings](settings.md#displays) with external brightness where supported, mirroring and presentation mode. Add configurable touchpad gestures and a page for default apps.
+- Offer consistent copy and paste shortcuts across terminals and apps. Add optional image history with privacy controls, keeping clipboard history out of agent desktops.
+- Group notifications, expose actions by keyboard and add reminders and timers. World clocks and weather can follow.
+
+**Trial.** Use two displays at different scales, switch layouts, move a window, mirror a presentation and unplug a display. Check that windows remain reachable and saved preferences and custom shortcuts survive sign-in.
+
+### 0.58 · Capture and voice
+
+**Proposed.** Extend [screenshots and recording](daily-use.md#screenshots) with a preview and editing tools. See the [Omarchy capture workflow](https://omarchy.org/manual/screenshots-recording/).
+
+- Annotate with arrows, text and numbered markers. Permanently remove redacted pixels from exports. Add scrolling captures, local text recognition and a colour picker.
+- Preview, trim and compress recordings. Offer a webcam overlay and audio from just the selected application. Explain the scope before recording and keep unrelated sound out when application capture is unavailable.
+- Silence notification banners during presentations and restore the previous preference afterwards. Extend [local dictation](command-centre.md) to text fields across the desktop.
+
+**Trial.** Record one covered window with two apps playing different sounds. Check the exported video and audio, inspect a redacted export for private content, and extract and dictate text without a network.
+
+### 0.59 · System reliability
+
+**Proposed.** Add a graphical way to [make a recovery boot permanent](recovery.md), retain a way back and show checkpoint dates, sizes, free space and removal options. The [Omarchy snapshot interface](https://omarchy.org/manual/system-snapshots/) illustrates the recovery flow.
+
+- Deliver the [public signed package source](#052-updates-and-settings--published-with-053) and test key replacement. Plan Secure Boot with signed components and a documented rescue path. Support installing alongside Windows with an explicit disk preview.
+- Add performance, balanced and battery-saving profiles. Remember dock layouts and handle lid changes. Protect desktop responsiveness under memory pressure from agents and CI. Publish hardware compatibility results and known problems.
+
+**Trial.** Recover from an interrupted update using the desktop and undo the restore. Rehearse key recovery, verify both systems still boot after a dual-boot install on a test disk, and measure responsiveness on a 16 GB host under load.
+
+### 0.60 · Compute pool preview
+
+**Proposal.** Keep a T3 Code project open on node 1. When node 1 is busy, let a new task run on another approved Kazeni machine with capacity. Show where it is running, follow its progress, cancel it and review the returned patch from the same project on node 1.
+
+Kazeni already [checks capacity and dispatches tasks](agent-dispatch.md) to registered workers. [Remote fleets](remote-fleet.md) schedule several reviewed assignments. The new idea is to let a [T3 Code project](clients.md#t3-code) use that pool automatically when local work would have to wait.
+
+Explore discovery of approved workers, per-project permissions, version checks and a dashboard of node capacity and running tasks. Prefer local execution when there is room. Try priorities and queueing, dedicated GPU inference and CI or compilation workers, and an optional headless worker installation. See [Omarchy provisioning](https://omarchy.org/manual/unattended-installs/) for one approach to repeatable setup.
+
+Keep automatic routing as a separate experiment. Decide the following before enabling it.
+
+- How should machines join a pool, and which versions can work together? Which projects may each node run?
+- When should a task leave node 1? Consider free VM slots, memory, CPU, GPU requirements and queued work. What happens when every node is busy?
+- Should the first version require the same approved commit on each worker? How would we handle uncommitted changes without copying credentials or unrelated files?
+- How should node 1 recover status after a disconnect? Reconcile the original task before retrying so a lost reply cannot start a second copy.
+
+**First experiment.** Give nodes 1 and 2 access to the same test commit. Keep node 1 busy and submit one task through T3 Code. Check that it runs once on node 2 and returns a patch for review on node 1. Repeat with a paused worker, an incompatible version and a lost acknowledgement. Free node 1 and check that the next task can run locally.
+
+### 0.61 · Customisation and extensions
+
+**Proposed.** Add a theme gallery with previews, a graphical theme editor, settings export and import, a configurable bar and optional widgets. Offer translated interfaces with a language picker, community themes and extensions, and optional development presets for Python, Rust and JavaScript. Keep large optional apps in setup or the Store.
+
+**Trial.** Recreate a desktop on a second account without copying secrets. Use a plugin manager to inspect permissions and version compatibility, reject an incompatible or overprivileged update, and remove a signed test plugin without breaking the shell.
 
 ## 0.51 development preview
 

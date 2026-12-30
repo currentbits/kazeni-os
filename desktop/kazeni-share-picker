@@ -1,0 +1,217 @@
+#!/usr/bin/python3 -I
+"""Ask the person what an app may see of the screen: a monitor, a window or an area.
+
+xdg-desktop-portal-hyprland starts this program for every request to share the screen and reads one line,
+[SELECTION]/screen:NAME, window:HANDLE or region:NAME@X,Y,W,H. Without that line nothing is shared. The
+Kazeni shell shows the choice, so it looks like the rest of the desktop. Window titles are untrusted text."""
+
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import time
+
+SHELL = ['qs', '-p', '/usr/share/kazeni/quickshell/shell.qml', 'ipc', 'call', 'kazeni', 'share']
+REQUEST = re.compile(r'[0-9a-f]{32}')
+CHOICE = re.compile(r'(screen|area) [A-Za-z0-9._-]{1,64}|window [0-9]{1,10}|cancel')
+# A request that nobody answers ends after this many seconds. The app then hears that it was refused.
+PATIENCE = 600
+
+
+def windows(text):
+    """The windows that xdph can share: handle[HC>]class[HT>]title[HE>]address[HA>] for each."""
+    if not text:
+        return []
+    found, handles = [], set()
+    entries = text.split('[HA>]')
+    if entries.pop() != '':
+        return []
+    # xdph replaces the delimiter ending ">]" in titles and classes before serializing them.
+    # Refuse the entire window list if a record violates that contract or reuses a handle.
+    for entry in entries:
+        match = re.fullmatch(r'([0-9]{1,10})\[HC>\](.*?)\[HT>\](.*?)\[HE>\](?:0x)?[0-9a-fA-F]+', entry, re.S)
+        if not match or '>]' in match[2] or '>]' in match[3]:
+            return []
+        handle = int(match[1])
+        if handle >= 2**32 or handle in handles:
+            return []
+        handles.add(handle)
+        found.append(dict(handle=str(handle), appId=clean(match[2], 60), title=clean(match[3], 120)))
+    return found
+
+
+def outputs(text):
+    """The monitors: LENGTH:NAME:X:Y:WIDTH:HEIGHT; for each. The length counts the bytes of the name."""
+    found, data = [], (text or '').encode()
+    while data:
+        length, colon, rest = data.partition(b':')
+        if not colon or not length.isdigit() or int(length) > 64:
+            break
+        name, rest = rest[:int(length)], rest[int(length):]
+        fields = rest.split(b';', 1)
+        geometry = fields[0].split(b':')
+        data = fields[1] if len(fields) > 1 else b''
+        if len(geometry) != 5 or geometry[0] != b'' or not all(re.fullmatch(rb'-?[0-9]{1,6}', value) for value in geometry[1:]):
+            break
+        name = name.decode(errors='replace')
+        if re.fullmatch(r'[A-Za-z0-9._-]{1,64}', name):
+            found.append(dict(name=name, width=int(geometry[3]), height=int(geometry[4])))
+    return found
+
+
+def clean(text, limit):
+    text = ' '.join(''.join(c if c.isprintable() else ' ' for c in text).split())
+    return text if len(text) <= limit else text[:limit - 1] + '…'
+
+
+def folder():
+    runtime = os.environ.get('XDG_RUNTIME_DIR', '')
+    if not runtime.startswith('/'):
+        raise SystemExit('XDG_RUNTIME_DIR is not set.')
+    path = Path(runtime) / 'kazeni-share'
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def area():
+    """Let the person draw the area. Returns NAME@X,Y,W,H inside one monitor, or None after Escape."""
+    try:
+        result = subprocess.run(['slurp', '-f', '%o %X %Y %W %H', '-b', '10131e66', '-c', 'ffb17aff',
+                                 '-s', '00000000', '-B', '00000000', '-w', '2'],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=PATIENCE, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.fullmatch(r'([A-Za-z0-9._-]{1,64}) ([0-9]{1,6}) ([0-9]{1,6}) ([0-9]{1,6}) ([0-9]{1,6})\n?',
+                         result.stdout.decode(errors='replace'))
+    if result.returncode or not match or match[4] == '0' or match[5] == '0':
+        return None
+    return f'{match[1]}@{match[2]},{match[3]},{match[4]},{match[5]}'
+
+
+def selection(answer, shared_windows, shared_outputs, draw=area):
+    """Turn the answer of the shell into the line for xdph. Only what xdph offered can be chosen."""
+    if not CHOICE.fullmatch(answer or ''):
+        return ''
+    kind, _, value = answer.partition(' ')
+    names = {output['name'] for output in shared_outputs}
+    if kind == 'screen' and value in names:
+        return f'[SELECTION]/screen:{value}'
+    if kind == 'window' and value in {window['handle'] for window in shared_windows}:
+        return f'[SELECTION]/window:{value}'
+    if kind == 'area' and value in names:
+        region = draw()
+        if region and region.split('@')[0] in names:
+            return f'[SELECTION]/region:{region}'
+    return ''
+
+
+def ask(request, wait=PATIENCE):
+    """Show the choice in the shell and wait for its answer. None if the shell is not there."""
+    place = folder()
+    name = secrets.token_hex(16)
+    answer = place / f'{name}.answer'
+    pending = answer.with_suffix('.pending')
+    pending.touch(mode=0o600, exist_ok=False)
+    try:
+        shown = subprocess.run([*SHELL, json.dumps(dict(request, id=name), separators=(',', ':'))],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=False)
+        if shown.returncode or shown.stdout.strip() != b'shown':
+            return None
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            try:
+                return answer.read_text()[:200].strip()
+            except FileNotFoundError:
+                time.sleep(0.1)
+        return 'cancel'
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    finally:
+        pending.unlink(missing_ok=True)
+        answer.unlink(missing_ok=True)
+
+
+def answer(request, choice):
+    """The shell gives the answer this way. Only a waiting request and a known kind of answer are accepted."""
+    if not REQUEST.fullmatch(request) or not CHOICE.fullmatch(choice):
+        return 1
+    path = folder() / f'{request}.answer'
+    pending = path.with_suffix('.pending')
+    if not pending.exists():
+        return 1
+    draft = path.with_suffix('.draft')
+    with draft.open('x') as output:
+        output.write(choice)
+    draft.replace(path)
+    return 0
+
+
+def streams(lines):
+    """Report changes to the set of Hyprland portal video nodes from pw-dump."""
+    decoder = json.JSONDecoder()
+    pending = ""
+    active = set()
+    for line in lines:
+        pending += line
+        while pending.strip():
+            pending = pending.lstrip()
+            try:
+                events, size = decoder.raw_decode(pending)
+            except ValueError:
+                break
+            pending = pending[size:]
+            previous = bool(active)
+            for event in events:
+                node = event.get("info")
+                if node is None:
+                    active.discard(event.get("id"))
+                elif event.get("type") == "PipeWire:Interface:Node":
+                    props = node.get("props", {})
+                    if (props.get("node.name") == "xdg-desktop-portal-hyprland"
+                            and props.get("media.class") == "Video/Source"):
+                        active.add(event.get("id"))
+            if bool(active) != previous:
+                yield bool(active)
+
+
+def watch():
+    def stop(_signal, _frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    with subprocess.Popen(['stdbuf', '-oL', 'pw-dump', '--monitor'], stdout=subprocess.PIPE,
+                          text=True, errors='replace') as monitor:
+        try:
+            for active in streams(monitor.stdout):
+                print("active" if active else "idle", flush=True)
+        finally:
+            if monitor.poll() is None:
+                monitor.terminate()
+    return 0
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--answer':
+        return answer(sys.argv[2], sys.argv[3])
+    if any(Path(path).exists() for path in ('/run/archiso', '/dev/kazeni-task',
+                                            '/dev/virtio-ports/org.kazeni.agent')):
+        return 1
+    if not Path('/etc/kazeni-installed').exists():
+        return 1
+    if sys.argv[1:] == ['--watch']:
+        return watch()
+    shared_windows = windows(os.environ.get('XDPH_WINDOW_SHARING_LIST', ''))
+    shared_outputs = outputs(os.environ.get('XDPH_OUTPUT_SHARING_LIST', ''))
+    reply = ask(dict(windows=shared_windows, outputs=shared_outputs))
+    line = selection(reply, shared_windows, shared_outputs)
+    if line:
+        print(line, flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

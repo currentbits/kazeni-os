@@ -19,15 +19,26 @@ hl.monitor({
 })
 
 hl.on("hyprland.start", function()
+    -- Quickshell only watches application directories that exist at startup.
+    -- Create this one before it scans, so the first web app appears immediately.
+    local prepare = ""
+    if not agent_guest then
+        prepare = [[case $XDG_DATA_HOME in /*) ;; *) unset XDG_DATA_HOME ;; esac; ]]
+            .. [[mkdir -p -- "${XDG_DATA_HOME:-$HOME/.local/share}/applications"; ]]
+    end
     -- The shell holds the clipboard history, so a crash must not write its memory to the disk.
     -- The soft limit lets programs that it starts turn core dumps on again.
-    hl.exec_cmd("ulimit -S -c 0; " .. shell .. " 2>&1 | systemd-cat -t kazeni-shell")
+    hl.exec_cmd("ulimit -S -c 0; " .. prepare .. shell .. " 2>&1 | systemd-cat -t kazeni-shell")
     hl.exec_cmd([[
         if [ -f /etc/kazeni-installed ] &&
             [ ! -e /dev/kazeni-task ] && [ ! -e /dev/virtio-ports/org.kazeni.agent ]; then
             exec kazeni-setup --first-boot
         fi
     ]])
+    if not agent_guest then
+        hl.exec_cmd("test -f /etc/kazeni-installed && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE")
+        hl.exec_cmd("test -f /etc/kazeni-installed && exec kazeni-firewall notice")
+    end
     -- Hyprland reads a leading "[" as window rules, so these must start with a word.
     hl.exec_cmd("test -f /etc/kazeni-installed && exec hypridle -c /usr/share/kazeni/session/hypridle.conf")
     hl.exec_cmd("test -f /etc/kazeni-installed && exec /usr/lib/hyprpolkitagent/hyprpolkitagent")
@@ -128,15 +139,78 @@ local function call(name)
     return hl.dsp.global("kazeni:" .. name)
 end
 
+local scratchpad = "kazeni-terminal"
+local scratch_workspace = "special:" .. scratchpad
+local scratch_app = "kazeni-drop-down-terminal"
+
+hl.window_rule({
+    match = { initial_class = "^" .. scratch_app .. "$" },
+    workspace = scratch_workspace,
+    float = true,
+    size = "monitor_w*0.8 monitor_h*0.45",
+    move = "monitor_w*0.1 48",
+})
+-- New windows normally join the visible special workspace. Keep other apps on the
+-- monitor's active regular workspace (m+0) when the terminal is open.
+hl.window_rule({
+    match = { workspace = scratch_workspace, initial_class = "negative:^" .. scratch_app .. "$" },
+    workspace = "m+0 silent",
+})
+
+-- Window rules only place the first window. A hidden terminal can outgrow its
+-- monitor after a scale or output change. Keep the user's placement if it fits.
+local function fit_terminal(window)
+    local monitor = window.monitor
+    if not monitor or not window.floating or not window.workspace.active then
+        return
+    end
+    local mode, origin = monitor.mode, monitor.position
+    local at, size = window.at, window.size
+    local x, y = at.x - origin.x, at.y - origin.y
+    if x >= 0 and y >= 0 and x + size.x <= mode.width and y + size.y <= mode.height then
+        return
+    end
+    hl.dispatch(hl.dsp.window.resize({
+        window = window, x = math.floor(mode.width * 0.8), y = math.floor(mode.height * 0.45),
+    }))
+    hl.dispatch(hl.dsp.window.move({
+        window = window, x = origin.x + math.floor(mode.width * 0.1), y = origin.y + 48,
+    }))
+end
+
+local function toggle_terminal()
+    for _, window in ipairs(hl.get_windows()) do
+        if window.initial_class == scratch_app then
+            if not window.workspace or window.workspace.addressable_name ~= scratch_workspace then
+                local moved = hl.dispatch(hl.dsp.window.move({
+                    window = window, workspace = scratch_workspace, follow = false,
+                }))
+                if not moved.ok then
+                    return moved
+                end
+            end
+            local result = hl.dispatch(hl.dsp.workspace.toggle_special(scratchpad))
+            fit_terminal(window)
+            return result
+        end
+    end
+    -- foot maps asynchronously. Hold a lock for its lifetime, even across config reloads.
+    -- Close the lock descriptor in foot so commands run by the terminal cannot inherit it.
+    hl.exec_cmd([[exec flock --nonblock --close "$XDG_RUNTIME_DIR/kazeni-terminal-$HYPRLAND_INSTANCE_SIGNATURE.lock"]]
+        .. " foot --app-id=" .. scratch_app)
+end
+
 bind("SUPER + F1", "Desktop: Keyboard shortcuts", call("shortcuts"))
 bind("SUPER + Space", "Desktop: Search and launch", call("launcher"))
 bind("SUPER + Tab", "Desktop: All windows and workspaces", call("overview"))
 bind("SUPER + Return", "Desktop: Terminal", hl.dsp.exec_cmd("foot"))
+bind("SUPER + T", "Desktop: Drop-down terminal", toggle_terminal)
 bind("SUPER + E", "Desktop: Files", hl.dsp.exec_cmd("thunar"))
 bind("SUPER + S", "Desktop: Control centre", call("settings"))
 bind("SUPER + N", "Desktop: Notifications", call("notifications"))
 if not agent_guest then
     bind("SUPER + SHIFT + V", "Desktop: Clipboard history", call("clipboard"))
+    bind("SUPER + SHIFT + N", "Desktop: Scratchpad", call("scratchpad"))
 end
 bind("SUPER + A", "Desktop: Agent commands", call("agents"))
 bind("SUPER + K", "Desktop: Kitsu", call("kitsu"))
@@ -148,6 +222,10 @@ bind("SUPER + Print", "Screenshots: Active window", hl.dsp.exec_cmd("kazeni-scre
 -- The kernel often takes Alt+Print for itself (SysRq), so the key above is the documented one.
 bind("ALT + Print", "Screenshots: Active window", hl.dsp.exec_cmd("kazeni-screenshot window"))
 bind("SHIFT + Print", "Screenshots: Whole screen", hl.dsp.exec_cmd("kazeni-screenshot screen"))
+
+if not agent_guest and exists("/etc/kazeni-installed") then
+    bind("SUPER + SHIFT + R", "Screenshots: Start or stop recording", hl.dsp.exec_cmd("kazeni-record toggle"))
+end
 
 bind("ALT + Tab", "Windows: Next window", hl.dsp.window.cycle_next())
 bind("ALT + SHIFT + Tab", "Windows: Previous window", hl.dsp.window.cycle_next({ next = false }))

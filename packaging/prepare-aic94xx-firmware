@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Sources and archive checksums from aic94xx-firmware 30-10. No AUR code is used.
+set -euo pipefail
+[[ $EUID != 0 && $# == 1 ]]
+mkdir -p -- "$1"
+cd -- "$1"
+
+if ! curl --fail --silent --show-error --location --retry 3 --output aic94xx-seq-30-1.tar.gz \
+    'https://web.archive.org/web/20220819153403if_/http://download.adaptec.com/scsi/linux/aic94xx-seq-30-1.tar.gz'; then
+    echo 'Adaptec archive download failed. Trying the CentOS Vault source RPM.' >&2
+    source_rpm=$(mktemp)
+    trap 'rm -f -- "$source_rpm"' EXIT
+    curl --fail --silent --show-error --location --retry 3 --output "$source_rpm" \
+        'https://vault.centos.org/7.9.2009/os/Source/SPackages/aic94xx-firmware-30-6.el7.src.rpm'
+    printf '%s  %s\n' 45e0f9d84d05c478f30f253c913ff2e784ba5e7fbe9b1ca9dd92af182eb3378f "$source_rpm" |
+        sha256sum --check
+    bsdtar -xOf "$source_rpm" aic94xx-seq-30-1.tar.gz > aic94xx-seq-30-1.tar.gz
+fi
+curl --fail --silent --show-error --location --retry 3 --output LICENSE.aic94xx \
+    'https://aur.archlinux.org/cgit/aur.git/plain/LICENSE.aic94xx?h=aic94xx-firmware'
+sha256sum --check <<'SUMS'
+0608a919b95e65e8fe3c0cbc15f7e559716bda39a6efca863417a65f75e15478  aic94xx-seq-30-1.tar.gz
+6e0dd2831a66437e87659ed31384f11bdc7720bc539d2efa063fbb7f4ac0e46c  LICENSE.aic94xx
+SUMS
+
+# Stream named members only. This neither installs the RPM nor uses its file metadata.
+bsdtar -xOf aic94xx-seq-30-1.tar.gz aic94xx_seq-30-1.noarch.rpm > aic94xx.rpm
+bsdtar -xOf aic94xx-seq-30-1.tar.gz README-94xx.pdf > README-94xx.pdf
+bsdtar -xOf aic94xx.rpm lib/firmware/aic94xx-seq.fw > aic94xx-seq.fw
+sha256sum --check <<'SUMS'
+9e50d13ca69e03cf51f44e49035910c252c89c21497e2b78a35b16b5018c76d5  aic94xx-seq.fw
+SUMS
+printf '%s\n' 'Adaptec AIC94xx Sequencer Firmware' 'Copyright Adaptec, Inc. All rights reserved.' > COPYRIGHT.aic94xx

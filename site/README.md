@@ -72,11 +72,12 @@ In a page, `{{image NAME alt="…" sizes="…"}}` adds a picture, `{{file docs/c
 
 ## Pictures
 
-The screenshots were captured on 24 and 27 December 2026 and are cropped and scaled. Nothing else is changed. The desktop pictures show version 0.53.0, the pictures of agent sessions and CI version 0.50.0. The largest size of each picture has the pixels of the original, so that it is sharp on a screen with a high density:
+The screenshots were captured on 24, 27 and 30 December 2026 and are cropped and scaled. Nothing else is changed. The command menu shows version 0.55.1, the other desktop pictures show 0.53.0 and the agent sessions and CI show 0.50.0. The largest size of each picture has the pixels of the original, so that it is sharp on a screen with a high density:
 
 - **Mission Control, the desktop of the virtual machine and the browser pages** come from one session with a real disposable guest. A script played the agent and used the MCP server. It worked on a small sample project made for this purpose. The screen of the virtual machine was set to 2560 × 1600 with a scale of 2, where the default is 1280 × 800, and its terminal to larger letters.
 - **Continuous integration** is a real run of the same project on Linux and on a Windows Server 2022 evaluation image.
-- **The desktop, launcher, overview, themes, Store, settings, sign-in screen and the page Add your apps** come from one full installation of version 0.53.0 in a virtual machine, at 2560 × 1600 with a scale of 2. The folder Projects was made for the picture.
+- **The command menu** comes from the live 0.55.1 desktop boot test at 1280 × 800.
+- **The desktop, overview, themes, Store, settings, sign-in screen and the page Add your apps** come from one full installation of version 0.53.0 in a virtual machine, at 2560 × 1600 with a scale of 2. The folder Projects was made for the picture.
 - **The desktop that blows away** is an illustration made from such a frame. The page counts it apart from the frames of the session.
 
 The landscape, the fox and the mark come from [design/assets](../design/artwork.md). `wind.webp` was enlarged from the 1672 pixels wide original with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN). `tools/images.py` makes the night version of the landscape from the Wind picture. Do not use the pictures in `design/stills` as screenshots. They show an early prototype.

@@ -12,7 +12,7 @@
 
 ## Install from the desktop
 
-1. Open the launcher with **Super+Space**, search **Install Kazeni** and press Enter. Alternatively run `kazeni-setup` in a terminal.
+1. Open the launcher with **Super+Space**, search for **Install Kazeni**, press **↓** to select it and press **Enter**. Alternatively run `kazeni-setup` in a terminal.
 2. Select **Get started** and choose your [keyboard](#keyboard-and-startup). Type to search and press Enter. The installer uses the layout from that moment. Try it in the text field before you go on.
 3. Choose your time zone and formats. Setup suggests both from the keyboard. Formats set how dates, numbers and paper sizes look and which day starts the week. The interface stays in English.
 4. Select **Find disks**. Blank disks come first, then used disks. Nothing is selected for you. Choose the intended disk by path, capacity, model and serial number. Stop if anything is unclear. A disk that is missing from the list is shown below it with the reason. If you choose a used disk, the next page lists what will be lost. Continue only after you tick that you have a backup or need nothing on it.
@@ -43,13 +43,13 @@ If a program still holds an old partition open, the kernel can keep the old part
 
 **Tried in virtual machines on 26 and 27 December 2026**, with throwaway disk images only. Nothing was tried on a physical computer.
 
-- With a trial image built from this version, `scripts/install-test.py --used` passed. The second used disk kept the same SHA-256, no old signature was found, and the installed system unlocked and signed in.
+- `scripts/install-test.py --used` passed with the 0.54.0 image. The second used disk kept the same SHA-256, no old signature was found, and the installed system unlocked and signed in.
 - In the window, with twelve disks attached: the list showed ten disks at full size, blank ones first, and said why the other two were missing. Setup went through the loss page, disk protection and review. A short confirmation kept the button disabled. A partition label changed while review was open, and Setup stopped with nothing changed. Going back from review cleared the tick and the typed confirmation, also for another disk. An encrypted installation on a used Windows disk finished and left only the new signatures.
 - The window was killed before erasing, during erasing and during the copy. Each time the installation went on and finished. Each disk held a complete installation.
 - SIGHUP during erasing was ignored. SIGTERM during erasing stopped the installation after the new partition table was written, with the message that the old partitions are erased. Before erasing, SIGTERM stopped it with nothing changed.
 - With a program holding an old partition open, sfdisk wrote the new table and reported success, but the kernel kept the old partitions. Setup found this and stopped before formatting, with the message to restart.
 - The power was cut right before the first erase. The used disk and a second disk kept the same SHA-256.
-- On 27 December, with the 0.53.0 image: Ctrl+C and a logout during erasing both left a complete new partition table, and a second used disk kept the same SHA-256. After Ctrl+C the message said that the old partitions are erased. An installation without encryption on the same disk then finished, started and signed in.
+- On 27 December we tried Ctrl+C and logout during erasure with both the 0.53.0 and 0.54.0 images. Each time the disk had a complete new partition table and a second used disk kept the same SHA-256. After Ctrl+C the message said that the old partitions are erased. An installation without encryption on the same disk then finished, started and signed in.
 - An earlier trial with the 0.52 image and an earlier helper recognised Windows, BitLocker, Linux, LUKS, LVM, MBR, whole-disk, empty and damaged partition tables. It left out RAID, ZFS, Btrfs and LVM over two disks. A cut right after erasing left a disk without signatures.
 
 ### Disks that are not offered
@@ -91,7 +91,7 @@ Open [System settings](settings.md) to manage devices, updates and recovery. Run
 
 The installer creates GPT, a 2 GiB FAT32 EFI partition at `/boot`, and Btrfs subvolumes for the system and home directories. [Create a checkpoint and update](recovery.md) before relying on the system. The updater handles the packages of Arch. If you [add a package source](package-source.md), it also updates Kazeni itself, and both move together to a tested set. There is no public source yet. The image for virtual machines is [replaced separately](package-source.md#the-image-for-virtual-machines).
 
-**From 0.50 or older:** these versions cannot update to 0.51 or later, because their files do not belong to packages that can be replaced. Save your data and install 0.53. Keep separate backups of personal data and credentials.
+**From 0.50 or older:** these versions cannot update to 0.51 or later, because their files do not belong to packages that can be replaced. Save your data and install 0.54. Keep separate backups of personal data and credentials.
 
 ## Rehearse on a disposable disk
 

@@ -1,6 +1,6 @@
 {
   "origin": "https://kazenios.org",
-  "version": "0.53",
+  "version": "0.55.1",
   "repository": "https://github.com/currentbits/kazeni-os",
   "repository_file": "{repository}/blob/main/{path}",
   "contact": "Kazeni OS is made by Grumpy Heron Studio in the Netherlands. Its website, grumpyheron.com, shows how to reach us.",

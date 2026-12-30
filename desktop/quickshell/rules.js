@@ -2,6 +2,17 @@
 
 // Small decisions of the services, without Qt, so that tests can run them.
 
+// nmcli reports the software switch as enabled even without a Wi-Fi adapter.
+function wifiState(status) {
+    switch (status.trim()) {
+    case "enabled:enabled": return "on";
+    case "enabled:disabled": return "off";
+    case "disabled:enabled":
+    case "disabled:disabled": return "blocked";
+    default: return "unavailable";
+    }
+}
+
 // Brightness: `raw` is what the panel uses, from 0 to `maximum`. `level` from 0 to 1
 // follows how bright the light looks. The lowest step is 1% of the light.
 function brightnessLevel(raw, maximum) {

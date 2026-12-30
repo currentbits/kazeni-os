@@ -7,6 +7,8 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from PySide6.QtCore import QBuffer, QIODevice, QPoint, Qt
     from PySide6.QtGui import QPixmap
@@ -42,7 +44,7 @@ class WindowTests(unittest.TestCase):
         self.window.timer.stop()
         self.window.show()
         self.app.processEvents()
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
 
     def settle(self):
         for _ in range(150):

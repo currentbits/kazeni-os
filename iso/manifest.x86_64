@@ -49,6 +49,8 @@ cpptrace 1.0.4-2
 criu 4.3.1-2
 crun 1.31-1
 cryptsetup 2.8.9-1
+cups 2:2.4.21-1
+cups-filters 2.0.1-3
 curl 8.24.0-1
 dav1d 1.5.5-1
 db5.3 5.3.28-7
@@ -141,6 +143,7 @@ gtksourceview4 4.8.4-2
 gtksourceview5 5.22.0-1
 gupnp 1:1.6.10-1
 gupnp-igd 1.6.0-2
+gvfs 1.62.0-3
 gzip 1.15-1
 harfbuzz 15.2.0-1
 hicolor-icon-theme 0.18-1
@@ -164,6 +167,7 @@ hyprwire 0.3.1-3
 iana-etc 20260617-1
 icu 78.3-1
 iniparser 4.3.2-1
+ipp-usb 0.9.34-2
 iproute2 7.3.0-1
 iptables 1:1.8.13-1
 iputils 20250605-1
@@ -176,9 +180,10 @@ jemalloc 1:5.4.0-1
 jq 1.8.2-1
 json-c 0.19-1
 json-glib 1.10.8-1
-kazeni 0.53.0-1
-kazeni-desktop 0.53.0-1
-kazeni-live 0.53.0-1
+kazeni 0.55.1-1
+kazeni-desktop 0.55.1-1
+kazeni-live 0.55.1-1
+kazeni-portal-hyprland 1.5.0-1
 kbd 2.10.0-1
 keyutils 1.6.3-4
 kmod 34.4-1
@@ -195,15 +200,26 @@ libasan 16.2.1+r23+gd564253eb6c8-1
 libass 0.17.5-1
 libassuan 3.0.0-1
 libasyncns 1:0.8+r3+g68cd5af-3
+libatasmart 0.19-8
 libatomic 16.2.1+r23+gd564253eb6c8-1
 libavc1394 0.5.4-7
 libb2 0.98.1-3
 libblake3 1.8.7-1
+libblockdev 3.6.0-1
+libblockdev-crypto 3.6.0-1
+libblockdev-fs 3.6.0-1
+libblockdev-loop 3.6.0-1
+libblockdev-mdraid 3.6.0-1
+libblockdev-nvme 3.6.0-1
+libblockdev-part 3.6.0-1
+libblockdev-smart 3.6.0-1
+libblockdev-swap 3.6.0-1
 libbluray 1.5.1-1
 libbpf 1.8.0-1
 libbs2b 3.1.0-11
 libbsd 0.12.2-2
 libburn 1.5.8-1
+libbytesize 2.12-3
 libcanberra 1:0.30+r2+gc0620e4-6
 libcap 2.78-1
 libcap-ng 1.0-1
@@ -213,6 +229,7 @@ libcdio-paranoia 10.2+2.0.2-3
 libcloudproviders 0.4.2-1
 libcolord 1.4.8-2
 libcups 2:2.4.21-1
+libcupsfilters 2.2.1.r108.g3bf18925-1
 libdaemon 0.14-6
 libdatrie 0.2.14-1
 libdecor 0.2.5-1
@@ -251,6 +268,7 @@ libidn2 2.3.8-1
 libiec61883 1.2.0-9
 libimobiledevice 1.4.0-3
 libimobiledevice-glue 1.3.2-1
+libinih 62-2
 libinput 1.32.0-2
 libisoburn 1.5.8.2-1
 libisofs 1.5.8.2-2
@@ -288,10 +306,12 @@ libnma 1.10.6-3
 libnma-common 1.10.6-3
 libnotify 0.8.9-1
 libnsl 2.0.1-2
+libnvme 1.16.2-3
 libobjc 16.2.1+r23+gd564253eb6c8-1
 libogg 1.3.6-1
 libopenmpt 0.8.10-1
 libp11-kit 0.26.6-1
+libpaper 2.2.8-1
 libpcap 1.11.1-1
 libpciaccess 0.19-1
 libpgm 5.3.128-4
@@ -299,6 +319,7 @@ libpipewire 1:1.6.12-1
 libplacebo 7.387.0-1
 libplist 2.7.0-3
 libpng 1.6.59-1
+libppd 2.1.1-2
 libproxy 0.5.12-1
 libpsl 0.21.5-2
 libpulse 17.0+r134+g77d25a1e6-2
@@ -400,6 +421,7 @@ linux-firmware-intel 20261124-1
 linux-firmware-mediatek 20261124-1
 linux-firmware-nvidia 20261124-1
 linux-firmware-other 20261124-1
+linux-firmware-qlogic 20261124-1
 linux-firmware-radeon 20261124-1
 linux-firmware-realtek 20261124-1
 linux-firmware-ti 20261124-1
@@ -414,6 +436,7 @@ lz4 1:1.11.1-1
 lzo 2.10-5
 mbedtls3 3.6.8-1
 md4c 0.6.0-2
+mdadm 4.6-2
 mesa 1:26.3.1-3
 ministream 0.99.1-1
 minizip 1:1.4-1
@@ -441,6 +464,7 @@ noto-fonts-emoji 1:20260924-1
 npth 1.8-1
 nspr 4.41-1
 nss 3.135-1
+nss-mdns 0.15.1-3
 numactl 2.0.19-1
 ocl-icd 2.3.5-1
 onetbb 2023.2.0-1
@@ -462,6 +486,7 @@ pambase 20260616-1
 pango 1:1.59.0-1
 pangomm-2.48 2.58.0-1
 papers 51.1-1
+parted 3.8-1
 passt 2026_10_02.cba3570-1
 pavucontrol 1:6.2-2
 pcaudiolib 1.3-1
@@ -469,6 +494,7 @@ pciutils 3.15.0-1
 pcre 8.45-5
 pcre2 10.49-1
 pcsclite 2.5.5-1
+pdfio 1.6.7-1
 perl 5.44.0-1
 perl-error 0.17031-1
 perl-mailtools 2.22-3
@@ -565,6 +591,7 @@ ttf-liberation 2.1.5-2
 tumbler 4.20.2-2
 tzdata 2026f-1
 uchardet 0.0.8-4
+udisks2 2.12.0-1
 upower 1.91.5-1
 util-linux 2.42.4-1
 util-linux-libs 2.42.4-1
@@ -573,6 +600,7 @@ vapoursynth 81-1
 vde2 2.3.3-10
 vid.stab 1.1.2-1
 vmaf 3.2.1-1
+volume_key 0.3.12-12
 vte-common 0.84.3-1
 vte3 0.84.3-1
 vulkan-icd-loader 1.4.363.0-1
@@ -583,6 +611,7 @@ vulkan-radeon 1:26.3.1-3
 wayland 1.26.0-1
 wayland-protocols 1.50-1
 webrtc-audio-processing-1 1.3-6
+wf-recorder 0.6.0-2
 whisper-cpp 1.9.5-2
 wireplumber 0.5.19-1
 wl-clipboard 1:2.3.0-1
@@ -601,6 +630,7 @@ xcb-util-renderutil 0.3.10-2
 xcb-util-wm 0.4.2-2
 xdg-desktop-portal 1.22.1-2
 xdg-desktop-portal-gtk 1.15.3-2
+xdg-desktop-portal-hyprland 1.5.0-3
 xdg-user-dirs 0.20-1
 xdg-utils 1.2.1-2
 xfconf 4.20.0-2

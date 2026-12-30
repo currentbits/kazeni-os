@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Build the ISO from the last commit. Only run this on a trusted Linux build machine.
-# Usage: scripts/build-iso [--changed] [--test] [--source DIRECTORY --key KEY]
+# Usage: scripts/build-iso [--changed] [--test] [--source DIRECTORY --key KEY] [--local-firmware DIRECTORY]
 # --changed builds a trial image from the files as they are now, with everything that is not committed.
 # --test accepts a package source whose key is for tests only. --source names what scripts/build-repository made, and
 # --key the key that signed it. Its public part must be in your own GnuPG keyring. A Quickshell for the same Qt is
 # taken from there, so that the image has the same package as the source. If the signature is missing or wrong,
 # Quickshell is built again.
 set -euo pipefail
-changed='' test='' directory='' key='' previous=() temporary=()
+changed='' test='' directory='' key='' firmware_dir='' previous=() temporary=() firmware_mount=()
 while [[ $# -gt 0 ]]; do
     case $1 in
+        --local-firmware)
+            [[ -z $firmware_dir && -d ${2:-} ]] || { echo "--local-firmware needs one directory." >&2; exit 2; }
+            firmware_dir=$(cd -- "$2" && pwd -P); shift ;;
         --changed) changed=yes ;;
         --test) test=--test ;;
         --source) [[ -d ${2:-} ]] || { echo "--source needs a directory." >&2; exit 2; }
@@ -24,7 +27,36 @@ done
 cd "$(dirname "$0")/.."
 trap 'rm -rf --one-file-system "${temporary[@]}"' EXIT
 image=archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c
-mkdir -p out
+output=$PWD/out
+if [[ -n $firmware_dir ]]; then
+    staged=$(mktemp -d /var/tmp/kazeni-local-firmware.XXXXXX)
+    temporary+=("$staged")
+    selected=()
+    for name in renesas_usb_fw.mem wd719x-wcs.bin wd719x-risc.bin; do
+        file=$firmware_dir/$name
+        [[ -e $file || -L $file ]] || continue
+        if [[ ! -f $file || -L $file || ! -s $file ]]; then
+            echo "--local-firmware requires a nonempty regular file for $name (no symlinks)." >&2
+            exit 2
+        fi
+        selected+=("$file")
+    done
+    if [[ -f $firmware_dir/wd719x-wcs.bin && ! -f $firmware_dir/wd719x-risc.bin ||
+          -f $firmware_dir/wd719x-risc.bin && ! -f $firmware_dir/wd719x-wcs.bin ]]; then
+        echo "--local-firmware requires both wd719x-wcs.bin and wd719x-risc.bin for WD719x." >&2
+        exit 2
+    fi
+    if (( ! ${#selected[@]} )); then
+        echo "--local-firmware found no renesas_usb_fw.mem or WD719x firmware pair." >&2
+        exit 2
+    fi
+    install -m644 -t "$staged" -- "${selected[@]}"
+    firmware_mount=(--mount "type=bind,src=$staged,dst=/local-firmware,readonly")
+    output=$output/local-firmware
+    [[ ! -L $output ]] || { echo "Private ISO output must not be a symlink: $output" >&2; exit 2; }
+    echo "PRIVATE ISO for local use only. DO NOT REDISTRIBUTE. Output: $output" >&2
+fi
+mkdir -p "$output"
 tree=$PWD
 if [[ -n $changed ]]; then
     echo "This is a trial image. It has every file of this directory, also those that are not committed." >&2
@@ -41,7 +73,7 @@ elif [[ -e .git || -L .git ]]; then
     fi
     new=$(git ls-files --others --exclude-standard)
     [[ -z $new ]] || printf 'Not in the image, because they are not committed:\n%s\n' "$new" >&2
-    tree=$(mktemp -d "$PWD/out/.tree.XXXXXX")
+    tree=$(mktemp -d "$output/.tree.XXXXXX")
     temporary+=("$tree")
     (umask 022; git archive HEAD | tar -x --no-same-permissions -C "$tree")
     chmod 755 "$tree"
@@ -54,7 +86,7 @@ if [[ -n $directory ]]; then
 fi
 # archiso needs mounts and loop devices.
 docker run --rm --privileged --mount "type=bind,src=$tree,dst=/src,readonly" \
-    --mount "type=bind,src=$PWD/out,dst=/out" "${previous[@]}" "$image" bash -euc '
+    --mount "type=bind,src=$output,dst=/out" "${previous[@]}" "${firmware_mount[@]}" "$image" bash -euc '
     /src/scripts/builder-setup /src archiso base-devel
     mkdir -p /var/tmp/quick /previous
     /src/scripts/build-quickshell /src /var/tmp/quick /previous

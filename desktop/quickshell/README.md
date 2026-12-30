@@ -8,8 +8,11 @@ qs -p /usr/share/kazeni/quickshell/shell.qml
 
 ## What works
 
-- **Top bar on every monitor.** The K mark opens the launcher. Workspaces 1–4 are always shown, and higher ones appear when they exist. The active workspace has an accent tint and an underline. Click a number to switch, or scroll to move to the next or previous existing workspace. The bar also shows the focused window title, the date and time, and a Kitsu button with a small fox. The button stays usable when tiled windows cover the desktop fox. During a coding session it adds a status light and, on wide bars, the agent state. The control-centre button shows the PipeWire volume (scroll to change it) and the battery level when the machine has one.
-- **Launcher.** It opens on the focused monitor. Typing filters the list straight away. Every typed word must match the title, subtitle or keywords, in any order. Use ↑/↓, Tab or PgUp/PgDn to move, Enter to run and Esc or an outside click to close. Built-in actions: Terminal (`foot`), Files (`thunar`), Control centre, the three themes, Show/Hide Kitsu, Kitsu status and, during a coding session, Pause/Resume agent. A few actions only appear when you search for them: Reduce motion, Night light, Mute, Lock the screen, Reload Hyprland configuration (`hyprctl reload`) and Log out (`hyprctl dispatch 'hl.dsp.exit()'`). Installed `.desktop` applications are listed after the built-in actions.
+- **Top bar on every monitor.** The K mark opens the launcher. The workspace strip shows workspaces 1–4 and higher numbers when they are in use. Click a number to switch or scroll to the next or previous workspace. The active workspace has an accent tint and underline. The bar also shows the focused window title when space permits. The fox opens Kitsu even when windows cover the desktop. During a coding session it adds a status light and, on wide bars, the agent state.
+- **[Bar controls](../../docs/daily-use.md#bar-controls).** The clock opens a monthly calendar. Network, Audio and Bluetooth have their own panels on wider bars. Super+S offers the same controls on small screens. Scroll on the speaker or control-centre button to change the volume.
+- **Command menu.** Super+Space opens the launcher on the focused monitor. Browse All, Applications, Settings, Tools or System by clicking a category or cycling with Ctrl+Tab and Ctrl+Shift+Tab. Typing filters the selected category. Each word must match the title, subtitle or keywords, in any order. All starts with common actions and installed applications. Search All or open a category for more actions, including individual Settings pages. Use ↑/↓, Tab or PgUp/PgDn to move, Enter to run, and Esc or an outside click to close. Actions such as Log out and Remove a USB drive safely require selecting the row with the keyboard or clicking it.
+- **[Scratchpad](../../docs/daily-use.md#scratchpad).** Super+Shift+N opens one local note. A shared store continues pending saves after the panel closes. The note stays out of disposable agent desktops.
+- **[Web apps](../../docs/daily-use.md#web-apps).** The Applications category opens the web app manager. Saved shortcuts appear with other desktop entries.
 - **Shortcut list and clipboard history.** Super+F1 and Super+Shift+V open the same search list with [other content](../../docs/daily-use.md). `Clipboard.qml` keeps the copied text in memory only. Shortcuts come from `hyprctl -j binds`.
 - **Indicator.** The volume, brightness and media keys arrive as Hyprland global shortcuts. `Osd.qml` shows the result at the bottom of the focused monitor and takes no input.
 - **Agent commands.** Super+A searches [project commands](../../docs/commands.md) and local guest actions.
@@ -39,8 +42,10 @@ qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni theme Orbit
 | `agents` | Toggle agent commands |
 | `overview` | Toggle the workspace map |
 | `settings` | Toggle the control centre |
+| `calendar` | Toggle the monthly calendar |
 | `kitsu` | Toggle the Kitsu panel |
 | `notifications` | Toggle the notification centre |
+| `scratchpad` | Toggle the private note. Does nothing in an agent guest |
 | `clipboard` | Toggle the clipboard history. Does nothing in an agent guest |
 | `shortcuts` | Toggle the shortcut list |
 | `close` | Close any open panel |

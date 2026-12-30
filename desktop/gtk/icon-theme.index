@@ -1,0 +1,11 @@
+[Icon Theme]
+Name=Kazeni
+Inherits=Adwaita
+Directories=48x48/status
+
+[48x48/status]
+Size=48
+Context=Status
+Type=Scalable
+MinSize=8
+MaxSize=512

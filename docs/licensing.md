@@ -11,13 +11,28 @@ This page lists what a Kazeni release contains, what you must get yourself, and 
 | Kazeni's own code | Yes | Yes, in the packages `kazeni`, `kazeni-desktop` and `kazeni-live` |
 | Arch Linux packages | No, only their names | Yes, unmodified |
 | Quickshell | Build recipe only | Yes, rebuilt from its source |
+| [Hyprland portal](../packaging/portal/PKGBUILD) | Build recipe and window sharing patch | Kazeni rebuild alongside the Arch package |
 | Fonts and Kazeni's artwork | Yes | Yes |
-| Device firmware | No | Yes, in the `linux-firmware` packages |
+| Device firmware | No | Arch firmware packages and Adaptec firmware in `kazeni-desktop` |
 | AI models | No | No. `scripts/setup-model` downloads one to your computer if you run it |
 | Windows, Visual Studio or virtio-win files | No | No |
 | Tools that build a Windows image from your own media | Yes | Yes, since 0.49.0 |
 
 The ISO contains a few EFI programs, such as the Linux kernel and systemd-boot. They use the same file format as Windows programs but are not from Windows. It also contains six small Windows launchers from the open-source distlib project. They are part of pip, which Arch ships inside its Python package. Kazeni does not use them.
+
+### Adaptec SAS firmware
+
+The [build script](../packaging/prepare-aic94xx-firmware) checks the archived Adaptec distribution and [licence](https://aur.archlinux.org/cgit/aur.git/plain/LICENSE.aic94xx?h=aic94xx-firmware) against the SHA-256 digests in the [Arch user recipe](https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=aic94xx-firmware) for version 30-10. It checks the extracted `aic94xx-seq.fw` separately. Sections 1 and 2 allow redistribution in unmodified object form with the copyright notice. The desktop package includes the licence and notice in `/usr/share/licenses/kazeni-desktop/` and the vendor's PDF in `/usr/share/doc/kazeni-desktop/aic94xx/`.
+
+If the Adaptec archive download fails, the script verifies the SHA-256 of the CentOS 7.9 source RPM and extracts only its copy of `aic94xx-seq-30-1.tar.gz`. That copy must match the same SHA-256 as the primary archive. [CentOS Vault source RPM](https://vault.centos.org/7.9.2009/os/Source/SPackages/aic94xx-firmware-30-6.el7.src.rpm)
+
+### Western Digital SCSI firmware
+
+The [WD719x driver documentation](https://docs.kernel.org/6.7/scsi/wd719x.html) describes extracting two files from a Windows driver. We have not established redistribution rights for those files. They are excluded from standard builds. The [private build option](live.md#build-with-local-firmware) also supports Renesas controllers.
+
+### Renesas USB firmware
+
+Standard builds leave out `renesas_usb_fw.mem`. On 28 December 2026 we checked the [upd72020x-fw recipe](https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=upd72020x-fw) (1.1.0-3) and verified its [source archive](https://forgejo.glektarssza.com/glektarssza/aur-upd72020x-fw/releases/download/v1.0.0-3/uPD72020x-Firmware-1.0.0.tar.gz) against the recipe's SHA-512 digest. Section 2.5 of the enclosed `License.rtf` prohibits distributing the software to third parties. Reconsider bundling only if redistribution permission is established. The [hardware report](hardware.md#pci-driver-firmware) can still flag an affected controller.
 
 ## What you must get yourself
 
@@ -73,20 +88,22 @@ This checks the working tree, every version of every file in the Git history, an
 
 It exits with 0 if nothing was found, 1 if something was found and 2 if the check could not finish. A shallow clone or a damaged ISO counts as unfinished.
 
-On 25 December 2026 the source, its history and the 0.52.0 ISO passed. On 27 December 2026 the 0.53.0 ISO with the basic apps passed too.
+On 25 December 2026 the source, its history and the 0.52.0 ISO passed. On 27 December 2026 the 0.53.0 and 0.54.0 images passed too. The 0.55.0 rebuild and 0.55.1 image passed on 28 December 2026.
 
 ### Licence inventory
 
-`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.52.0 they contain 587 packages: 583 from Arch, of which two are bundled for offline use and not installed, and four built by Kazeni. The 0.53.0 ISO contains 627 packages: 623 from Arch, again with two bundled and not installed, and four built by Kazeni.
+`--inventory DIRECTORY` also writes `licences.json` and `licences.md`. They list every package in the ISO with its version, licence, website and origin, taken from the package database in the image. `make release-check` writes them to `out/licences`. For 0.52.0 they contain 587 packages: 583 from Arch, of which two are bundled for offline use and not installed, and four built by Kazeni. The 0.53.0 ISO contains 627 packages: 623 from Arch, again with two bundled and not installed, and four built by Kazeni. The 0.54.0 image has 655 packages. Of the 651 from Arch, two are bundled for offline use. Kazeni builds the other four.
 
-| Mark | Packages in 0.52.0 | In 0.53.0 | Examples |
-| --- | --- | --- | --- |
-| Own licence text (`custom` or `LicenseRef`) | 73 | 74 | `libfdk-aac` (Fraunhofer), `sudo`, `krb5` |
-| Commercial or limited terms named | 8 | 8 | Qt packages. They name the commercial licence next to GPL and LGPL |
-| No licence stated | 2 | 2 | `iana-etc` and `licenses`, which state "none" |
-| Older or unspecific licence names | 35 | 36 | `base` ("GPL"), `libogg` ("BSD") |
-| Device firmware | 12 | 12 | The `linux-firmware` packages. Their `WHENCE` file lists the terms for each file |
-| Copyleft | 308 | 331 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
+| Mark | Packages in 0.52.0 | In 0.53.0 | In 0.54.0 | Examples |
+| --- | --- | --- | --- | --- |
+| Own licence text (`custom` or `LicenseRef`) | 73 | 74 | 75 | `libfdk-aac` (Fraunhofer), `sudo`, `krb5` |
+| Commercial or limited terms named | 8 | 8 | 8 | Qt packages. They name the commercial licence next to GPL and LGPL |
+| No licence stated | 2 | 2 | 2 | `iana-etc` and `licenses`, which state "none" |
+| Older or unspecific licence names | 35 | 36 | 37 | `base` ("GPL"), `libogg` ("BSD") |
+| Device firmware | 12 | 12 | 12 | The `linux-firmware` packages. Their `WHENCE` file lists the terms for each file |
+| Copyleft | 308 | 331 | 350 | `linux`, `bash`, `systemd`, `qemu`, `ffmpeg` |
+
+The [first 0.55.1 image](image-history.md#0551-development-image-28-december-2026) predates the portal rebuild. Its inventory lists 656 packages. Adding `linux-firmware-qlogic` brings the number of firmware packages to 13 and packages with their own licence text to 76. The other four counts are unchanged from 0.54.0.
 
 The inventory links each Arch package to its build recipe for that version. The recipe names the upstream source. The links are generated from Arch's naming rules, and nothing checks that they work.
 

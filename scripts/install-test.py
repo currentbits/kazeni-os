@@ -16,8 +16,6 @@ import sys
 import tempfile
 import time
 
-from PIL import Image, ImageChops, ImageFont, ImageOps, ImageStat
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from kazeni import vm
 
@@ -115,6 +113,8 @@ def key_map(layout):
 
 
 def recovery_text(line):
+    from PIL import Image, ImageChops, ImageFont, ImageStat
+
     def shape(letter):
         box = letter.point(lambda p: 255 if p >= 100 else 0).getbbox()
         return letter.crop(box).resize((20, 30)), (box[2] - box[0]) / (box[3] - box[1])
@@ -237,6 +237,8 @@ class Console:
             return frame.read_bytes()
 
     def expect(self, name, phrase, timeout=75):
+        from PIL import Image, ImageOps
+
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             time.sleep(4 if timeout > 120 else 1)
@@ -279,6 +281,8 @@ class Console:
         raise RuntimeError(f"Expected {phrase!r} on the {name} screen")
 
     def read_recovery(self):
+        from PIL import Image
+
         # Tesseract confuses adjacent digits in the small proportional font.
         # Read only the key line on the test VM's 1280×800 display. Compare
         # separate glyphs to the installer's own font, entirely in memory.
@@ -317,7 +321,7 @@ def install(machine, image, first="us", used=False):
             raise RuntimeError("Live desktop failed to start")
         machine.send(("meta_l", "spc"))
         machine.expect("launcher", "Install Kazeni")
-        machine.send("install kazeni", .5, "\n")
+        machine.send("install kazeni", .5, ("down",), "\n")
         machine.expect("installer", "Get started")
         machine.send(("spc",))
         machine.expect("keyboard", "Choose your keyboard")

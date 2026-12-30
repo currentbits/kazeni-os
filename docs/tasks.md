@@ -1,10 +1,10 @@
 # Disposable agent desktops
 
-Kazeni 0.53.0 supports [interactive coding sessions](coding.md) and a fixed Git report task. This page describes the report task. An unprivileged guest agent indexes a snapshot of a Git commit, writes a new `KAZENI-REPORT.md` and sends a patch back to the controller. The controller checks the revision and report format, captures a PNG and shuts down the VM. You review the patch. Kazeni never applies it to the host repository.
+Kazeni 0.55.1 supports [interactive coding sessions](coding.md) and a fixed Git report task. This page describes the report task. An unprivileged guest agent indexes a snapshot of a Git commit, writes a new `KAZENI-REPORT.md` and sends a patch back to the controller. The controller checks the revision and report format, captures a PNG and shuts down the VM. You review the patch. Kazeni never applies it to the host repository.
 
 ## Run locally
 
-Use a trusted Linux x86-64 host with read/write access to `/dev/kvm`, Git, Python 3.11+, QEMU with KVM and PNG screenshot support, and [OVMF and the 0.53.0 ISO](live.md). Run from the Kazeni source tree as your normal user. The controller uses the repository at the current path unless you set `--repo` before the command.
+Use a trusted Linux x86-64 host with read/write access to `/dev/kvm`, Git, Python 3.11+, QEMU with KVM and PNG screenshot support, and [OVMF and the 0.55.1 ISO](live.md). Run from the Kazeni source tree as your normal user. The controller uses the repository at the current path unless you set `--repo` before the command.
 
 ```sh
 python3 -m kazeni run

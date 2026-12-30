@@ -24,6 +24,8 @@ Run the commands from a trusted Kazeni checkout. Use the same repository and pri
 python3 -m kazeni --repo /path/to/project remote serve --port 8443
 ```
 
+The [Kazeni firewall](settings.md#firewall) covers host listeners, including a [peer listener](peers.md). Tailscale Serve handles the browser connection inside Tailscale. Running the Serve command publishes the gateway under your tailnet access rules.
+
 This starts a private Unix socket only. Inspect the printed HTTPS origin and run the printed `tailscale serve` command in another terminal when ready. Alternatively, `remote serve --port 8443 --publish` launches the foreground Serve process directly. Stop both foreground processes when finished. After a forced exit, verify the previous gateway has stopped before removing its stale socket from the private state directory.
 
 ## Pair a browser

@@ -10,7 +10,8 @@ Singleton {
     id: root
 
     // "" | "launcher" | "settings" | "kitsu" | "notifications" | "agents" | "overview"
-    //    | "clipboard" | "shortcuts"
+    //    | "clipboard" | "shortcuts" | "calendar" | "network" | "audio" | "bluetooth" | "share" | "record"
+    //    | "scratchpad"
     property string panel: ""
     // Connector name (e.g. DP-1) of the screen that shows the panel.
     property string screenName: ""

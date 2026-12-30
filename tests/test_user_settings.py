@@ -1,4 +1,5 @@
 """Check the user's settings file: the Python module that writes it and the Lua code that reads it."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -525,6 +526,9 @@ local function flat(prefix, value)
     end
 end
 hl.config = function(options) flat("", options) end
+hl.window_rule = function(options)
+    if SCRATCHPAD then flat("window_rule.", options) end
+end
 hl.get_config = function(key) return key == "input.kb_options" and KB_OPTIONS or nil end
 -- With MODEL, a small model of Hyprland's monitor rules. A rule for an output adds to the rule
 -- before for that output, which keeps its old rate for a mode without one, and becomes the newest.
@@ -949,10 +953,132 @@ class LuaTests(unittest.TestCase):
         self.assertEqual(binds["SUPER + S"], "Desktop: Files")
         self.assertNotIn("Desktop: Control centre", binds.values())
 
+    def test_drop_down_terminal_uses_one_workspace_and_reuses_its_window(self):
+        action = 'kazeni_shortcut("Desktop: Drop-down terminal")()'
+        output = self.desktop({"shortcuts": {"drop-down-terminal": "SUPER + Y"}}, SCRATCHPAD=True, OWN="""
+local ordinary = { initial_class = "foot" }
+local terminal = { initial_class = "kazeni-drop-down-terminal" }
+local special = { addressable_name = "special:kazeni-terminal" }
+windows = { ordinary }
+hl.get_windows = function() return windows end
+hl.dsp.workspace = { toggle_special = function(name)
+    return function()
+        assert(name == "kazeni-terminal" and terminal.workspace == special)
+        visible = not visible
+        print(visible and "SCRATCHPAD shows" or "SCRATCHPAD hides")
+    end
+end }
+hl.dsp.window = { move = function(args)
+    return function()
+        assert(args.window == terminal and args.workspace == special.addressable_name and args.follow == false)
+        terminal.workspace = special
+        print("SCRATCHPAD returns")
+        return { ok = true }
+    end
+end }
+hl.dispatch = function(fn) return fn() end
+function mapped()
+    terminal.workspace = special
+    windows[2], visible = terminal, true
+end
+function moved()
+    terminal.workspace = { addressable_name = "2" }
+end
+function closed()
+    windows[2], visible = nil, false
+end
+""", EVENTS=[["eval", statement] for statement in (
+            action, "mapped()", action, action, action, "moved()", action, "closed()", action,
+        )])
+        binds = self.binds(output)
+        self.assertNotIn("SUPER + T", binds)
+        self.assertEqual(binds["SUPER + Y"], "Desktop: Drop-down terminal")
+        self.assertEqual(binds["SUPER + Return"], "Desktop: Terminal")
+        self.assertNotIn("ANSWER ", output)
+        self.assertNotIn("EXEC exec flock", output.split("EVAL ", 1)[0])
+        self.assertEqual(output.count("EXEC exec flock"), 2)
+        self.assertEqual(re.findall(r"^SCRATCHPAD (.+)$", output, re.M),
+                         ["hides", "shows", "hides", "returns", "shows"])
+        self.assertIn("CONFIG window_rule.workspace=special:kazeni-terminal", output)
+        self.assertIn("CONFIG window_rule.match.initial_class=^kazeni-drop-down-terminal$", output)
+        self.assertIn("CONFIG window_rule.match.workspace=special:kazeni-terminal", output)
+        self.assertIn("CONFIG window_rule.workspace=m+0 silent", output)
+
+    def test_drop_down_terminal_fits_after_a_scale_change(self):
+        action = 'kazeni_shortcut("Desktop: Drop-down terminal")()'
+        output = self.desktop(OWN="""
+local workspace = { addressable_name = "special:kazeni-terminal", active = true }
+local monitor = { position = { x = -800, y = 100 }, mode = { width = 800, height = 500 } }
+local terminal = { initial_class = "kazeni-drop-down-terminal", floating = true,
+    workspace = workspace, monitor = monitor, at = { x = -672, y = 148 }, size = { x = 1024, y = 360 } }
+hl.get_windows = function() return { terminal } end
+hl.dispatch = function(fn) return fn() end
+hl.dsp.workspace = { toggle_special = function()
+    return function()
+        workspace.active = not workspace.active
+        print(workspace.active and "FIT show" or "FIT hide")
+    end
+end }
+local function change(field)
+    return function(args)
+        return function()
+            assert(args.window == terminal)
+            terminal[field] = { x = args.x, y = args.y }
+            print("FIT " .. field .. " " .. args.x .. " " .. args.y)
+        end
+    end
+end
+hl.dsp.window = { move = change("at"), resize = change("size") }
+""", EVENTS=[["eval", action]] * 4)
+        self.assertEqual(re.findall(r"^FIT (.+)$", output, re.M),
+                         ["hide", "show", "size 640 225", "at -720 148", "hide", "show"])
+
+    @unittest.skipUnless(shutil.which("flock"), "requires util-linux flock")
+    def test_drop_down_terminal_respects_an_existing_launch_lock(self):
+        output = self.desktop(OWN="hl.get_windows = function() return {} end",
+                              EVENTS=[["eval", 'kazeni_shortcut("Desktop: Drop-down terminal")()']])
+        command, = re.findall(r"^EXEC (exec flock .+)$", output, re.M)
+        foot = self.home / "foot"
+        foot.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        foot.chmod(0o755)
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(self.home), HYPRLAND_INSTANCE_SIGNATURE="trial",
+                   PATH=f"{self.home}:{os.environ['PATH']}")
+        with (self.home / "kazeni-terminal-trial.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            duplicate = subprocess.run(command, shell=True, env=env, capture_output=True, timeout=5)
+        self.assertEqual((duplicate.returncode, duplicate.stdout), (1, b""))
+        launched = subprocess.check_output(command, shell=True, env=env, text=True, timeout=5)
+        self.assertEqual(launched.strip(), "--app-id=kazeni-drop-down-terminal")
+
+    def test_first_web_app_directory_exists_when_quickshell_starts(self):
+        def launch(guest=False):
+            command, = re.findall(r"^EXEC (.*qs -p .*systemd-cat -t kazeni-shell)$",
+                                  self.desktop(GUEST=guest), re.M)
+            return command
+
+        for name, script in {
+            "qs": 'test -d "$EXPECTED/applications" && echo watching',
+            "systemd-cat": "cat",
+        }.items():
+            path = self.home / name
+            path.write_text("#!/bin/sh\n" + script + "\n")
+            path.chmod(0o755)
+        command = launch()
+        for data in ("", "relative", str(self.home / "other data")):
+            with self.subTest(data=data):
+                directory = Path(data) if Path(data).is_absolute() else self.home / ".local/share"
+                env = dict(os.environ, HOME=str(self.home), XDG_DATA_HOME=data, EXPECTED=str(directory),
+                           PATH=f"{self.home}:{os.environ['PATH']}")
+                output = subprocess.check_output(command, shell=True, env=env, cwd=self.home, timeout=5)
+                self.assertEqual(output, b"watching\n")
+                (directory / "applications").rmdir()
+        self.assertNotIn("mkdir", launch(guest=True))
+
     def test_a_panel_key_of_the_user_opens_the_same_panel(self):
         """The keys of the panels go to the running shell. No program is started for them, also not for changed ones."""
         panels = {"shortcuts": "shortcuts", "launcher": "launcher", "overview": "overview", "control-centre": "settings",
-                  "notifications": "notifications", "clipboard": "clipboard", "agents": "agents", "kitsu": "kitsu"}
+                  "notifications": "notifications", "clipboard": "clipboard", "scratchpad": "scratchpad",
+                  "agents": "agents", "kitsu": "kitsu"}
         defaults = dict(re.findall(r'^    \["([a-z-]+)"\] = "(.+)",$', (HYPR / "shortcuts.lua").read_text(), re.M))
 
         def targets(shortcuts):
@@ -991,7 +1117,7 @@ class LuaTests(unittest.TestCase):
         guest = self.desktop(settings, MONITORS=monitors, GUEST=True)
         binds = self.binds(guest)
         self.assertEqual(binds["SUPER + E"], "Desktop: Files")
-        self.assertNotIn("SUPER + T", binds)
+        self.assertEqual(binds["SUPER + T"], "Desktop: Drop-down terminal")
         self.assertNotIn("Your shortcuts", guest)
         self.assertNotIn("numlock", guest)
         self.assertEqual(self.monitors(guest), [])

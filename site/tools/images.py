@@ -40,7 +40,7 @@ SHOTS = {
     "ci-tall": ("ci.png", (40, 780, 2480, 1530), (720, 1280), 94),
     "tiles": ("tiles.png", None, (900, 1720, 2560), LOSSLESS),
     "tiles-tall": ("tiles.png", (0, 0, 1284, 1600), (720, 1284), LOSSLESS),
-    "launcher": ("launcher.png", (480, 100, 2080, 1100), (900, 1600), 90),
+    "launcher": ("launcher.png", None, (900, 1280), 94),
     "overview": ("overview.png", None, (900, 1720, 2560), 92),
     "theme-wind": ("theme-wind.png", None, (900, 1720, 2560), 90),
     "theme-orbit": ("theme-orbit.png", None, (900, 1720, 2560), 92),

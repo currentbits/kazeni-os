@@ -223,6 +223,17 @@ class AppsPage:
         first = next((box for box in self.ticks.values() if box.isEnabled()), None)
         (first or self.next).setFocus()
 
+    def stop_app_checks(self):
+        self.poll.stop()
+        self.planner.stop()
+        # The form owns only the read-only checks. Their last signals can arrive during
+        # destruction, after Qt has deleted the boxes. Terminal belongs to the window.
+        for check in self.form.widget().findChildren(QProcess):
+            check.blockSignals(True)
+            if check.state() != QProcess.ProcessState.NotRunning:
+                check.kill()
+                check.waitForFinished(1000)
+
     def app_label(self, text, kind=""):
         widget = QLabel(text)
         widget.setTextFormat(Qt.TextFormat.PlainText)

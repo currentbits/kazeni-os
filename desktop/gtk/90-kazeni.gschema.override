@@ -1,4 +1,5 @@
 [org.gnome.desktop.interface]
+icon-theme='Kazeni'
 color-scheme='prefer-dark'
 font-name='Manrope 10'
 monospace-font-name='DejaVu Sans Mono 11'

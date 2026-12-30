@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from desktop import setup_ui, system_ui
     from desktop import settings_pages as pages
@@ -76,7 +78,7 @@ class PageTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.window = system_ui.Settings()
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
 
     def data(self):
         return json.loads(self.file.read_text())
@@ -120,6 +122,7 @@ class PageTests(unittest.TestCase):
     def test_list_matches_super_f1_and_can_be_searched(self):
         self.open("Shortcuts")
         self.assertEqual(self.item("Files").text(1), "Super+E")
+        self.assertEqual(self.item("Drop-down terminal").text(1), "Super+T")
         self.assertEqual(self.item("Go to a workspace").text(1), "Super+1 to 9")
         self.assertEqual(self.item("Super+B").parent().text(0), "Your shortcuts")
         self.window.shortcut_search.setText("screen whole")
@@ -132,10 +135,10 @@ class PageTests(unittest.TestCase):
     def test_new_keys_work_and_reset(self):
         self.open("Shortcuts")
         self.choose("Files")
-        with patch.object(self.window, "record", return_value="SUPER + T"):
+        with patch.object(self.window, "record", return_value="SUPER + U"):
             self.window.change_shortcut()
-        self.assertEqual(self.data()["shortcuts"], {"files": "SUPER + T"})
-        self.assertEqual(self.item("Files").text(1), "Super+T")
+        self.assertEqual(self.data()["shortcuts"], {"files": "SUPER + U"})
+        self.assertEqual(self.item("Files").text(1), "Super+U")
         self.choose("Files")
         self.assertIn("Kazeni’s choice is Super+E", self.window.shortcut_detail.text())
         self.window.reset_shortcut()
@@ -170,7 +173,7 @@ class PageTests(unittest.TestCase):
     def test_the_old_keys_go_once_the_desktop_has_reloaded(self):
         self.open("Shortcuts")
         self.choose("Files")
-        with patch.object(self.window, "record", return_value="SUPER + T"):
+        with patch.object(self.window, "record", return_value="SUPER + U"):
             self.window.change_shortcut()
         # Hyprland still has the keys from before: they are not shown as a second row.
         rows = [self.window.shortcut_tree.topLevelItem(g).child(c).text(0)
@@ -180,10 +183,10 @@ class PageTests(unittest.TestCase):
         # The desktop has reloaded.
         for bind in self.answers["binds"]:
             if bind["description"] == "Desktop: Files":
-                bind["key"] = "T"
+                bind["key"] = "U"
         self.window.refresh_binds(1)
         self.assertFalse(self.window.binds_behind)
-        self.assertEqual(self.item("Files").text(1), "Super+T")
+        self.assertEqual(self.item("Files").text(1), "Super+U")
 
     def test_keys_of_the_user_s_own_hyprland_lua_come_first(self):
         self.answers["binds"] += [{"description": "Your shortcuts: Mine", "modmask": 64, "key": "y", "keycode": 0},
@@ -201,7 +204,7 @@ class PageTests(unittest.TestCase):
 
     def test_reset_says_what_uses_the_usual_keys(self):
         self.file.parent.mkdir(parents=True)
-        data = {"shortcuts": {"files": "SUPER + T", "launcher": "SUPER + O"},
+        data = {"shortcuts": {"files": "SUPER + U", "launcher": "SUPER + O"},
                 "commands": [{"name": "Mine", "keys": "SUPER + E", "command": ["a"]},
                              {"name": "Run", "keys": "SUPER + Space", "command": ["b"]}]}
         self.file.write_text(json.dumps(data))
@@ -220,7 +223,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("Super+Space opens the search, and your shortcut Run uses it", self.window.feedback.text())
         self.assertEqual(self.file.read_text(), before)
         # Without the clash with the search, the others get their keys, and the page says which cannot.
-        data = {"shortcuts": {"files": "SUPER + T"}, "commands": [{"name": "Mine", "keys": "SUPER + E", "command": ["a"]}]}
+        data = {"shortcuts": {"files": "SUPER + U"}, "commands": [{"name": "Mine", "keys": "SUPER + E", "command": ["a"]}]}
         self.file.write_text(json.dumps(data))
         self.answers["binds"] = hyprland_binds(data)
         self.window.user_file_changed()
@@ -308,14 +311,14 @@ class PageTests(unittest.TestCase):
         self.open("Shortcuts")
         self.assertIn("cannot be read", self.window.shortcut_banner.text())
         self.choose("Files")
-        with patch.object(self.window, "record", return_value="SUPER + T"), \
+        with patch.object(self.window, "record", return_value="SUPER + U"), \
                 patch.object(QMessageBox, "question", return_value=CANCEL):
             self.window.change_shortcut()
         self.assertEqual(self.file.read_text(), '{"shortcuts": ')
-        with patch.object(self.window, "record", return_value="SUPER + T"), \
+        with patch.object(self.window, "record", return_value="SUPER + U"), \
                 patch.object(QMessageBox, "question", return_value=YES):
             self.window.change_shortcut()
-        self.assertEqual(self.data()["shortcuts"], {"files": "SUPER + T"})
+        self.assertEqual(self.data()["shortcuts"], {"files": "SUPER + U"})
         [copy] = self.file.parent.glob("settings.json.broken-*")
         # Both what the change did and where the copy is.
         self.assertIn("It works now.", self.window.feedback.text())
@@ -333,10 +336,10 @@ class PageTests(unittest.TestCase):
         self.assertIn(str(dotfiles), self.window.watcher.directories())
         self.open("Shortcuts")
         self.choose("Files")
-        with patch.object(self.window, "record", return_value="SUPER + T"):
+        with patch.object(self.window, "record", return_value="SUPER + U"):
             self.window.change_shortcut()
         self.assertTrue(self.file.is_symlink())
-        self.assertEqual(json.loads(real.read_text())["shortcuts"], {"lock": "SUPER + ALT + L", "files": "SUPER + T"})
+        self.assertEqual(json.loads(real.read_text())["shortcuts"], {"lock": "SUPER + ALT + L", "files": "SUPER + U"})
         # Removing the file that the link points to shows Kazeni's keys again.
         real.unlink()
         self.window.user_file_changed()
@@ -349,9 +352,9 @@ class PageTests(unittest.TestCase):
         self.window.user_file_changed()
         self.assertEqual(self.item("Lock the screen").text(1), "Super+Alt+L")
         self.choose("Files")
-        with patch.object(self.window, "record", return_value="SUPER + T"):
+        with patch.object(self.window, "record", return_value="SUPER + U"):
             self.window.change_shortcut()
-        self.assertEqual(self.data(), {"version": 1, "shortcuts": {"lock": "SUPER + ALT + L", "files": "SUPER + T"},
+        self.assertEqual(self.data(), {"version": 1, "shortcuts": {"lock": "SUPER + ALT + L", "files": "SUPER + U"},
                                        "mine": 1})
 
     def test_keyboard_and_pointer(self):

@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Build the installed desktop's portal in the Arch builder after builder-setup.
+# Usage: build-portal SOURCE OUTPUT
+set -euo pipefail
+[[ -f /.dockerenv || -f /run/.containerenv ]] && [[ $EUID == 0 && $# == 2 ]]
+source=$1 output=$2
+work=$(mktemp -d /var/tmp/kazeni-portal.XXXXXX)
+trap 'rm -rf --one-file-system "$work"' EXIT
+cp "$source"/packaging/portal/{PKGBUILD,window-capture.patch} "$work/"
+pacman -S --noconfirm --needed base-devel cmake ninja hyprwayland-scanner wayland-protocols xdg-desktop-portal-hyprland
+chmod 755 "$work"
+chown -R nobody "$work"
+cd "$work"
+runuser -u nobody -- env HOME="$work" PACKAGER='Kazeni OS <https://kazenios.org>' \
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}" makepkg --noconfirm
+install -m644 -t "$output" kazeni-portal-hyprland-*.pkg.tar.zst

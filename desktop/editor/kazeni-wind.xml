@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="kazeni-wind" name="Kazeni Wind" version="1.0" parent-scheme="Adwaita-dark">
+  <metadata>
+    <property name="variant">dark</property>
+  </metadata>
+  <style name="text" foreground="#f7f2e7" background="#131a1c"/>
+  <style name="selection" foreground="#131a1c" background="#ffb17a"/>
+  <style name="cursor" foreground="#ffb17a"/>
+  <style name="current-line" background="#293140"/>
+  <style name="line-numbers" foreground="#aab5c5" background="#131a1c"/>
+  <style name="def:comment" foreground="#aab5c5"/>
+  <style name="def:keyword" foreground="#ffb17a" bold="true"/>
+  <style name="def:string" foreground="#92d8bd"/>
+  <style name="def:type" foreground="#6ab2bb"/>
+</style-scheme>

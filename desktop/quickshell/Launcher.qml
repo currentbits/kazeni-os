@@ -5,8 +5,8 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import "search.js" as Search
 
-// Keyboard launcher: type to filter, arrows to select, Enter to run,
-// Escape to dismiss. Kazeni actions first, then installed applications.
+// Command menu: type to filter, arrows to select, Enter to run,
+// and Ctrl+Tab to change category.
 // The same list shows agent commands, the clipboard history and all shortcuts.
 Rectangle {
     id: root
@@ -15,6 +15,7 @@ Rectangle {
     property string view: "launcher"
     readonly property bool agentsOnly: view === "agents"
     readonly property bool appList: view === "launcher"
+    property string category: "All"
     property string query: ""
     property var commands: []
     property bool checking: true
@@ -72,7 +73,9 @@ Rectangle {
     property int current: 0
     readonly property string needle: query.trim().toLowerCase()
     readonly property int rowHeight: agentsOnly ? 44 : 40
-    readonly property int visibleRows: appList ? 9 : Math.max(3, Math.min(view === "shortcuts" ? 14 : 10, Math.floor((Screen.height * 0.8 - 155) / rowHeight)))
+    readonly property int visibleRows: Math.max(1, Math.min(
+        appList ? 9 : view === "shortcuts" ? 14 : 10,
+        Math.floor((Screen.height * 0.8 - 155) / rowHeight)))
 
     // Detect installation mode before surfacing either setup action.
     property string setupMode: ""
@@ -101,6 +104,7 @@ Rectangle {
             return [];
         const list = [
             {
+                category: "Applications",
                 title: "Terminal",
                 sub: "foot",
                 glyph: "terminal",
@@ -108,6 +112,7 @@ Rectangle {
                 run: () => Kazeni.terminal()
             },
             {
+                category: "Applications",
                 title: "Files",
                 sub: "Thunar file manager",
                 glyph: "files",
@@ -115,6 +120,7 @@ Rectangle {
                 run: () => Kazeni.files()
             },
             {
+                category: "Settings",
                 title: "Control centre",
                 sub: "Theme, volume and Kitsu",
                 glyph: "settings",
@@ -123,20 +129,51 @@ Rectangle {
             }
         ];
         list.push({
+            category: "Tools",
+            title: "Drop-down terminal",
+            sub: "Show or hide the same session",
+            glyph: "terminal",
+            keywords: "dropdown shell console foot",
+            run: () => Hyprland.dispatch('kazeni_shortcut("Desktop: Drop-down terminal")')
+        }, {
+            category: "Tools",
             title: "Agent commands",
             sub: "Super+A",
             glyph: "pulse",
             keywords: "agents command palette sessions mcp mission control t3 code solenta",
             run: () => Kazeni.reopen("agents")
         }, {
+            category: "Tools",
             title: "Desktop overview",
             sub: "Super+Tab",
             glyph: "app",
             keywords: "windows workspaces switch",
             run: () => Kazeni.reopen("overview")
+        }, {
+            category: "Tools",
+            title: "Notifications",
+            sub: "Super+N",
+            glyph: "bell",
+            keywords: "notification history do not disturb",
+            run: () => Kazeni.reopen("notifications")
+        }, {
+            category: "Tools",
+            title: "Calendar",
+            sub: "Browse months and find today",
+            glyph: "calendar",
+            keywords: "date day week month year clock",
+            run: () => Kazeni.reopen("calendar")
         });
         if (!Host.agentGuest)
             list.push({
+                category: "Tools",
+                title: "Scratchpad",
+                sub: "Quick notes on this computer",
+                glyph: "note",
+                keywords: "write text jot memo notepad",
+                run: () => Kazeni.reopen("scratchpad")
+            }, {
+                category: "Tools",
                 title: "Clipboard history",
                 sub: "Super+Shift+V",
                 glyph: "clipboard",
@@ -144,6 +181,7 @@ Rectangle {
                 run: () => Kazeni.reopen("clipboard")
             });
         list.push({
+            category: "Tools",
             title: "Keyboard shortcuts",
             sub: "Super+F1",
             glyph: "keyboard",
@@ -154,36 +192,76 @@ Rectangle {
                 ["window", "Screenshot of the active window", "Super+Print Screen"],
                 ["screen", "Screenshot of the whole screen", "Shift+Print Screen"]])
             list.push({
+                category: "Tools",
                 title: title,
                 sub: keys,
                 glyph: "image",
                 keywords: "capture print picture snip region",
-                hidden: mode !== "area",
+                hiddenInAll: mode !== "area",
                 run: () => Kazeni.screenshot(mode)
             });
+        if (Recording.available)
+            list.push({
+                category: "Tools",
+                title: Recording.active ? "Stop recording" : "Record screen",
+                sub: "Super+Shift+R",
+                glyph: "image",
+                keywords: "recording video capture area window monitor system sound microphone",
+                run: () => Recording.active ? Recording.stop() : Kazeni.reopen("record")
+            });
+        for (const drive of Drives.list) {
+            const id = drive.id;
+            list.push({
+                category: "System",
+                title: (drive.mounted ? "Show " : "Open ") + drive.name,
+                sub: "USB drive, " + drive.sizeText,
+                glyph: "drive",
+                keywords: "usb drive stick disk memory card mount files " + drive.model,
+                run: () => Drives.open(id)
+            }, {
+                category: "System",
+                title: "Remove " + drive.name + " safely",
+                explicitSelection: true,
+                sub: "USB drive, " + drive.sizeText,
+                glyph: "drive",
+                keywords: "usb drive stick disk memory card eject unmount unplug " + drive.model,
+                run: () => Drives.remove(id)
+            });
+        }
         if (root.systemSettingsAvailable)
             list.push({
+                category: "Settings",
                 title: "System settings",
                 sub: "Wi-Fi, Bluetooth, audio, display and recovery",
                 glyph: "settings",
                 keywords: "network wireless display monitor sound update recovery checkpoint diagnostics hardware appearance wallpaper",
                 run: () => Kazeni.run(["kazeni-settings"])
             }, ...Search.PAGES.map(entry => ({
+                category: "Settings",
                 title: entry.title || entry.page,
                 sub: "System settings",
                 glyph: entry.glyph,
                 keywords: entry.keywords,
-                hidden: true,
+                hiddenInAll: true,
                 run: () => Kazeni.run(["kazeni-settings", entry.page])
             })));
         if (root.systemSettingsAvailable)
             list.push({
+                category: "Applications",
+                title: "Web apps",
+                sub: "Save websites as apps or manage shortcuts",
+                glyph: "globe",
+                keywords: "chromium browser site add remove window",
+                run: () => Kazeni.run(["kazeni-web-apps"])
+            }, {
+                category: "Applications",
                 title: "Kazeni Store",
                 sub: "Discover apps and manage Arch packages",
                 glyph: "files",
                 keywords: "applications software store pacman packages install remove",
                 run: () => Kazeni.run(["kazeni-store"])
             }, {
+                category: "Applications",
                 title: "Add your apps",
                 sub: "LibreOffice, Thunderbird, GIMP, Signal and more",
                 glyph: "files",
@@ -192,6 +270,7 @@ Rectangle {
             });
         if (root.systemSettingsAvailable && Updates.ready)
             list.push({
+                category: "System",
                 title: "See the new release",
                 sub: Updates.label,
                 glyph: "update",
@@ -199,15 +278,19 @@ Rectangle {
                 run: () => Updates.open()
             });
         if (root.setupMode === "install")
-            list.push({
+            // Keep the installer visible on the live desktop, just after Terminal.
+            list.splice(1, 0, {
+                category: "System",
                 title: "Install Kazeni",
-                sub: "Offline installation on a blank disk",
+                explicitSelection: true,
+                sub: "Install offline and erase the selected disk",
                 glyph: "settings",
                 keywords: "install setup disk",
                 run: () => Kazeni.run(["kazeni-setup"])
             });
         if (root.setupMode === "welcome")
             list.push({
+                category: "Settings",
                 title: "Welcome to Kazeni",
                 sub: "Personalize your desktop with Kitsu",
                 glyph: "settings",
@@ -217,6 +300,7 @@ Rectangle {
         for (const n of Theme.names) {
             const name = n;
             list.push({
+                category: "Settings",
                 title: "Theme: " + name,
                 sub: name === Theme.name ? "Current theme" : Theme.noteOf(name),
                 glyph: "palette",
@@ -225,84 +309,98 @@ Rectangle {
             });
         }
         list.push({
+            category: "Settings",
             title: Settings.showKitsu ? "Hide Kitsu" : "Show Kitsu",
             sub: "Fox companion on the desktop",
             glyph: Settings.showKitsu ? "eyeOff" : "eye",
             keywords: "fox companion assistant kitsu",
             run: () => Kazeni.setKitsuVisible(!Settings.showKitsu)
         }, {
+            category: "Tools",
             title: "Kitsu",
             sub: Agent.present ? "Agent " + Agent.label.toLowerCase() : "Assistant status",
             glyph: "pulse",
             keywords: "assistant agents fox",
             run: () => Kazeni.reopen("kitsu")
         }, {
+            category: "Settings",
             title: Settings.reduceMotion ? "Allow motion" : "Reduce motion",
             sub: "Shell animations",
             glyph: "pulse",
             keywords: "accessibility animation motion",
-            hidden: true,
+            hiddenInAll: true,
             run: () => Settings.reduceMotion = !Settings.reduceMotion
         }, {
+            category: "Settings",
             title: Volume.muted ? "Unmute" : "Mute",
             sub: "Sound",
             glyph: Volume.muted ? "volume" : "mute",
             keywords: "volume audio silence",
-            hidden: true,
+            hiddenInAll: true,
             run: () => Volume.keyMute()
         }, {
+            category: "Settings",
             title: Volume.microphoneMuted ? "Unmute the microphone" : "Mute the microphone",
             sub: "Sound",
             glyph: Volume.microphoneMuted ? "microphone" : "microphoneOff",
             keywords: "audio input",
-            hidden: true,
+            hiddenInAll: true,
             run: () => Volume.keyMicrophone()
         }, {
+            category: "System",
             title: "Reload Hyprland configuration",
+            explicitSelection: true,
             sub: "hyprctl reload",
             glyph: "refresh",
             keywords: "hyprland config reload own personal shortcuts",
-            hidden: true,
+            hiddenInAll: true,
             run: () => Quickshell.execDetached(["hyprctl", "reload"])
         });
         if (root.systemSettingsAvailable)
             list.push({
+                category: "System",
                 title: "Lock the screen",
+                explicitSelection: true,
                 sub: "Super+L",
                 glyph: "lock",
                 keywords: "session secure away",
-                hidden: true,
+                hiddenInAll: true,
                 run: () => Quickshell.execDetached(["/usr/share/kazeni/session/lock"])
             });
         // After the lock, so that "lo" and Enter end no session.
         list.push({
+            category: "System",
             title: "Log out",
+            explicitSelection: true,
             sub: "Exit the Hyprland session",
             glyph: "logout",
             keywords: "logout exit quit session sign out",
-            hidden: true,
+            hiddenInAll: true,
             run: () => Hyprland.dispatch("hl.dsp.exit()")
         });
         if (!Host.agentGuest)
             list.push({
+                category: "Settings",
                 title: Settings.nightLight ? "Turn night light off" : "Turn night light on",
                 sub: "Warmer colours",
                 glyph: "moon",
                 keywords: "blue evening warm display",
-                hidden: true,
+                hiddenInAll: true,
                 run: () => Settings.nightLight = !Settings.nightLight
             });
         if (Quickshell.screens.length > 1)
             list.push({
+                category: "System",
                 title: "Move the window to the next monitor",
                 sub: "Super+Alt+arrow",
                 glyph: "desktop",
                 keywords: "display screen",
-                hidden: true,
+                hiddenInAll: true,
                 run: () => Hyprland.dispatch('hl.dsp.window.move({ monitor = "+1" })')
             });
         if (Agent.canControl)
             list.splice(list.findIndex(it => it.title === "Kitsu") + 1, 0, {
+                category: "Tools",
                 title: Agent.pauseRequested || Agent.phase === "paused" ? "Resume agent" : "Pause agent",
                 sub: "Applies before the agent's next command",
                 glyph: Agent.pauseRequested || Agent.phase === "paused" ? "play" : "pause",
@@ -328,6 +426,7 @@ Rectangle {
                 continue;
             const entry = e;
             out.push({
+                category: "Applications",
                 title: e.name || e.id,
                 sub: e.genericName || e.comment || "",
                 source: e.icon ? Quickshell.iconPath(e.icon, true) : "",
@@ -385,27 +484,35 @@ Rectangle {
     })
 
     readonly property var results: {
-        const q = needle;
         const all = view === "agents" ? agentActions : view === "clipboard" ? clips
             : view === "shortcuts" ? shortcuts : builtins.concat(apps);
-        const scored = [];
-        for (let i = 0; i < all.length; i++) {
-            const s = q !== "" ? Search.score(all[i], q) : all[i].hidden ? -1 : 1;
-            if (s >= 0)
-                scored.push({
-                    s: s + (all[i].builtin ? 5 : 0),
-                    i: i,
-                    it: all[i]
-                });
-        }
-        scored.sort((a, b) => (b.s - a.s) || (a.i - b.i));
-        return scored.slice(0, 80).map(x => x.it);
+        return Search.results(all, needle, appList ? category : "All", appList ? all.length : 80);
+    }
+
+    function chooseCategory(name) {
+        category = name;
+        input.forceActiveFocus();
+    }
+
+    function cycleCategory(delta) {
+        const categories = Search.CATEGORIES;
+        const index = categories.indexOf(category);
+        chooseCategory(categories[(index + delta + categories.length) % categories.length]);
     }
 
     function move(delta) {
         if (results.length === 0)
             return;
-        current = (current + delta + results.length) % results.length;
+        const start = current < 0 && delta < 0 ? 0 : current;
+        current = (start + delta + results.length) % results.length;
+        list.positionViewAtIndex(current, ListView.Contain);
+    }
+
+    // Paging stops at the ends. Arrow keys and Tab continue to wrap.
+    function page(direction) {
+        if (!results.length)
+            return;
+        current = Search.pageIndex(current, direction, visibleRows, results.length);
         list.positionViewAtIndex(current, ListView.Contain);
     }
 
@@ -424,17 +531,25 @@ Rectangle {
 
     function pointAt(index, at) {
         const moved = pointer.x >= 0 && Math.abs(at.x - pointer.x) + Math.abs(at.y - pointer.y) > 2;
-        if (moved)
+        if (moved && !results[index]?.explicitSelection)
             current = index;
         if (moved || pointer.x < 0)
             pointer = at;
     }
 
-    onNeedleChanged: current = 0
+    onNeedleChanged: {
+        if (!appList)
+            current = 0;
+    }
+    onResultsChanged: {
+        if (appList)
+            current = Search.defaultIndex(results);
+    }
     onViewChanged: {
         input.clear();
         checking = true;
-        current = 0;
+        category = "All";
+        current = appList ? Search.defaultIndex(results) : 0;
     }
 
     width: Math.min(view === "shortcuts" ? 760 : agentsOnly ? 628 : 580, parent.width - 32)
@@ -517,6 +632,12 @@ Rectangle {
                         : root.view === "shortcuts" ? "Search keyboard shortcuts" : "Search Kazeni"
 
                     Keys.onPressed: event => {
+                        if (root.appList && (event.modifiers & Qt.ControlModifier)
+                                && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+                            root.cycleCategory(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
+                            event.accepted = true;
+                            return;
+                        }
                         switch (event.key) {
                         case Qt.Key_Down:
                             root.move(1);
@@ -531,14 +652,15 @@ Rectangle {
                             root.move(-1);
                             break;
                         case Qt.Key_PageDown:
-                            root.move(Math.min(root.visibleRows, Math.max(1, root.results.length - 1 - root.current)));
+                            root.page(1);
                             break;
                         case Qt.Key_PageUp:
-                            root.move(-Math.min(root.visibleRows, root.current));
+                            root.page(-1);
                             break;
                         case Qt.Key_Return:
                         case Qt.Key_Enter:
-                            root.activate(root.current);
+                            if (!event.isAutoRepeat || !root.appList)
+                                root.activate(root.current);
                             break;
                         case Qt.Key_Escape:
                             Kazeni.close();
@@ -559,6 +681,16 @@ Rectangle {
                     font.pixelSize: 16
                     font.weight: Font.Medium
                 }
+            }
+
+            BarButton {
+                visible: input.text.length > 0
+                label: "Clear search"
+                onClicked: {
+                    input.clear();
+                    input.forceActiveFocus();
+                }
+                Icon { name: "close"; size: 15; color: Theme.muted }
             }
 
             Rectangle {
@@ -586,6 +718,59 @@ Rectangle {
             }
         }
 
+        RowLayout {
+            visible: root.appList
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            Layout.bottomMargin: 8
+            spacing: 4
+
+            Repeater {
+                model: Search.CATEGORIES
+                delegate: Rectangle {
+                    id: chip
+                    required property string modelData
+                    readonly property bool selected: root.category === modelData
+
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: label.implicitWidth + 18
+                    Layout.minimumWidth: 0
+                    implicitHeight: 28
+                    radius: Theme.radius
+                    color: selected ? Theme.accentWash : mouse.containsMouse ? Theme.lift : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.anim * 0.75 } }
+                    border.width: selected ? 1 : 0
+                    border.color: Theme.edge
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    Accessible.onPressAction: root.chooseCategory(modelData)
+
+                    KText {
+                        id: label
+                        anchors.fill: parent
+                        anchors.leftMargin: 3
+                        anchors.rightMargin: 3
+                        horizontalAlignment: Text.AlignHCenter
+                        text: chip.modelData
+                        color: chip.selected ? Theme.accent : Theme.muted
+                        font.pixelSize: 12
+                    }
+
+                    MouseArea {
+                        id: mouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.chooseCategory(chip.modelData)
+                    }
+                }
+            }
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: 12
@@ -601,6 +786,7 @@ Rectangle {
             implicitHeight: Math.max(1, Math.min(root.results.length, root.visibleRows)) * root.rowHeight
             clip: true
             model: root.results
+            onModelChanged: if (root.appList) positionViewAtBeginning()
             currentIndex: root.current
             boundsBehavior: Flickable.StopAtBounds
             highlightFollowsCurrentItem: false
@@ -705,6 +891,32 @@ Rectangle {
                 text: root.view === "clipboard" && Clipboard.history.length === 0 ? "Text that you copy appears here"
                     : !root.appList && root.view !== "clipboard" && root.checking ? "Loading…" : "No matches"
                 color: Theme.muted
+            }
+        }
+
+        RowLayout {
+            visible: root.appList
+            Layout.fillWidth: true
+            Layout.leftMargin: 18
+            Layout.rightMargin: 18
+            Layout.topMargin: 4
+            Layout.bottomMargin: 12
+            spacing: 12
+            KText {
+                Layout.fillWidth: true
+                text: root.current < 0 && root.results.length
+                    ? "Press ↓ to select before Enter"
+                    : root.width < 440 ? "↑ ↓  Select     Enter  Run"
+                    : "Ctrl+Tab  Categories     ↑ ↓  Select     Enter  Run"
+                color: Theme.muted
+                font.pixelSize: 12
+            }
+            KText {
+                visible: root.results.length > root.visibleRows && root.current >= 0
+                text: (root.current + 1) + " / " + root.results.length
+                color: Theme.muted
+                font.family: Theme.mono
+                font.pixelSize: 11
             }
         }
 

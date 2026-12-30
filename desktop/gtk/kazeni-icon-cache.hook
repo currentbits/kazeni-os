@@ -1,0 +1,15 @@
+# Run after the standard icon cache hook so GTK 3 can load the fallback's
+# pixels from the cache without opening the PNG through glycin.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = kazeni-desktop
+Target = adwaita-icon-theme
+Target = adwaita-icon-theme-legacy
+Target = gtk-update-icon-cache
+
+[Action]
+Description = Caching the Kazeni GTK fallback icon...
+When = PostTransaction
+Exec = /usr/bin/gtk-update-icon-cache -f --include-image-data /usr/share/icons/Kazeni

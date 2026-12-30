@@ -341,6 +341,10 @@ class Iso(unittest.TestCase):
             subprocess.run(["git", "-C", repo, *command], check=True)
         root = root_files(**package("kazeni-desktop", {"/usr/share/kazeni/store/x/icon.png": b"png"},
                                     "LicenseRef-Kazeni-Development", URL=""),
+                          **package("kazeni-portal-hyprland", {
+                              "/usr/lib/kazeni/xdg-desktop-portal-hyprland": b"portal",
+                              "/usr/share/licenses/kazeni-portal-hyprland/LICENSE": b"license",
+                          }, "BSD-3-Clause"),
                           **package("wifi", {"/usr/lib/firmware/wifi.bin": b"1"}, "custom"), **{"/opt/kazeni/F.ttf": b"font"})
         command = [sys.executable, ROOT / "scripts/release-check.py", "--repo", repo, "--inventory", self.root / "out", "--iso"]
         result = subprocess.run([*command, self.build(root)], capture_output=True, text=True)
@@ -350,7 +354,10 @@ class Iso(unittest.TestCase):
         rows = {row["name"]: row for row in value["packages"]}
         self.assertEqual({name: (row["origin"], row["attention"], row["installed"]) for name, row in rows.items()}, {
             "kazeni-desktop": ("Kazeni", ["custom"], True), "linux": ("Arch (core)", ["copyleft"], True),
+            "kazeni-portal-hyprland": ("Kazeni", [], True),
             "tree": ("Arch (extra)", ["copyleft"], False), "wifi": ("Kazeni", ["custom", "firmware"], True)})
+        self.assertEqual(rows["kazeni-portal-hyprland"]["licence_files"],
+                         ["/usr/share/licenses/kazeni-portal-hyprland/LICENSE"])
         self.assertEqual({asset["path"]: asset["kind"] for asset in value["assets"]}, {
             "/opt/kazeni/F.ttf": "font", "/usr/share/kazeni/store/x/icon.png": "image",
             "/usr/local/share/kazeni/offline/tree.pkg.tar.zst": "package"})

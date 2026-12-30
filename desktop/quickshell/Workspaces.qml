@@ -8,6 +8,7 @@ Item {
     id: root
 
     property var monitor: null
+    property int cellWidth: 30
 
     readonly property int activeId: (monitor && monitor.activeWorkspace) ? monitor.activeWorkspace.id : (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
     readonly property var occupied: {
@@ -24,72 +25,107 @@ Item {
         return ids;
     }
     readonly property int count: Math.min(10, Math.max(4, activeId, ...occupied))
+    readonly property var workspaceIds: {
+        const ids = Array.from({ length: count }, (_, index) => index + 1);
+        for (const id of [...occupied, activeId]) {
+            if (id > 10 && !ids.includes(id))
+                ids.push(id);
+        }
+        return ids.sort((a, b) => a - b);
+    }
 
     implicitWidth: row.implicitWidth
     implicitHeight: Theme.barHeight
 
-    Row {
-        id: row
-        height: parent.height
+    Flickable {
+        id: viewport
+        anchors.fill: parent
+        contentWidth: row.width
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
 
-        Repeater {
-            model: root.count
+        function revealActive() {
+            const index = root.workspaceIds.indexOf(root.activeId);
+            if (index < 0)
+                return;
+            const x = index * root.cellWidth;
+            contentX = Math.max(0, Math.min(contentWidth - width,
+                Math.max(x + root.cellWidth - width, Math.min(contentX, x))));
+        }
 
-            delegate: Item {
-                id: cell
+        onWidthChanged: revealActive()
+        onContentWidthChanged: revealActive()
 
-                required property int index
-                readonly property int wsId: index + 1
-                readonly property bool active: wsId === root.activeId
-                readonly property bool used: root.occupied.indexOf(wsId) >= 0
+        Connections {
+            target: root
+            function onActiveIdChanged() { viewport.revealActive(); }
+            function onWorkspaceIdsChanged() { viewport.revealActive(); }
+        }
 
-                width: 30
-                height: row.height
+        Row {
+            id: row
+            height: viewport.height
 
-                Accessible.role: Accessible.Button
-                Accessible.name: "Workspace " + wsId + (active ? ", active" : "")
-                Accessible.onPressAction: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+            Repeater {
+                model: root.workspaceIds
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: cell.active ? Theme.accentTint : (hit.containsMouse ? Theme.hover : "transparent")
-                    Behavior on color {
-                        ColorAnimation {
-                            duration: Theme.anim
+                delegate: Item {
+                    id: cell
+
+                    required property int modelData
+                    readonly property int wsId: modelData
+                    readonly property bool active: wsId === root.activeId
+                    readonly property bool used: root.occupied.indexOf(wsId) >= 0
+
+                    width: root.cellWidth
+                    height: row.height
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Workspace " + wsId + (active ? ", active" : "")
+                    Accessible.onPressAction: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+
+                    Rectangle {
+                        anchors.fill: parent
+                        color: cell.active ? Theme.accentTint : (hit.containsMouse ? Theme.hover : "transparent")
+                        Behavior on color {
+                            ColorAnimation {
+                                duration: Theme.anim
+                            }
                         }
                     }
-                }
 
-                Text {
-                    anchors.centerIn: parent
-                    text: cell.wsId
-                    font.family: Theme.mono
-                    font.pixelSize: 13
-                    font.weight: Font.DemiBold
-                    color: cell.active ? Theme.accent : (cell.used ? Theme.text : Theme.muted)
-                    opacity: cell.active || cell.used ? 1 : 0.7
-                }
+                    Text {
+                        anchors.centerIn: parent
+                        text: cell.wsId
+                        font.family: Theme.mono
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: cell.active ? Theme.accent : (cell.used ? Theme.text : Theme.muted)
+                        opacity: cell.active || cell.used ? 1 : 0.7
+                    }
 
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: cell.active ? parent.width * 0.8 : 0
-                    height: 2
-                    color: Theme.accent
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: Theme.anim
-                            easing.type: Easing.OutCubic
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: cell.active ? parent.width * 0.8 : 0
+                        height: 2
+                        color: Theme.accent
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Theme.anim
+                                easing.type: Easing.OutCubic
+                            }
                         }
                     }
-                }
 
-                MouseArea {
-                    id: hit
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+                    MouseArea {
+                        id: hit
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+                    }
                 }
             }
         }

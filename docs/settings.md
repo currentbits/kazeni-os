@@ -68,7 +68,15 @@ Choose **Wind**, **Orbit** or **Porcelain** to change the shell colors. Select a
 
 These preferences are saved per user in `${XDG_STATE_HOME:-~/.local/state}/kazeni/shell.json`. The Control centre uses the same theme, Kitsu and motion preferences. They are not part of the [settings file](#the-settings-file).
 
-New accounts receive dark GTK 3 controls and the Manrope font. Mission Control, Setup, Store and System settings share dark menus, tooltips and dialogs. Native application colors stay consistent when changing the shell wallpaper and theme. Applications with their own styles may override these defaults.
+The theme also sets the colours of notifications, new Terminal windows, Text Editor and the [lock screen](session.md#sign-in). A pinned wallpaper changes the desktop background only. An open terminal keeps its colours and running commands, including when you hide and show the drop-down terminal.
+
+You can keep your own settings.
+
+- **Terminal.** Kazeni updates the stock Foot profile and profiles it generated. It leaves an edited or linked `~/.config/foot/foot.ini` alone.
+- **Text Editor.** Choose a colour scheme outside the Kazeni set to keep it through theme changes. Choose a Kazeni scheme to follow the desktop again.
+- **Lock screen.** Your own `~/.config/hypr/hyprlock.conf` takes precedence. The sign-in screen stays on Orbit.
+
+New accounts receive dark GTK 3 controls and the Manrope font. Mission Control, Setup, Store and System settings keep their shared dark menus, tooltips and dialogs across themes.
 
 ## Keyboard and region
 
@@ -88,13 +96,33 @@ The page uses `kazeni-region`, a small helper that runs through `sudo` with the 
 
 The keyboard is changed last. The helper loads the keymap from inside the new boot image before that image replaces the old one. If it is missing, or if the image cannot be built, the old image and keyboard stay. When a change fails halfway, the page shows what changed and what did not. A keyboard change that was cut off, for example by a power failure, is finished or undone at the next start by `kazeni-region-repair.service`. The page offers the same.
 
+## Firewall
+
+Open **Firewall** in System settings. It is on after a new installation. An update from an older version leaves it off to preserve access such as SSH. A notice opens the page so you can turn it on when ready.
+
+Choose **Add an exception** to allow a port or port range over TCP or UDP. The SSH and Mission Control peer presets fill in their usual ports. Check the port your program uses. **This network** allows addresses in a subnet directly connected to the incoming interface, as set up by NetworkManager. **Tailscale only** allows connections through the standard Tailscale interface. **Everyone** includes any network that can reach the computer. Changing the firewall requires a local administrator password.
+
+The firewall checks incoming connections to this computer. Local connections and replies to outgoing traffic still work. Other firewalls can also block a connection. If Kazeni cannot read its firewall settings, it applies its default policy with no exceptions. Choose **Restore default rules** to replace the damaged settings.
+
+## Printers
+
+Open **Printers** in System settings. For a modern USB printer, plug it in and choose **Find printers**. For a modern network printer, connect it to the same network and choose **Find printers**. Choose the printer, give it a name and select **Add**. Use **Make default** or **Print test page** on the installed printer. The page shows waiting jobs and lets you cancel one. Managing queues requires a local printing administrator. You can cancel your own jobs. USB printing still needs a physical trial.
+
+With the [firewall](#firewall) on, choose **Allow printer discovery** on its page before looking for a network printer. This opens local multicast DNS on UDP port 5353. Keep it on for printers added through discovery. CUPS keeps the printer's advertised hostname and looks it up when it connects. The printer can get another IP address on that network as long as it keeps the same hostname. Discovery relies on multicast reaching both devices. It does not go through Tailscale or normally cross routers or guest Wi-Fi networks.
+
+Choose **Add by address** to print without enabling discovery. Enter the printer's hostname, IP address or full IPP address. A queue using a numeric address needs to be added again when that address changes. Use a reserved address or a hostname that stays current in your network's DNS if you prefer manual setup.
+
+CUPS listens on a local socket. It starts when an app asks for a printer or sends a job. **Gutenprint in Store** and **HP drivers in Store** open the official packages for older models. After installing a driver, use `lpinfo -m` to find the model and [CUPS printer administration](https://openprinting.github.io/cups/doc/admin.html) to add its queue.
+
 ## Hardware diagnostics
 
-Settings begins a local check automatically on launch. Open **Hardware** to see graphics acceleration availability, missing kernel drivers, Wi-Fi and Bluetooth detection, the default PipeWire audio output and system disk space. Open the page again or choose **Check again** after plugging in a device or changing its settings.
+Settings begins a local check automatically on launch. Open **Hardware** to see graphics acceleration availability, missing kernel drivers, PCI firmware evidence, Wi-Fi and Bluetooth detection, the default PipeWire audio output and system disk space. Open the page again or choose **Check again** after plugging in a device or changing its settings.
 
 The checks run with your desktop user’s permissions and make no device or system changes. The summary contains no network names, device addresses or serial numbers. It checks device availability without measuring performance or testing playback, pairing or internet access. Run `kazeni-hardware --diagnostics` for the same summary in JSON.
 
-Select **Qualification report…** to review virtualization detection, UEFI, CPU, memory, graphics and drivers, KVM, storage, and network and audio capabilities. Use **Save JSON…** to write the report to a file you choose. To collect an equivalent report from the live ISO, or to run the physical test procedure, see [Hardware qualification](hardware.md).
+The PCI firmware check looks for detected devices that match the drivers named in the image build warnings. It distinguishes a firmware load attempt that failed during this boot from a possibly missing file, a bound driver and an unknown result. A failed attempt can precede a successful retry or fallback. See [PCI driver firmware](hardware.md#pci-driver-firmware) for the status details.
+
+Select **Qualification report…** to review virtualization detection, UEFI, CPU, memory, graphics and drivers, PCI firmware, KVM, storage, and network and audio capabilities. Use **Save JSON…** to write the report to a file you choose. To collect an equivalent report from the live ISO, or to run the physical test procedure, see [Hardware qualification](hardware.md).
 
 ## Updates and recovery
 

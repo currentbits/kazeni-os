@@ -1664,7 +1664,7 @@ gpg: key F6F09CB03D9A9539: new key but contains no user ID - skipped\n"""
         folder, target = self.root / "out", self.root / "installed"
         folder.mkdir()
         target.mkdir()
-        iso = guest_iso.write(folder / "kazeni-0.53.0-x86_64.iso")
+        iso = guest_iso.write(folder / "kazeni-0.55.1-x86_64.iso")
         (target / "guest.iso").write_bytes(b"old")
 
         def sign(key="good"):
@@ -1685,7 +1685,7 @@ gpg: key F6F09CB03D9A9539: new key but contains no user ID - skipped\n"""
         sign()
         with self.assertRaisesRegex(update.UpdateError, "fingerprint is different"):
             replace(FINGERPRINT)
-        guest_iso.write(iso, "KAZENI 0.53.0, GUEST PROTOCOL 1", "2027010100000000")
+        guest_iso.write(iso, "KAZENI 0.55.1, GUEST PROTOCOL 1", "2027010100000000")
         with self.assertRaisesRegex(update.UpdateError, "does not match its checksum"):
             replace()
         guest_iso.write(iso, "KAZENI 9.0.0, GUEST PROTOCOL 99")

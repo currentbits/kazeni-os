@@ -36,7 +36,7 @@ python3 -m kazeni --repo /path/to/controller/project peers register build-worker
   /path/to/worker-public.pem WORKER_SHA256 --address 100.64.10.1 --port 9457
 ```
 
-Start the listener on the worker.
+Start the listener on the worker. If the [Kazeni firewall](settings.md#firewall) is on, add the **Mission Control peer** exception in System settings and set it to the listener's TCP port. Keep **Tailscale only** as the source.
 
 ```sh
 python3 -m kazeni --repo /path/to/worker/project peers serve --port 9457

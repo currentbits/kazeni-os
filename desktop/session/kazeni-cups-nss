@@ -1,0 +1,17 @@
+#!/bin/sh
+# Only CUPS and its backends need .local resolution. Preserve the system's NSS
+# rules for user and group lookup and its fallback for regular DNS names.
+set -eu
+dest=/run/kazeni-cups/nsswitch.conf
+tmp=$(mktemp "$dest.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+awk '
+    /^[[:space:]]*hosts[[:space:]]*:/ {
+        sub(/^[[:space:]]*hosts[[:space:]]*:/, "hosts: files mdns_minimal [NOTFOUND=return] ")
+        seen = 1
+    }
+    { print }
+    END { if (!seen) print "hosts: files mdns_minimal [NOTFOUND=return] dns" }
+' /etc/nsswitch.conf > "$tmp"
+chmod 644 "$tmp"
+mv -f -- "$tmp" "$dest"

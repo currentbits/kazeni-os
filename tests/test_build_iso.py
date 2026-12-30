@@ -10,6 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 DOCKER = r"""#!/bin/bash
 for word; do
     [[ $word == type=bind,src=*,dst=/src,readonly ]] && src=${word#type=bind,src=} && src=${src%,dst=/src,readonly}
+    if [[ $word == type=bind,src=*,dst=/local-firmware,readonly ]]; then
+        staged=${word#type=bind,src=}
+        staged=${staged%,dst=/local-firmware,readonly}
+        echo "staged $staged"
+        find "$staged" -type f -printf 'firmware %f\n'
+    fi
+    if [[ $word == type=bind,src=*,dst=/out ]]; then
+        echo "output $word"
+    fi
 done
 echo "tree $src"
 cd "$src" && find . -path ./.git -prune -o -path ./out -prune -o -type f -printf 'file %P %m\n' && cat words
@@ -110,6 +119,43 @@ class BuildIso(unittest.TestCase):
         code, seen, _ = self.build()
         self.assertNotEqual(code, 0)
         self.assertEqual(seen, "")
+
+    def test_private_firmware_stages_only_exact_files_and_uses_private_output(self):
+        firmware = self.root.parent / "local files"
+        firmware.mkdir()
+        names = {"renesas_usb_fw.mem", "wd719x-wcs.bin", "wd719x-risc.bin"}
+        for name in names | {"ignored.bin"}:
+            (firmware / name).write_bytes(b"fixture")
+        code, seen, said = self.build("--local-firmware", firmware)
+        self.assertEqual(code, 0)
+        self.assertIn("DO NOT REDISTRIBUTE", said)
+        self.assertIn(f"src={self.root}/out/local-firmware,dst=/out", seen)
+        self.assertEqual({line.removeprefix("firmware ") for line in seen.splitlines()
+                          if line.startswith("firmware ")}, names)
+        staged = Path(next(line.removeprefix("staged ") for line in seen.splitlines()
+                           if line.startswith("staged ")))
+        self.assertFalse(staged.is_relative_to(self.root))
+        self.assertFalse(staged.exists())
+
+    def test_private_firmware_rejects_empty_symlink_and_incomplete_inputs(self):
+        firmware = self.root.parent / "local"
+        firmware.mkdir()
+        renesas = firmware / "renesas_usb_fw.mem"
+        with self.subTest("no selected files"):
+            self.assertEqual(self.build("--local-firmware", firmware)[:2], (2, ""))
+        renesas.touch()
+        with self.subTest("empty file"):
+            self.assertEqual(self.build("--local-firmware", firmware)[:2], (2, ""))
+        renesas.unlink()
+        renesas.symlink_to(self.root / "words")
+        with self.subTest("symlink"):
+            self.assertEqual(self.build("--local-firmware", firmware)[:2], (2, ""))
+        renesas.unlink()
+        (firmware / "wd719x-wcs.bin").write_bytes(b"fixture")
+        with self.subTest("incomplete WD pair"):
+            code, seen, said = self.build("--local-firmware", firmware)
+            self.assertEqual((code, seen), (2, ""))
+            self.assertIn("requires both", said)
 
     def test_other_words_are_refused(self):
         code, seen, said = self.build("--chnaged")

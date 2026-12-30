@@ -18,7 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 try:
     from desktop import setup_ui
+    from PySide6.QtTest import QTest
     import setup_apps  # setup_ui puts its folder first on the path
+    CHECK_NETWORK = setup_apps.AppsPage.check_network
+    PLAN_CHOICE = setup_apps.AppsPage.plan_choice
     LISTS_AGE = setup_apps.lists_age  # the real one, before the tests replace it
 except ModuleNotFoundError as exc:
     if exc.name != "PySide6":
@@ -104,8 +107,66 @@ class AppsPage(unittest.TestCase):
         window.resize(1000, 700)
         setup_ui.QApplication.processEvents()
         self.assertTrue(window.art.isVisible())
-        first_start = self.window()
-        self.assertEqual(first_start.minimumWidth(), 720)
+
+    def first_start(self):
+        window = setup_ui.SetupWindow(True)
+        self.addCleanup(window.close)
+        app = self.app
+        # Apply the production styles to this window and its children. The shared
+        # QApplication can still hold thousands of widgets from other UI tests.
+        window.setStyleSheet((ROOT / "desktop/native.qss").read_text() + setup_ui.STYLE)
+        window.resize(640, 400)
+        window.show()
+        window.activateWindow()
+        app.processEvents()
+        return window
+
+    def test_first_start_keeps_actions_in_view_at_small_sizes(self):
+        window = self.first_start()
+        self.assertEqual((window.width(), window.height()), (640, 400))
+        self.assertFalse(window.art.isVisible())
+        self.assertTrue(window.next.isVisible())
+        self.assertTrue(window.rect().contains(window.next.mapTo(window, window.next.rect().bottomRight())))
+        scroll = window.form.verticalScrollBar()
+        self.assertGreater(scroll.maximum(), 0)
+        scroll.setValue(scroll.maximum())
+        shortcuts = window.form.widget().findChildren(setup_ui.QLabel, "shortcutKey")
+        self.assertEqual([key.text() for key in shortcuts], ["Super+Space", "Super+Return", "Super+F1"])
+        for key in shortcuts:
+            viewport = window.form.viewport()
+            self.assertTrue(viewport.rect().contains(key.mapTo(viewport, key.rect().bottomRight())))
+        window.resize(960, 630)
+        self.app.processEvents()
+        self.assertTrue(window.art.isVisible())
+
+    def test_keyboard_can_set_preferences_and_continue_to_the_app_offer(self):
+        window = self.first_start()
+        keys = setup_ui.Qt.Key
+        self.assertEqual(self.app.focusWidget().text(), "Wind")
+        QTest.keyClick(self.app.focusWidget(), keys.Key_Right)
+        self.assertEqual(window.themes.checkedButton().text(), "Orbit")
+        for control in (window.kitsu, window.motion, window.first_agent, window.back, window.next):
+            QTest.keyClick(self.app.focusWidget(), keys.Key_Tab)
+            self.assertIs(self.app.focusWidget(), control)
+            if control in (window.kitsu, window.motion):
+                QTest.keyClick(control, keys.Key_Space)
+        QTest.keyClick(window.next, keys.Key_Return)
+        self.assertEqual(window.page, "apps")
+        self.assertFalse(window.welcome_actions.isVisible())
+        self.assertEqual(json.loads((self.state / "shell.json").read_text()),
+                         {"theme": "Orbit", "showKitsu": False, "reduceMotion": True})
+        self.assertFalse(window.guide)
+        self.assertFalse((self.state / "welcome-complete").exists())
+        self.assertFalse((self.state / "apps-offered").exists())
+
+    def test_failed_welcome_save_is_visible_beside_the_actions(self):
+        window = self.first_start()
+        with patch.object(setup_ui, "atomic_write", side_effect=OSError("test failure")):
+            window.next.click()
+        self.assertEqual(window.page, "welcome")
+        self.assertTrue(window.error.isVisible())
+        self.assertIn("test failure", window.error.text())
+        self.assertTrue(window.rect().contains(window.error.mapTo(window, window.error.rect().bottomRight())))
 
     def test_the_offered_apps_are_ticked_except_obsidian_and_installed_basics_are_named(self):
         window = self.window()
@@ -279,6 +340,29 @@ class AppsPage(unittest.TestCase):
             window.check_network()
             window.check_network()
         start.assert_called_once()
+
+    def test_closing_stops_checks_before_their_answers_can_reach_deleted_controls(self):
+        window = self.window(apps=True)
+        start = setup_apps.QProcess.start
+
+        def slow_check(process, program, arguments):
+            start(process, "/usr/bin/sleep", ["15"])
+            self.assertTrue(process.waitForStarted(2000))
+
+        with patch.object(setup_apps.QProcess, "start", slow_check):
+            CHECK_NETWORK(window)
+            PLAN_CHOICE(window)
+        checks = window.form.widget().findChildren(setup_apps.QProcess)
+        self.assertEqual(len(checks), 2)
+        with patch.object(window, "network_checked") as network, patch.object(window, "planned_choice") as plan:
+            window.close()
+            for check in checks:
+                self.assertEqual(check.state(), setup_apps.QProcess.ProcessState.NotRunning)
+                check.errorOccurred.emit(setup_apps.QProcess.ProcessError.FailedToStart)
+            network.assert_not_called()
+            plan.assert_not_called()
+        self.assertFalse(window.poll.isActive())
+        self.assertFalse(window.planner.isActive())
 
     def test_offline_never_starts_an_install(self):
         window = self.window()

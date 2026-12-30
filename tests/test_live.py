@@ -1,4 +1,5 @@
 """Unprivileged checks for the profile and disposable guest harness."""
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -106,6 +107,102 @@ class LiveProfile(unittest.TestCase):
                 result = subprocess.run([ROOT / "desktop/session-check"], env=env, capture_output=True, timeout=5)
                 self.assertEqual(result.returncode == 0, ready)
                 self.assertEqual(smoke.READY in result.stdout, ready)
+
+
+class VirtioDisplayResume(unittest.TestCase):
+    def setUp(self):
+        session = ROOT / "desktop/session"
+        helper = session / "restore-virtio-display"
+        loader = importlib.machinery.SourceFileLoader("virtio_resume", str(helper))
+        self.module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(self.module)
+        self.monitor = {
+            "name": "Virtual-1", "disabled": False, "dpmsStatus": True,
+            "width": 1280, "height": 800, "refreshRate": 74.994, "scale": 2,
+            "x": -640, "y": 10, "transform": 2,
+            "availableModes": ["1280x800@60.00Hz", "1280x720@60.00Hz", "1600x900@60.00Hz", "bad"],
+        }
+        self.enterContext(patch.dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE="test"))
+        self.installed = self.enterContext(patch.object(self.module.Path, "is_file", return_value=True))
+        self.run_command = self.enterContext(patch.object(self.module.subprocess, "run", return_value=Mock(stdout="kvm")))
+        self.monitors = self.enterContext(patch.object(self.module, "active_monitors", return_value=[self.monitor]))
+        self.connector_impl = self.module.virtio_vga_connector
+        self.connector = self.enterContext(patch.object(self.module, "virtio_vga_connector", return_value=True))
+        self.set_mode = self.enterContext(patch.object(self.module, "set_mode"))
+        self.enterContext(patch.object(self.module.time, "sleep"))
+
+    def test_packaged_hook_preserves_lock_command(self):
+        session = ROOT / "desktop/session"
+        config = (session / "hypridle.conf").read_text()
+        self.assertIn("before_sleep_cmd = /usr/share/kazeni/session/lock", config)
+        self.assertIn("after_sleep_cmd = /usr/share/kazeni/session/restore-virtio-display", config)
+        self.assertTrue(os.access(session / "restore-virtio-display", os.X_OK))
+        self.assertIn('desktop/{hypr,quickshell,session}', (ROOT / "packaging/PKGBUILD").read_text())
+
+    def test_physical_detection_is_quiet(self):
+        self.run_command.return_value = subprocess.CompletedProcess([], 1, "none", "")
+        self.module.recover()
+        self.run_command.assert_called_once_with(("/usr/bin/systemd-detect-virt", "--vm"),
+                                                 check=False, capture_output=True, text=True, timeout=1)
+        self.monitors.assert_not_called()
+        self.set_mode.assert_not_called()
+
+    def test_skips_unsupported_sessions_and_outputs(self):
+        for installed, virtio, monitors in [
+            (False, True, [self.monitor]),
+            (True, False, [self.monitor]),
+            (True, True, [self.monitor, self.monitor]),
+            (True, True, [dict(self.monitor, name="HDMI-A-1")]),
+            (True, True, [dict(self.monitor, dpmsStatus=False)]),
+            (True, True, [dict(self.monitor, availableModes=["1280x800@60.00Hz"])]),
+        ]:
+            with self.subTest(installed=installed, virtio=virtio, monitors=monitors):
+                self.installed.return_value = installed
+                self.connector.return_value = virtio
+                self.monitors.return_value = monitors
+                self.module.recover()
+                self.set_mode.assert_not_called()
+
+    def test_restores_original_geometry_even_if_ipc_times_out(self):
+        geometry = (-640, 10, 2.0, 2)
+        for error in (None, subprocess.TimeoutExpired("hyprctl", 1)):
+            with self.subTest(error=error):
+                self.set_mode.reset_mock()
+                self.set_mode.side_effect = [error, None]
+                if error is None:
+                    self.module.recover()
+                else:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        self.module.recover()
+                calls = [call.args for call in self.set_mode.call_args_list]
+                self.assertEqual(calls, [
+                    ("Virtual-1", "1280x720@60.00", *geometry),
+                    ("Virtual-1", "1280x800@74.99400", *geometry),
+                ])
+
+    def test_skips_temporary_mode_too_small_at_current_scale(self):
+        self.monitor["availableModes"].insert(0, "1200x800@74.99Hz")
+        self.module.recover()
+        self.assertEqual(self.set_mode.call_args_list[0].args[1], "1280x720@60.00")
+
+    def test_resolves_virtio_device_pci_ancestor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            drm = root / "drm"
+            pci = root / "pci"
+            device = root / "devices/0000:00:01.0"
+            child = device / "virtio0"
+            child.mkdir(parents=True)
+            pci.mkdir()
+            (device / "subsystem").symlink_to(pci)
+            for key, value in {"vendor": "0x1af4", "device": "0x1050", "class": "0x030000"}.items():
+                (device / key).write_text(value)
+            (drm / "card1").mkdir(parents=True)
+            (drm / "card1/device").symlink_to(child)
+            (drm / "card1-Virtual-1").mkdir()
+            self.assertTrue(self.connector_impl("virtual-1", drm))
+            (device / "class").write_text("0x038000")
+            self.assertFalse(self.connector_impl("virtual-1", drm))
 
 
 class GuestHarness(unittest.TestCase):

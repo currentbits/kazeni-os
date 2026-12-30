@@ -1,4 +1,6 @@
 """The packages, the image and the installed system must agree about who owns what."""
+from configparser import ConfigParser
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,11 +40,130 @@ class Packages(unittest.TestCase):
         self.assertEqual(named & APPS, set(), "An app that Kazeni depends on could not be removed in the Store")
         self.assertIn('depends=("kazeni=$pkgver-$pkgrel"', RECIPE)
 
+    def test_installed_portal_uses_the_pinned_private_build(self):
+        portal = ROOT / "packaging/portal"
+        recipe = (portal / "PKGBUILD").read_text()
+        service = (ROOT / "desktop/sharing/service.conf").read_text().splitlines()
+        binary = "/usr/lib/kazeni/xdg-desktop-portal-hyprland"
+        self.assertIn(f'"$pkgdir{binary}"', recipe)
+        self.assertIn("ExecStart=", service)
+        self.assertIn(f"ExecStart={binary}", service)
+        self.assertEqual([line for line in service if line.startswith("ConditionPathExists=")], [
+            "ConditionPathExists=/etc/kazeni-installed",
+            "ConditionPathExists=!/run/archiso",
+            "ConditionPathExists=!/dev/kazeni-task",
+            "ConditionPathExists=!/dev/virtio-ports/org.kazeni.agent",
+        ])
+        self.assertIn("allow_restore = 0", (ROOT / "desktop/sharing/hypr/xdph.conf").read_text())
+        self.assertIn("license=(BSD-3-Clause)", recipe)
+        version = re.search(r"^pkgver=(.+)$", recipe, re.M)[1]
+        release = re.search(r"^pkgrel=(.+)$", recipe, re.M)[1]
+        manifest = dict(line.split() for line in (ROOT / "iso/manifest.x86_64").read_text().splitlines())
+        self.assertEqual(manifest["kazeni-portal-hyprland"], f"{version}-{release}")
+        runtime, build = subprocess.check_output(
+            ["bash", "-ec", 'source "$1"; printf "%s\n" "${depends[*]}" "${makedepends[*]}"',
+             "bash", portal / "PKGBUILD"], text=True).splitlines()
+        self.assertIn("hyprutils", runtime.split())
+        self.assertIn("hyprwayland-scanner", build.split())
+        self.assertNotIn("cmake", runtime.split())
+        self.assertNotRegex(runtime, r"\.so\b|[=<>]")
+        patch = (portal / "window-capture.patch").read_bytes()
+        self.assertIn(hashlib.sha256(patch).hexdigest(), recipe)
+        self.assertIn("kazeni-portal-hyprland", depends("kazeni-desktop"))
+        self.assertIn("xdg-desktop-portal-hyprland", depends("kazeni-desktop"))
+        for builder in ("build-in-container", "build-repository"):
+            self.assertIn("/src/scripts/build-portal", (ROOT / "scripts" / builder).read_text())
+
+    def test_files_deadline_is_scoped_to_the_launcher_and_dbus_service(self):
+        files = ROOT / "desktop/files"
+        launcher = (files / "thunar").read_text()
+        self.assertIn('exec /usr/bin/thunar "$@"', launcher)
+        self.assertIn('LD_PRELOAD=/usr/lib/kazeni/libkazeni-files.so', launcher)
+        self.assertIn('"/usr/lib/kazeni/libkazeni-files.so"', (files / "fallback.c").read_text())
+        self.assertEqual((files / "service.conf").read_text().splitlines(), [
+            "[Service]", "ExecStart=", "ExecStart=/usr/local/bin/thunar --daemon",
+        ])
+        self.assertIn('"$pkgdir/usr/lib/systemd/user/thunar.service.d/kazeni.conf"', RECIPE)
+        self.assertIn('"$pkgdir/usr/local/bin/Thunar"', RECIPE)
+        self.assertIn('"$pkgdir/usr/local/bin/thunar"', RECIPE)
+        self.assertIn('"$pkgdir/usr/lib/kazeni/libkazeni-files.so"', RECIPE)
+        self.assertLessEqual({"glycin", "glib2", "glibc", "gdk-pixbuf2"}, depends("kazeni-desktop"))
+
+    def test_svg_decoder_keeps_the_packaged_sandbox_configuration(self):
+        wrapper = (ROOT / "desktop/files/glycin-svg").read_text().splitlines()
+        # The sandbox mounts /usr but has no /bin.
+        self.assertEqual(wrapper[0], "#!/usr/bin/sh")
+        self.assertEqual(wrapper[-2:], [
+            "export MALLOC_ARENA_MAX=1",
+            'exec /usr/lib/glycin-loaders/2+/glycin-svg "$@"',
+        ])
+        self.assertIn('install -Dm644 "/usr/share/$svg" "$share/files/$svg"', RECIPE)
+        self.assertIn('"/usr/share/kazeni/files:"', (ROOT / "desktop/files/fallback.c").read_text())
+        self.assertIn('"$pkgdir/usr/lib/kazeni/glycin-svg"', RECIPE)
+
+    def test_gtk_fallback_theme_is_packaged_and_selected_by_default(self):
+        gtk = ROOT / "desktop/gtk"
+        theme = ConfigParser()
+        theme.read(gtk / "icon-theme.index")
+        self.assertEqual(theme["Icon Theme"]["Inherits"], "Adwaita")
+        self.assertEqual(theme["Icon Theme"]["Directories"], "48x48/status")
+        self.assertEqual(theme["48x48/status"].getint("Size"), 48)
+        self.assertEqual(theme["48x48/status"]["Type"], "Scalable")
+        self.assertLessEqual(theme["48x48/status"].getint("MinSize"), 16)
+        self.assertGreaterEqual(theme["48x48/status"].getint("MaxSize"), 96)
+        settings = ConfigParser()
+        settings.read([gtk / "settings.ini", gtk / "90-kazeni.gschema.override"])
+        self.assertEqual(settings["Settings"]["gtk-icon-theme-name"], "Kazeni")
+        self.assertEqual(settings["org.gnome.desktop.interface"]["icon-theme"], "'Kazeni'")
+
+        desktop = RECIPE.split("package_kazeni-desktop() {", 1)[1].split("package_kazeni-live() {", 1)[0]
+        self.assertIn('local icons="$pkgdir/usr/share/icons/Kazeni"', desktop)
+        self.assertIn('icon-theme.index" "$icons/index.theme"', desktop)
+        self.assertIn('ln -s /usr/share/icons/AdwaitaLegacy/48x48/status/image-missing.png '
+                      '"$icons/48x48/status/image-missing.png"', desktop)
+        self.assertIn('ln -s image-missing.png "$icons/48x48/status/image-missing-symbolic.png"', desktop)
+        self.assertIn('"$pkgdir/usr/share/libalpm/hooks/zz-kazeni-icon-cache.hook"', desktop)
+        self.assertLessEqual({"adwaita-icon-theme", "adwaita-icon-theme-legacy", "gtk-update-icon-cache",
+                              "gsettings-desktop-schemas"}, depends("kazeni-desktop"))
+
+        hook = (gtk / "kazeni-icon-cache.hook").read_text().splitlines()
+        self.assertIn("Type = Package", hook)
+        self.assertIn("When = PostTransaction", hook)
+        self.assertEqual({line for line in hook if line.startswith("Operation = ")},
+                         {"Operation = Install", "Operation = Upgrade"})
+        self.assertEqual({line.removeprefix("Target = ") for line in hook if line.startswith("Target = ")},
+                         {"kazeni-desktop", "adwaita-icon-theme", "adwaita-icon-theme-legacy", "gtk-update-icon-cache"})
+        self.assertIn("Exec = /usr/bin/gtk-update-icon-cache -f --include-image-data /usr/share/icons/Kazeni", hook)
+
+    @unittest.skipUnless(shutil.which("gtk-update-icon-cache"), "GTK icon cache generator unavailable")
+    def test_gtk_fallback_cache_embeds_pixels_from_a_symlink(self):
+        with tempfile.TemporaryDirectory() as folder:
+            theme = Path(folder) / "Kazeni"
+            status = theme / "48x48/status"
+            status.mkdir(parents=True)
+            shutil.copyfile(ROOT / "desktop/gtk/icon-theme.index", theme / "index.theme")
+            (status / "image-missing.png").symlink_to(ROOT / "site/root/icon-512.png")
+            cache = theme / "icon-theme.cache"
+            command = ["gtk-update-icon-cache", "-q", "-f"]
+            subprocess.run([*command, "--index-only", theme], check=True)
+            self.assertNotIn(b"GdkP", cache.read_bytes())
+            subprocess.run([*command, "--include-image-data", theme], check=True)
+            self.assertIn(b"GdkP", cache.read_bytes())
+            subprocess.run(["gtk-update-icon-cache", "-q", "--validate", theme], check=True)
+
+    def test_qlogic_firmware_is_in_the_image_and_desktop_package(self):
+        packages = (ROOT / "iso/packages.x86_64").read_text().splitlines()
+        manifest = dict(line.split() for line in (ROOT / "iso/manifest.x86_64").read_text().splitlines())
+        self.assertIn("linux-firmware-qlogic", packages)
+        self.assertIn("linux-firmware-qlogic", depends("kazeni-desktop"))
+        self.assertEqual(manifest["linux-firmware-qlogic"], manifest["linux-firmware"])
+
     def test_the_live_overlay_has_only_files_for_the_live_image(self):
         # Everything here is removed from an installed system. Other files belong in packaging/system.
         files = {str(path.relative_to(ROOT / "iso/airootfs")) for path in (ROOT / "iso/airootfs/usr").rglob("*")
                  if path.is_file() and "__pycache__" not in path.parts}
-        self.assertEqual(files, {"usr/local/bin/kazeni-install", "usr/local/lib/kazeni/packages.py",
+        self.assertEqual(files, {"usr/lib/initcpio/install/kazeni_local_firmware",
+                                 "usr/local/bin/kazeni-install", "usr/local/lib/kazeni/packages.py",
                                  "usr/local/lib/kazeni/scratch"})
         self.assertEqual({path.name for path in (ROOT / "iso/airootfs/etc").iterdir()},
                          {"group", "hostname", "locale.conf", "passwd", "shadow", "subgid", "subuid",
@@ -51,8 +172,11 @@ class Packages(unittest.TestCase):
     def test_one_version_everywhere(self):
         version = re.search(r"^pkgver=(.+)$", RECIPE, re.M)[1]
         self.assertIn(f"iso_version={version}\n", (ROOT / "iso/profiledef.sh").read_text())
-        for name in ("kazeni/controller.py", "kazeni/mcp.py", "kazeni/studio_api.py", "Makefile"):
+        for name in ("kazeni/controller.py", "kazeni/mcp.py", "kazeni/studio_api.py", "kazeni/ci_api.py",
+                     "kazeni/clients.py", "Makefile"):
             self.assertIn(version, (ROOT / name).read_text(), name)
+        installer = (ROOT / "iso/airootfs/usr/local/bin/kazeni-install").read_text()
+        self.assertIn(f'write("etc/kazeni-installed", "{version}\\n")', installer)
         for path in (ROOT / "packaging/migrations").glob("*/[!.]*"):
             match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)-\d{2}-[a-z0-9-]+", path.name)
             self.assertIsNotNone(match, path)

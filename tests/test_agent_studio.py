@@ -12,6 +12,8 @@ from kazeni.controller import record
 from tests import test_studio_ops
 from tests.test_studio_patch import PatchRepo
 
+from tests.qt_cleanup import close_window
+
 try:
     from PySide6.QtWidgets import QMessageBox
     from kazeni.mission_ui import Window, application
@@ -80,7 +82,7 @@ class Workspace(Project):
     def setUp(self):
         super().setUp()
         self.window = Window(self.mission)
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.window.refresh()
 
     def open(self):

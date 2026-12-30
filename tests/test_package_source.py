@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import package_source as source  # noqa: E402
 
-COPIED = ("packaging/PKGBUILD", "packaging/arch-date", "scripts/release-check.py",
+COPIED = ("packaging/portal/PKGBUILD", "packaging/portal/window-capture.patch", "scripts/build-portal",
+          "packaging/PKGBUILD", "packaging/arch-date", "scripts/release-check.py",
           "scripts/release_image.py", "scripts/release_inventory.py", "scripts/release-allowlist.json")
 
 
@@ -98,8 +99,9 @@ class PackageSource(unittest.TestCase):
         for name in ("core", "extra", "multilib"):
             (output / "lists" / f"{name}.db").write_text(name)
         version = json.loads((args.work / "plan.json").read_text())["version"]
-        for name in (f"kazeni-{version}-any.pkg.tar.zst", f"kazeni-desktop-{version}-any.pkg.tar.zst",
-                     "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst", "quickshell-0.3.2.tar.gz", "kazeni.db", "kazeni.files"):
+        for name in (f"kazeni-{version}-any.pkg.tar.zst", f"kazeni-desktop-{version}-x86_64.pkg.tar.zst",
+                     "kazeni-portal-hyprland-1.5.0-1-x86_64.pkg.tar.zst", "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst",
+                     "quickshell-0.3.2.tar.gz", "kazeni.db", "kazeni.files"):
             (output / name).write_text(name + version)
 
     def finish(self, args, home="build"):
@@ -117,9 +119,9 @@ class PackageSource(unittest.TestCase):
         self.assertEqual({path.name for path in self.target.iterdir()}, {"0.60.0-1", "kazeni.asc", "release.json"})
         folder = self.target / "0.60.0-1"
         files = {path.name for path in folder.iterdir() if path.suffix != ".sig"}
-        self.assertEqual(files, {"kazeni-0.60.0-1-any.pkg.tar.zst", "kazeni-desktop-0.60.0-1-any.pkg.tar.zst", "kazeni.asc",
-                                 "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst", "quickshell-0.3.2.tar.gz", "kazeni.db",
-                                 "kazeni.files", "kazeni-0.60.0-1-source.tar.gz"})
+        self.assertEqual(files, {"kazeni-0.60.0-1-any.pkg.tar.zst", "kazeni-desktop-0.60.0-1-x86_64.pkg.tar.zst", "kazeni.asc",
+                                 "kazeni-portal-hyprland-1.5.0-1-x86_64.pkg.tar.zst", "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst",
+                                 "quickshell-0.3.2.tar.gz", "kazeni.db", "kazeni.files", "kazeni-0.60.0-1-source.tar.gz"})
         self.assertEqual({path.stat().st_mode & 0o777 for path in folder.iterdir()}, {0o644})
         updater = source.updater
         words, signature, key = updater.envelope((self.target / "release.json").read_bytes())
@@ -137,8 +139,8 @@ class PackageSource(unittest.TestCase):
         (self.repo / "notes.txt").write_text("not committed")
         args = self.prepare()
         with tarfile.open(args.work / "out/kazeni-0.60.0-1-source.tar.gz") as archive:
-            names = {name for name in archive.getnames() if "." in name.rpartition("/")[2] or name.endswith("BUILD")}
-        self.assertLessEqual({f"kazeni-0.60.0-1/{name}" for name in ("packaging/PKGBUILD", "scripts/release_image.py")}, names)
+            names = {item.name for item in archive if item.isfile()}
+        self.assertLessEqual({f"kazeni-0.60.0-1/{name}" for name in COPIED}, names)
         self.assertFalse([name for name in names if "/.git" in name or "notes" in name])
         (self.repo / "packaging/arch-date").write_text("2026-12-11\n")
         with self.assertRaisesRegex(source.Refused, "Commit your changes first"):
@@ -197,7 +199,8 @@ class PackageSource(unittest.TestCase):
             self.prepare()
 
     def test_an_incomplete_build_changes_nothing(self):
-        for missing in ("quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst", "lists/core.db"):
+        for missing in ("quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst",
+                        "kazeni-portal-hyprland-1.5.0-1-x86_64.pkg.tar.zst", "lists/core.db"):
             args = self.prepare()
             self.build(args)
             (args.work / "out" / missing).unlink()

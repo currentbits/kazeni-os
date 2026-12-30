@@ -1,0 +1,375 @@
+#!/usr/bin/python3 -I
+"""Record the installed Kazeni desktop or an isolated window."""
+
+import argparse
+from datetime import datetime
+import fcntl
+import importlib.machinery
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import select
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+# Use the same selection and monitor geometry as screenshots.
+screenshot_path = Path(__file__).with_name('kazeni-screenshot')
+loader = importlib.machinery.SourceFileLoader('kazeni_screenshot', str(screenshot_path))
+screenshot = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(screenshot)
+
+window_path = Path(__file__).with_name('kazeni-window-capture.py')
+loader = importlib.machinery.SourceFileLoader('kazeni_window_capture', str(window_path))
+window_capture = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(window_capture)
+
+
+class RecordingError(Exception):
+    pass
+
+
+def desktop():
+    return Path('/etc/kazeni-installed').is_file() and not any(
+        Path(path).exists() for path in ('/run/archiso', '/dev/kazeni-task', '/dev/virtio-ports/org.kazeni.agent'))
+
+
+def runtime():
+    path = Path(os.environ.get('XDG_RUNTIME_DIR', ''))
+    display = os.environ.get('WAYLAND_DISPLAY', '')
+    if not path.is_absolute() or not re.fullmatch(r'wayland-[0-9]+', display):
+        raise RecordingError('The desktop session is unavailable.')
+    return path
+
+
+def locked(proc=Path('/proc')):
+    # The recorder must not take the lock-file lease, even for a status check.
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if entry.stat().st_uid == os.getuid() and (entry / 'comm').read_text(errors='replace').strip() == 'hyprlock':
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def target(mode):
+    if mode == 'area':
+        area = screenshot.choose_area()
+        return ['-g', area] if area else None
+    if mode != 'screen':
+        raise RecordingError('Only a monitor or an area can use screen capture.')
+    monitor = next((item['name'] for item in screenshot.hyprland('monitors') if item['focused']), None)
+    if not monitor:
+        raise RecordingError('No monitor is active.')
+    return ['-o', monitor]
+
+
+def audio_source(mode):
+    if mode == 'none':
+        return []
+    kind = 'sink' if mode == 'system' else 'source'
+    result = screenshot.run('pactl', f'get-default-{kind}', timeout=5)
+    source = result.stdout.decode(errors='replace').strip()
+    if result.returncode or not source or (mode == 'microphone' and source.endswith('.monitor')):
+        raise RecordingError('No microphone is available.' if mode == 'microphone' else 'No sound output is available.')
+    if mode == 'system':
+        source += '.monitor'
+    return [f'--audio={source}', '-C', 'aac']
+
+
+def encoder():
+    # Probe the actual H.264 encode path. A render node alone does not imply encoder support.
+    for device in sorted(Path('/dev/dri').glob('renderD*')):
+        result = screenshot.run('ffmpeg', '-v', 'error', '-vaapi_device', str(device),
+                                '-f', 'lavfi', '-i', 'color=size=128x128:rate=30',
+                                '-vf', 'format=nv12,hwupload', '-frames:v', '1',
+                                '-c:v', 'h264_vaapi', '-f', 'null', '-', timeout=5)
+        if result.returncode == 0:
+            return ['-c', 'h264_vaapi', '-d', str(device), '-F', 'scale_vaapi=format=nv12:out_range=full']
+    return software_encoder()
+
+
+def software_encoder():
+    return ['--no-dmabuf', '-c', 'libx264', '-x', 'yuv420p', '-F', 'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+            '-p', 'preset=veryfast', '-p', 'tune=zerolatency', '-p', 'g=60', '-p', 'crf=23']
+
+
+def destination():
+    value = screenshot.run('xdg-user-dir', 'VIDEOS', timeout=5).stdout.decode(errors='replace').strip()
+    videos = Path(value)
+    if not videos.is_absolute() or videos == Path.home():
+        videos = Path.home() / 'Videos'
+    folder = videos / 'Recordings'
+    folder.mkdir(parents=True, exist_ok=True)
+    label = f'Recording {datetime.now():%Y-%m-%d %H.%M.%S.%f}'
+    path = folder / f'{label}.mkv'
+    path.touch(mode=0o600, exist_ok=False)
+    return path
+
+
+def finish(draft):
+    if draft.stat().st_size == 0:
+        draft.unlink()
+        raise RecordingError('The recorder saved no picture.')
+    output = draft.with_suffix('.mp4')
+    # Matroska can retain complete clusters after a crash. Convert to MP4 only after capture has ended.
+    temporary = output.with_suffix('.partial.mp4')
+    temporary.touch(mode=0o600, exist_ok=False)
+    try:
+        result = screenshot.run('ffmpeg', '-v', 'error', '-y', '-i', str(draft), '-c', 'copy',
+                                '-movflags', '+faststart', str(temporary), timeout=600)
+        if result.returncode or temporary.stat().st_size == 0:
+            return draft
+        temporary.replace(output)
+        draft.unlink()
+        return output
+    except (OSError, subprocess.TimeoutExpired, screenshot.ScreenshotError):
+        return draft
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def stop(path):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+        control.setblocking(False)
+        try:
+            control.sendto(b'stop', str(path))
+        except (FileNotFoundError, ConnectionRefusedError, BlockingIOError):
+            return False
+    return True
+
+
+def capture(control, state, clip, audio, draft):
+    command = ['wf-recorder', '-y', '-D', '-r', '30', '-m', 'matroska', '-f', str(draft)]
+    try:
+        codec = encoder()
+    except subprocess.TimeoutExpired:
+        codec = software_encoder()
+    while True:
+        if locked():
+            raise RecordingError('Unlock the screen first.')
+        with subprocess.Popen([*command, *clip, *audio, *codec], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            state.write_text(json.dumps({'pid': os.getpid(), 'started': int(time.time())}))
+            try:
+                requested = False
+                while process.poll() is None:
+                    try:
+                        requested = control.recv(16) == b'stop'
+                    except TimeoutError:
+                        requested = False
+                    if requested or locked():
+                        break
+            finally:
+                if process.poll() is None:
+                    process.send_signal(signal.SIGINT)
+                    try:
+                        process.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                state.unlink(missing_ok=True)
+        # Some systems can encode a test picture but cannot import the compositor's buffers.
+        if not requested and process.returncode and draft.stat().st_size == 0 and 'h264_vaapi' in codec:
+            codec = software_encoder()
+            continue
+        return
+
+
+def window_encoder(draft, audio, width, height):
+    width, height = width + width % 2, height + height % 2
+    scaled_width = f'max(2,2*trunc(min({width},{height}*iw/ih)/2))'
+    scaled_height = f'max(2,2*trunc(min({height},{width}*ih/iw)/2))'
+    fit = (f"scale=w='{scaled_width}':h='{scaled_height}',"
+           f'pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1')
+    # A busy encoder may receive fewer than 30 pictures per second. Preserve elapsed time
+    # across those gaps so the picture stays in sync with the real-time audio source.
+    command = ['ffmpeg', '-v', 'error', '-nostdin', '-y', '-probesize', '32', '-analyzeduration', '1',
+               '-use_wallclock_as_timestamps', '1',
+               '-f', 'image2pipe', '-framerate', '30', '-threads:v', '1', '-c:v', 'bmp', '-i', 'pipe:0']
+    if audio:
+        source = audio[0].removeprefix('--audio=')
+        command += ['-f', 'pulse', '-i', source, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-shortest']
+    command += ['-filter_threads', '2', '-vf', fit, '-c:v', 'libx264', '-threads:v', '4',
+                '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
+                '-tune', 'zerolatency', '-g', '60', '-crf', '23', '-cluster_time_limit', '1000',
+                '-flush_packets', '1', '-f', 'matroska', str(draft)]
+    return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, bufsize=0)
+
+
+def write_picture(pipe, header, pixels, cancelled=None):
+    fd = pipe.fileno()
+    deadline = time.monotonic() + 5
+    for part in (header, pixels):
+        view = memoryview(part)
+        while view:
+            if time.monotonic() >= deadline:
+                raise RecordingError('The window video encoder stopped accepting pictures.')
+            if not select.select([], [fd], [], 0.1)[1]:
+                if cancelled and cancelled():
+                    raise window_capture.CaptureEnded()
+                continue
+            try:
+                view = view[os.write(fd, view):]
+            except BlockingIOError:
+                continue
+
+
+def capture_window(control, state, path, sound, draft):
+    control.setblocking(False)
+    process = None
+    written = 0
+    check_lock = 0
+
+    def cancelled():
+        nonlocal check_lock
+        try:
+            if control.recv(16) == b'stop':
+                return True
+        except BlockingIOError:
+            pass
+        now = time.monotonic()
+        if now >= check_lock:
+            check_lock = now + 0.10
+            return locked()
+        return False
+
+    try:
+        with window_capture.open_window(path, os.environ['WAYLAND_DISPLAY'], cancelled) as window:
+            audio = audio_source(sound)
+            state.write_text(json.dumps({'pid': os.getpid(), 'started': int(time.time())}))
+            first_picture_deadline = time.monotonic() + 5
+            tick = time.monotonic()
+            latest = None
+            while True:
+                window.poll(min(0.03, max(0, tick - time.monotonic())))
+                picture = window.picture()
+                if picture:
+                    (width, height, format_id), pixels = picture
+                    latest = window_capture.bmp_header(width, height, format_id), pixels
+                    if process is None:
+                        process = window_encoder(draft, audio, width, height)
+                        os.set_blocking(process.stdin.fileno(), False)
+                        tick = time.monotonic()
+                now = time.monotonic()
+                if latest is None:
+                    window.request()
+                    if now >= first_picture_deadline:
+                        raise RecordingError('The compositor did not return a picture of the window.')
+                    tick = now + 0.03
+                elif now >= tick:
+                    if cancelled():
+                        break
+                    # At most one new copy per video frame, even on high-refresh displays.
+                    window.request()
+                    write_picture(process.stdin, *latest, cancelled)
+                    written += 1
+                    tick = max(tick + 1 / 30, now)
+    except window_capture.CaptureEnded:
+        pass
+    except (window_capture.CaptureError, RecordingError, OSError) as exc:
+        if not written:
+            raise
+        print(exc, file=sys.stderr)
+    finally:
+        if process is not None:
+            process.stdin.close()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        state.unlink(missing_ok=True)
+        if not written:
+            draft.unlink(missing_ok=True)
+
+
+def record(mode, sound, path):
+    endpoint = path / 'kazeni-record.sock'
+    state = path / 'kazeni-record.json'
+    with (path / 'kazeni-record.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return None
+        if locked():
+            raise RecordingError('Unlock the screen first.')
+        time.sleep(0.25)  # The launcher or control centre has closed before we capture a frame.
+        clip = target(mode) if mode != 'window' else []
+        if clip is None:
+            return None
+        audio = audio_source(sound) if mode != 'window' else []
+        draft = destination()
+        endpoint.unlink(missing_ok=True)
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+                control.bind(str(endpoint))
+                control.settimeout(0.15)
+                if mode == 'window':
+                    capture_window(control, state, path, sound, draft)
+                else:
+                    capture(control, state, clip, audio, draft)
+        finally:
+            endpoint.unlink(missing_ok=True)
+            if draft.exists() and draft.stat().st_size == 0:
+                draft.unlink()
+        if not draft.exists():
+            raise RecordingError('The recorder saved no picture.')
+        return finish(draft)
+
+
+def notify(text, file=None):
+    command = ['notify-send', '--app-name=Recordings', '--hint=boolean:x-kazeni-banner:true']
+    if file:
+        command += ['--action=open=Open', '--action=folder=Show in folder', '--expire-time=600000']
+    result = screenshot.run(*command, '--', text, file.name if file else '')
+    action = result.stdout.decode(errors='replace').strip()
+    if file and action in ('open', 'folder'):
+        subprocess.Popen(['xdg-open', str(file if action == 'open' else file.parent)], start_new_session=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('area', 'window', 'screen', 'toggle', 'stop', 'status'))
+    parser.add_argument('--audio', choices=('none', 'system', 'microphone'), default='none')
+    args = parser.parse_args()
+    if not desktop():
+        return 1
+    try:
+        path = runtime()
+        endpoint = path / 'kazeni-record.sock'
+        if args.action == 'status':
+            try:
+                state = json.loads((path / 'kazeni-record.json').read_text())
+                if (Path('/proc') / str(int(state['pid'])) / 'cmdline').read_bytes().find(b'kazeni-record') >= 0:
+                    print(state['started'])
+            except (OSError, ValueError, KeyError):
+                pass
+            return 0
+        if args.action in ('stop', 'toggle') and stop(endpoint):
+            return 0
+        if args.action == 'stop':
+            return 0
+        file = record('area' if args.action == 'toggle' else args.action, args.audio, path)
+        if file:
+            notify('Recording saved' if file.suffix == '.mp4' else 'Recording kept as Matroska', file)
+    except (RecordingError, screenshot.ScreenshotError, window_capture.CaptureError, OSError, subprocess.TimeoutExpired) as exc:
+        print(exc, file=sys.stderr)
+        notify(f'Could not record. {exc}')
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,4 +1,4 @@
-# Kazeni OS live desktop 0.53.0
+# Kazeni OS live desktop 0.55.1
 
 [Documentation](README.md) · [Install](install.md) · [Image history](image-history.md)
 
@@ -17,7 +17,7 @@ The [builder](../scripts/build-iso) pins the Arch container by digest. It brings
 
 | Output | Contents |
 | --- | --- |
-| `kazeni-0.53.0-x86_64.iso` | Read-only boot media |
+| `kazeni-0.55.1-x86_64.iso` | Read-only boot media |
 | `packages.txt` | Versions of all installed packages |
 | `SHA256SUMS` | Checksums for the ISO and package list |
 | `SHA256SUMS.sig`, `build-key.asc` | Detached signature and public development key |
@@ -38,14 +38,30 @@ Each builder generates a short-lived signing key. The private key stays in the d
 
 The build prints the fingerprint of its key at the end. You need it to [replace the image for virtual machines](package-source.md#the-image-for-virtual-machines) on an installed system.
 
-A key delivered alongside the image cannot establish who published it. There is [no production signing identity yet](release-key.md). The [reference manifest](../iso/manifest.x86_64) records the package set of an image that passed its trials. At present that is the [0.53.0 image](image-history.md). Compare it with `diff -u iso/manifest.x86_64 out/packages.txt`. Two builds of the same day have the same packages of Arch, because they come from its archive. The images themselves still differ, for example in their build time.
+A key delivered alongside the image cannot establish who published it. There is [no production signing identity yet](release-key.md). The [reference manifest](../iso/manifest.x86_64) lists the expected 0.55.1 packages, including the QLogic firmware. Compare it with `diff -u iso/manifest.x86_64 out/packages.txt`. Two builds of the same day have the same packages of Arch, because they come from its archive. The images themselves still differ, for example in their build time.
+
+The desktop package build also downloads the archived [Adaptec firmware and licence](licensing.md#adaptec-sas-firmware). A failed download or SHA-256 mismatch stops the build.
+
+### Build with local firmware
+
+Most machines need no extra files. If [Hardware](hardware.md#pci-driver-firmware) identifies a controller that needs external firmware, put trusted files you have permission to use in a directory outside the checkout. Use regular, nonempty files with these exact names. The builder ignores other names and rejects symbolic links for the selected files.
+
+- Renesas USB 3 needs `renesas_usb_fw.mem` on cards without usable onboard firmware.
+- Western Digital WD719x needs both `wd719x-risc.bin` and `wd719x-wcs.bin`.
+
+```sh
+scripts/build-iso --local-firmware /path/to/firmware
+(cd out/local-firmware && sha256sum -c SHA256SUMS)
+```
+
+**Keep this ISO private.** The builder writes the image and its verification files to `out/local-firmware/`. It checks that the live filesystem and early boot image contain exact copies of the supplied files. It cannot verify that the files work with your controller. The installer copies them to `/usr/lib/firmware/` as local files outside the package manager. You are responsible for keeping them up to date.
 
 ## Boot and use
 
 `make doctor` checks these requirements too. You need Python 3.11 or later, QEMU 7.1 or later for x86-64, and OVMF firmware, which is a matching pair of a code file and a variables file. The launcher looks in `/usr/share/OVMF`, `/usr/share/edk2/x64`, `/usr/share/edk2-ovmf/x64` and `out/firmware` for `OVMF_CODE.fd` with `OVMF_VARS.fd`, or the same names with `_4M` or `.4m` before `.fd`. For other locations, export `OVMF_CODE` and `OVMF_VARS` with the paths to those two files. KVM access is recommended. Without it, QEMU emulates the processor, which is very slow.
 
 - `make live` opens a window on a graphical host. This needs QEMU's GTK support, which can be a separate package. Close the window to end the session.
-- `make boot-test` runs without a host display and ends by itself. It waits for the desktop, opens the launcher, two applications, the overview and the agent commands, and checks that the screen changes each time. It saves eleven pictures and two logs in a new `out/boot-*/` directory. That took one minute on a computer with 10 CPU threads. The pictures are PPM files, which most image viewers open. For a slow computer, run `python3 scripts/boot-test.py out/kazeni-0.53.0-x86_64.iso --output out/slow-test --timeout 600` with a fresh output directory.
+- `make boot-test` runs without a host display and ends by itself. It waits for the desktop, opens the launcher, two applications, the overview and the agent commands, and checks that the screen changes each time. It saves eleven pictures and two logs in a new `out/boot-*/` directory. That took one minute on a computer with 10 CPU threads. The pictures are PPM files, which most image viewers open. For a slow computer, run `python3 scripts/boot-test.py out/kazeni-0.55.1-x86_64.iso --output out/slow-test --timeout 600` with a fresh output directory.
 
 Both modes use a private copy of the firmware variables, 3 GiB of RAM, two virtual CPUs, virtio graphics, a read-only CD-ROM, no network adapter and no writable guest disk. The 3 GiB allocation covers this desktop check only. The planned 16 GB reference system still needs testing with concurrent agents.
 
@@ -68,5 +84,7 @@ Both modes use a private copy of the firmware variables, 3 GiB of RAM, two virtu
 `make test` runs the unit and integration tests. They need no root rights and no virtual machine. Some are skipped when optional programs such as `jq`, `age` or Node.js are missing. [Contributing](../CONTRIBUTING.md#test) has more about tests. The separate VM test, `make boot-test`, rejects Hyprland configuration errors and waits for the bar, wallpaper and Kitsu Wayland surfaces. It sends keyboard events over a private QEMU socket, opens Kitsu on Wind, searches for Orbit, displays a directory listing in foot, tiles Thunar beside it, switches workspaces through the overview, returns to the tiles and opens agent commands. It checks for substantial frame changes and writes PPM captures plus serial and QEMU logs under `out/boot-*/`. Inspect the frames to confirm the intended content. Frame differences alone cannot identify applications.
 
 The builder compiles [Quickshell](../packaging/quickshell/PKGBUILD) from a pinned commit, using the Qt development packages of the tested day. This step uses three concurrent compiler jobs. With `scripts/build-iso --source DIRECTORY --key KEY`, the build takes the package from a [package source](package-source.md#build-a-source) that already has it for the same Qt. It does so only if this key has signed the package. The public key must be in your GnuPG keyring. The build checks that the ISO contains this rebuild and matching qt6-base and qt6-declarative package versions. The boot test rejects a Quickshell Qt mismatch warning. Recheck compatibility after system upgrades.
+
+The image and package source builders also compile [Kazeni’s portal backend](../packaging/portal/PKGBUILD) from Hyprland portal 1.5.0. The recipe checks the source, protocol and patch hashes. The [window sharing patch](../packaging/portal/window-capture.patch) adapts the upstream fixes for [retrying failed captures](https://github.com/hyprwm/xdg-desktop-portal-hyprland/pull/470) and [renegotiating buffers](https://github.com/hyprwm/xdg-desktop-portal-hyprland/pull/478). When changing the snapshot or patch, check the linked libraries, update the portal package release and repeat the [installed sharing trial](hardware.md#desktop-follow-ups-on-the-installed-system). The live boot test cannot exercise sharing.
 
 The [local controller and MCP server](tasks.md) run on the host. The installer places the controller and a guest ISO on the target disk. The guest task helper starts only when a read-only Kazeni task disk is present. The host supplies separate virtio ports for [coding sessions](coding.md). The offline tree and ripgrep archives are bundled outside the installed package manifest. Ordinary live boots run the desktop alone. A shared model service remains planned. The [interactive design study](../design/README.md) shows proposed workflows. Physical GPUs, multi-monitor setups, audio devices and suspend still need qualification.

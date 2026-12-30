@@ -56,13 +56,40 @@ ShellRoot {
         }
     }
 
+    // Set up app defaults on sign-in and after a theme change. Coalesce successive choices
+    // and let a running update finish before applying a newer choice.
+    readonly property string appTheme: Theme.name
+    onAppThemeChanged: appThemeDelay.restart()
+    Component.onCompleted: appThemeDelay.restart()
+
+    Timer {
+        id: appThemeDelay
+        interval: 200
+        onTriggered: {
+            if (!appAppearance.running) {
+                appAppearance.theme = shell.appTheme;
+                appAppearance.running = true;
+            }
+        }
+    }
+
+    Process {
+        id: appAppearance
+        property string theme: ""
+        command: ["/usr/bin/python3", "-I", "/usr/share/kazeni/appearance.py", "apply", theme]
+        onExited: if (theme !== shell.appTheme) appThemeDelay.restart()
+    }
+
     // These services work while no panel is open.
-    readonly property var services: [Clipboard, NightLight, Brightness, Media, Volume, UserSettings]
+    readonly property var services: [Clipboard, NightLight, Brightness, Media, Volume, UserSettings, Drives, Sharing, Recording]
 
     // qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni <function> [arg]
     IpcHandler {
         target: "kazeni"
 
+        function share(request: string): string {
+            return Sharing.ask(request);
+        }
         function launcher(): void {
             Kazeni.toggle("launcher", "");
         }
@@ -75,11 +102,18 @@ ShellRoot {
         function settings(): void {
             Kazeni.toggle("settings", "");
         }
+        function calendar(): void {
+            Kazeni.toggle("calendar", "");
+        }
         function kitsu(): void {
             Kazeni.toggle("kitsu", "");
         }
         function notifications(): void {
             Kazeni.toggle("notifications", "");
+        }
+        function scratchpad(): void {
+            if (!Host.agentGuest)
+                Kazeni.toggle("scratchpad", "");
         }
         function clipboard(): void {
             if (!Host.agentGuest)
@@ -176,6 +210,13 @@ ShellRoot {
     }
     PanelKey {
         name: "shortcuts"
+    }
+    Key {
+        name: "scratchpad"
+        onPressed: {
+            if (!Host.agentGuest)
+                Kazeni.toggle(name, "");
+        }
     }
     Key {
         name: "clipboard"

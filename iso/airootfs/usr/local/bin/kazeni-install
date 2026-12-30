@@ -623,7 +623,9 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
           f"initrd /initramfs-linux.img\noptions {boot_options(uuid, luks_uuid)} kazeni.graphics=software\n")
     for path in ("boot/EFI/BOOT/BOOTX64.EFI", "boot/initramfs-linux.img", "boot/vmlinuz-linux"):
         require((root / path).stat().st_size, "Boot assets incomplete")
-    write("etc/kazeni-installed", "0.53.0\n")
+    (root / "etc/kazeni-firewall").mkdir(mode=0o755)
+    write("etc/kazeni-firewall/settings.json", '{"enabled": true, "rules": []}\n')
+    write("etc/kazeni-installed", "0.55.1\n")
 
 
 RECOVER = "File recovery tools may still find some old files if nothing else is written to the disk."

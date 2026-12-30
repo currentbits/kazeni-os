@@ -1,0 +1,1 @@
+Defaults!/usr/local/bin/kazeni-firewall passwd_tries=1, !pam_silent, !lecture

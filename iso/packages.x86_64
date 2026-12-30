@@ -15,6 +15,10 @@ foot
 fish
 fastfetch
 thunar
+udisks2
+gvfs
+xdg-desktop-portal-hyprland
+wf-recorder
 grim
 slurp
 wl-clipboard
@@ -43,6 +47,7 @@ bubblewrap
 dosfstools
 squashfs-tools
 linux-firmware
+linux-firmware-qlogic
 vulkan-intel
 vulkan-radeon
 networkmanager
@@ -74,6 +79,8 @@ pipewire-pulse
 vulkan-nouveau
 accountsservice
 libnotify
+cups
+ipp-usb
 podman
 chromium
 mpv

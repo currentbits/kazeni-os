@@ -99,13 +99,58 @@ PanelWindow {
             sourceComponent: Overview {}
         }
 
+        Loader {
+            active: win.panel === "share"
+            focus: active
+            anchors.centerIn: parent
+            sourceComponent: SharePicker {}
+        }
+
+        Loader {
+            active: win.panel === "record"
+            focus: active
+            anchors.centerIn: parent
+            sourceComponent: RecordPicker {}
+        }
+
         PopupLoader {
             active: win.panel === "settings"
             focus: active
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 8
+            width: Math.min(360, parent.width - 16)
+            height: Math.min(parent.height - 16, item ? item.implicitHeight : 0)
             sourceComponent: ControlCentre {}
+        }
+
+        PopupLoader {
+            active: ["network", "audio", "bluetooth"].includes(win.panel)
+            focus: active
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.margins: 8
+            width: Math.min(360, parent.width - 16)
+            sourceComponent: DeviceControls { page: win.panel }
+        }
+
+        PopupLoader {
+            active: win.panel === "scratchpad" && !Host.agentGuest
+            focus: active
+            anchors.centerIn: parent
+            width: Math.min(560, parent.width - 24)
+            height: Math.min(440, parent.height - 24)
+            sourceComponent: Scratchpad {}
+        }
+
+        PopupLoader {
+            active: win.panel === "calendar"
+            focus: active
+            anchors.top: parent.top
+            anchors.topMargin: 8
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(340, parent.width - 16)
+            sourceComponent: CalendarPanel {}
         }
 
         PopupLoader {

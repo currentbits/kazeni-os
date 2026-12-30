@@ -1,0 +1,4 @@
+#!/usr/bin/python -I
+from runpy import run_path
+
+run_path("/usr/share/kazeni/web_apps_ui.py", run_name="__main__")

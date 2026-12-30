@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 
@@ -8,8 +9,8 @@ import Quickshell.Io
 Rectangle {
     id: root
 
-    width: 360
-    height: column.implicitHeight + 32
+    implicitWidth: 360
+    implicitHeight: column.implicitHeight + 32
     radius: Theme.panelRadius
     color: Theme.surface
     border.width: 1
@@ -29,11 +30,43 @@ Rectangle {
         anchors.fill: parent
     }
 
+    ScrollView {
+        id: scroll
+        anchors.fill: parent
+        anchors.margins: 16
+        clip: true
+        contentItem: Flickable {
+            id: viewport
+            contentWidth: width
+            contentHeight: column.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+        }
+    }
+
+    // On a small display Tab can move to a button below the visible controls.
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            const item = target.activeFocusItem;
+            if (!item)
+                return;
+            let ancestor = item.parent;
+            while (ancestor && ancestor !== column)
+                ancestor = ancestor.parent;
+            if (!ancestor)
+                return;
+            const y = item.mapToItem(column, 0, 0).y;
+            if (y < viewport.contentY)
+                viewport.contentY = y;
+            else if (y + item.height > viewport.contentY + viewport.height)
+                viewport.contentY = y + item.height - viewport.height;
+        }
+    }
+
     ColumnLayout {
         id: column
-        x: 16
-        y: 16
-        width: parent.width - 32
+        parent: viewport.contentItem
+        width: viewport.width
         spacing: 14
 
         RowLayout {
@@ -130,50 +163,24 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 10
+            spacing: 8
 
-            BarButton {
-                label: Volume.muted ? "Unmute" : "Mute"
-                enabled: Volume.ready
-                onClicked: Volume.toggleMute()
-
-                Icon {
-                    name: Volume.muted ? "mute" : "volume"
-                    size: 16
-                    color: Volume.ready ? Theme.text : Theme.muted
-                }
-            }
-            KSlider {
+            KButton {
                 Layout.fillWidth: true
-                visible: Volume.ready
-                label: "Volume"
-                value: Volume.volume
-                onMoved: v => Volume.set(v)
+                text: "Network"
+                iconName: "wifi"
+                onClicked: Kazeni.reopen("network")
             }
-            KText {
-                visible: Volume.ready
-                Layout.preferredWidth: 40
-                horizontalAlignment: Text.AlignRight
-                font.family: Theme.mono
-                text: Math.round(Volume.volume * 100) + "%"
-            }
-            KText {
-                visible: !Volume.ready
+            KButton {
                 Layout.fillWidth: true
-                color: Theme.muted
-                text: "No audio output"
+                text: "Bluetooth"
+                iconName: "bluetooth"
+                onClicked: Kazeni.reopen("bluetooth")
             }
-            BarButton {
-                visible: Volume.microphoneReady
-                label: Volume.microphoneMuted ? "Unmute the microphone" : "Mute the microphone"
-                onClicked: Volume.toggleMicrophone()
+        }
 
-                Icon {
-                    name: Volume.microphoneMuted ? "microphoneOff" : "microphone"
-                    size: 16
-                    color: Volume.microphoneMuted ? Theme.muted : Theme.text
-                }
-            }
+        AudioControls {
+            Layout.fillWidth: true
         }
 
         RowLayout {
@@ -228,6 +235,96 @@ Rectangle {
                         name: mediaButton.modelData.icon
                         color: mediaButton.modelData.works ? Theme.text : Theme.muted
                         size: 16
+                    }
+                }
+            }
+        }
+
+        KButton {
+            visible: Recording.available
+            Layout.fillWidth: true
+            text: Recording.active ? "Stop recording" : "Record screen"
+            onClicked: {
+                if (Recording.active)
+                    Recording.stop();
+                else
+                    Kazeni.reopen("record");
+            }
+        }
+
+        // USB drives stay here for as long as they are plugged in, also after their message is gone.
+        Rectangle {
+            Layout.fillWidth: true
+            visible: Drives.list.length > 0
+            implicitHeight: 1
+            color: Theme.hair
+        }
+
+        ListView {
+            id: driveList
+
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(contentHeight, 144)
+            visible: count > 0
+            clip: true
+            spacing: 8
+            model: Drives.list
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+
+            delegate: FocusScope {
+                id: driveRow
+
+                required property var modelData
+                required property int index
+
+                width: driveList.width - 8
+                height: row.implicitHeight
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        driveList.positionViewAtIndex(index, ListView.Contain);
+                }
+
+                RowLayout {
+                    id: row
+                    width: parent.width
+                    spacing: 8
+
+                    Icon {
+                        Layout.leftMargin: 7
+                        Layout.rightMargin: 3
+                        name: "drive"
+                        size: 16
+                        color: driveRow.modelData.mounted ? Theme.accent : Theme.text
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        KText {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            text: driveRow.modelData.name
+                        }
+                        KText {
+                            Layout.fillWidth: true
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            text: driveRow.modelData.sizeText + (driveRow.modelData.readonly ? ", read-only" : "")
+                                + (driveRow.modelData.mounted ? ", open" : "")
+                        }
+                    }
+                    KButton {
+                        text: driveRow.modelData.mounted ? "Show" : "Open"
+                        Accessible.name: text + " " + driveRow.modelData.name
+                        onClicked: Drives.open(driveRow.modelData.id)
+                    }
+                    KButton {
+                        text: "Remove"
+                        Accessible.name: "Remove " + driveRow.modelData.name + " safely"
+                        onClicked: Drives.remove(driveRow.modelData.id)
                     }
                 }
             }

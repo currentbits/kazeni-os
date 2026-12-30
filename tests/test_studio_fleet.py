@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from kazeni.studio_resources import Capacity, CpuTicks, MIB, ResourceSample, VmCounters
+from tests.qt_cleanup import close_window
 
 try:
     from PySide6 import QtCore as C, QtWidgets as W
@@ -207,7 +208,7 @@ class WidgetTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.mission = FakeMission(self.root)
         self.view = sf.StudioFleet(self.mission)
-        self.addCleanup(self.view.deleteLater)
+        self.addCleanup(close_window, self.view)
         self.view.resize(1200, 760)
 
     def rows(self):
@@ -375,6 +376,10 @@ class WidgetTests(unittest.TestCase):
                 time.sleep(0.001)
             self.assertTrue(predicate())
 
+        # Drain earlier windows before timing this dashboard. Their pending layout
+        # and timer events otherwise run inside the first metrics update.
+        self.app.sendPostedEvents(None, C.QEvent.Type.DeferredDelete)
+        self.app.processEvents()
         with patch.object(sf, "read_resources", measure):
             self.view.update_tasks([task(key, vm_pid=234)], resources={"available_mib": 4096})
             self.view._metrics_timer.setInterval(30)
@@ -411,7 +416,7 @@ class MissionTests(unittest.TestCase):
         try:
             mission = Mission(case.repo, state_dir=case.root / "state")
             view = sf.StudioFleet(mission)
-            self.addCleanup(view.deleteLater)
+            self.addCleanup(close_window, view)
             runs = Path(view._runs_directory())
             self.assertFalse(runs.exists())
             self.assertEqual(runs, CI(case.repo, state_dir=case.root / "state").runs)

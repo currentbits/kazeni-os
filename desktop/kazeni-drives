@@ -1,0 +1,538 @@
+#!/usr/bin/python3 -I
+"""USB drives on an installed Kazeni desktop: announce them, open them in Files and remove them safely.
+
+Everything goes through udisks2 as the signed-in user, so polkit decides what is allowed. Nothing is mounted
+or read before the user chooses Open. Names of drives and labels are untrusted text: they are cleaned before
+anything shows them and never reach a shell."""
+
+import argparse
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+
+BUS = 'org.freedesktop.UDisks2'
+ROOT = '/org/freedesktop/UDisks2'
+DRIVE = BUS + '.Drive'
+BLOCK = BUS + '.Block'
+FILESYSTEM = BUS + '.Filesystem'
+ENCRYPTED = BUS + '.Encrypted'
+PARTITION = BUS + '.Partition'
+TABLE = BUS + '.PartitionTable'
+OBJECT = re.compile(r'/org/freedesktop/UDisks2/(?:drives|block_devices)/[A-Za-z0-9_]{1,200}')
+DRIVE_ID = re.compile(r'[A-Za-z0-9_]{1,200}')
+# Card readers and similar devices report these. A disk inside the computer is never offered.
+BUSES = ('usb', 'sdio', 'ieee1394')
+# A set of disks that Kazeni does not assemble. udisks2 would start an array only for an administrator.
+MEMBERS = ('linux_raid_member', 'LVM2_member', 'isw_raid_member', 'ddf_raid_member', 'zfs_member')
+APP = 'Drives'
+# udisks2 mounts drives below /run/media/USER. Thunar and gvfs use the same place.
+PLACES = ('/run/media/', '/media/')
+
+
+class DriveError(Exception):
+    pass
+
+
+def guest_or_live():
+    return (not Path('/etc/kazeni-installed').exists() or Path('/run/archiso').exists()
+            or Path('/dev/kazeni-task').exists() or Path('/dev/virtio-ports/org.kazeni.agent').exists())
+
+
+def clean(text, limit=48):
+    """One line of plain text: no control or formatting characters, no line breaks, at most limit characters."""
+    text = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Cf', 'Cs', 'Co', 'Cn', 'Zl', 'Zp') else c
+                   for c in str(text))
+    text = ' '.join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + '…'
+
+
+def size_text(size):
+    for unit, factor in (('TB', 10**12), ('GB', 10**9), ('MB', 10**6), ('kB', 10**3)):
+        if size >= factor:
+            value = size / factor
+            return f'{value:.1f} {unit}' if value < 10 else f'{value:.0f} {unit}'
+    return f'{size} bytes'
+
+
+def run(*command, data=None, timeout=30):
+    try:
+        return subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              timeout=timeout, check=False)
+    except OSError as exc:
+        raise DriveError(f'Could not start {command[0]}: {exc.strerror}.') from exc
+    except subprocess.TimeoutExpired as exc:
+        raise DriveError('The drive did not answer in time.') from exc
+
+
+def error_text(result):
+    """The reason that udisks2 gave, without the name of the D-Bus error."""
+    text = result.stderr.decode(errors='replace').strip().splitlines()
+    text = text[-1] if text else 'Unknown error'
+    text = re.sub(r'^(Call failed|Error[^:]*): ', '', text)
+    return clean(text, 160)
+
+
+def call(path, interface, method, timeout=30):
+    """Call a udisks2 method that takes only an empty a{sv}. The answer comes back as plain values."""
+    if not OBJECT.fullmatch(path):
+        raise DriveError('Unknown drive.')
+    result = run('busctl', '--system', '--json=short', f'--timeout={timeout}', 'call', BUS, path,
+                 f'{BUS}.{interface}', method, 'a{sv}', '0', timeout=timeout + 5)
+    if result.returncode:
+        raise DriveError(error_text(result))
+    answer = result.stdout.decode(errors='replace').strip()
+    return json.loads(answer).get('data', []) if answer else []
+
+
+def value(variant):
+    kind, data = variant.get('type'), variant.get('data')
+    if kind == 'ay':
+        return bytes(data).rstrip(b'\0').decode(errors='replace')
+    if kind == 'aay':
+        return [bytes(item).rstrip(b'\0').decode(errors='replace') for item in data]
+    return data
+
+
+def managed_objects():
+    result = run('busctl', '--system', '--json=short', '--timeout=20', 'call', BUS, ROOT,
+                 'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects', timeout=25)
+    if result.returncode:
+        raise DriveError(error_text(result))
+    try:
+        (objects,) = json.loads(result.stdout)['data']
+    except (ValueError, KeyError, TypeError) as exc:
+        raise DriveError('udisks2 gave an answer that Kazeni does not understand.') from exc
+    return {path: {interface: {name: value(variant) for name, variant in props.items()}
+                   for interface, props in interfaces.items()}
+            for path, interfaces in objects.items()}
+
+
+def describe(objects, path, block):
+    """One volume of a drive: what a person needs to choose, and what open and remove need."""
+    volume = dict(path=path, device=block.get('Device', ''), label=clean(block.get('IdLabel', ''), 40),
+                  type=block.get('IdType', ''), usage=block.get('IdUsage', ''), size=block.get('Size', 0),
+                  readonly=bool(block.get('ReadOnly')), encrypted=ENCRYPTED in objects[path], cleartext='',
+                  mounts=objects[path].get(FILESYSTEM, {}).get('MountPoints', []))
+    if volume['encrypted']:
+        cleartext = objects[path][ENCRYPTED].get('CleartextDevice', '/')
+        if cleartext in objects and BLOCK in objects[cleartext]:
+            inner = objects[cleartext][BLOCK]
+            volume.update(cleartext=cleartext, label=clean(inner.get('IdLabel', ''), 40) or volume['label'],
+                          type=inner.get('IdType', ''), usage=inner.get('IdUsage', ''),
+                          mounts=objects[cleartext].get(FILESYSTEM, {}).get('MountPoints', []))
+    return volume
+
+
+def drives(objects):
+    """The drives that a person can plug in, sorted by name. Each has its volumes in the order of the disk."""
+    found = []
+    for path, interfaces in objects.items():
+        drive = interfaces.get(DRIVE)
+        if drive is None or not OBJECT.fullmatch(path):
+            continue
+        if not (drive.get('Removable') or drive.get('MediaRemovable') or drive.get('ConnectionBus') in BUSES):
+            continue
+        if not drive.get('MediaAvailable', True) or not drive.get('Size'):
+            continue  # A card reader without a card.
+        blocks = sorted((block.get('Device', ''), block_path, block)
+                        for block_path, block in ((p, i[BLOCK]) for p, i in objects.items() if BLOCK in i)
+                        if block.get('Drive') == path and OBJECT.fullmatch(block_path))
+        all_volumes = [describe(objects, block_path, block) for _, block_path, block in blocks]
+        volumes = [volume for volume, (_, block_path, block) in zip(all_volumes, blocks)
+                   if not block.get('HintIgnore') and TABLE not in objects[block_path]
+                   and not objects[block_path].get(PARTITION, {}).get('IsContainer')]
+        # A system that runs from a USB disk keeps that disk: it has mounts outside the place for drives.
+        if any(not mount.startswith(PLACES) for volume in all_volumes for mount in volume['mounts']):
+            continue
+        model = clean(' '.join(filter(None, (drive.get('Vendor', '').strip(), drive.get('Model', '').strip()))))
+        label = next((volume['label'] for volume in volumes if volume['label']), '')
+        found.append(dict(id=path.rsplit('/', 1)[1], path=path, name=label or model or 'USB drive', model=model,
+                          size=drive.get('Size', 0), sizeText=size_text(drive.get('Size', 0)),
+                          canPowerOff=bool(drive.get('CanPowerOff')), volumes=volumes,
+                          devices=[volume['device'] for volume in all_volumes],
+                          ignoredInUse=any((volume['mounts'] or volume['cleartext'])
+                                           for volume in all_volumes if volume not in volumes),
+                          mounted=any(volume['mounts'] for volume in volumes),
+                          readonly=bool(volumes) and all(volume['readonly'] for volume in volumes)))
+    return sorted(found, key=lambda drive: (drive['name'].casefold(), drive['id']))
+
+
+def find(drive_id):
+    if not DRIVE_ID.fullmatch(drive_id or ''):
+        raise DriveError('Unknown drive.')
+    objects = managed_objects()
+    for drive in drives(objects):
+        if drive['id'] == drive_id:
+            return drive
+    raise DriveError('The drive is no longer there.')
+
+
+def users_of(mounts):
+    """The names of this user's programs that keep a file or folder open on one of the mounts."""
+    prefixes = tuple(mount.rstrip('/') + '/' for mount in mounts)
+    names = set()
+
+    def inside(target):
+        return target in mounts or target.startswith(prefixes)
+    for entry in os.scandir('/proc'):
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        base = f'/proc/{entry.name}'
+        links = [f'{base}/cwd', f'{base}/root', f'{base}/exe']
+        try:
+            links += [f'{base}/fd/{fd}' for fd in os.listdir(f'{base}/fd')]
+        except OSError:
+            continue  # Another user's program, or one that has ended.
+        found = False
+        for link in links:
+            try:
+                if inside(os.readlink(link)):
+                    found = True
+                    break
+            except OSError:
+                continue
+        if not found:
+            try:
+                with open(f'{base}/maps', errors='replace') as maps:
+                    found = any(len(fields) == 6 and inside(fields[5].removesuffix(' (deleted)'))
+                                for fields in (line.rstrip('\n').split(None, 5) for line in maps))
+            except OSError:
+                continue
+        if found:
+            try:
+                names.add(clean(Path(f'{base}/comm').read_text(errors='replace').strip(), 32) or 'a program')
+            except OSError:
+                continue
+    return sorted(names, key=str.casefold)
+
+
+def screen_locked():
+    for entry in os.scandir('/proc'):
+        if entry.name.isdigit():
+            try:
+                if (entry.stat().st_uid == os.getuid()
+                        and Path(f'/proc/{entry.name}/comm').read_text().strip() == 'hyprlock'):
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def notify(title, text, actions=(), wait=False):
+    """Show a message. With actions, wait for the choice and return its name."""
+    command = ['notify-send', f'--app-name={APP}', '--icon=drive-removable-media',
+               '--hint=boolean:x-kazeni-banner:true']
+    command += [f'--action={name}={label}' for name, label in actions]
+    try:
+        result = subprocess.run([*command, '--', clean(title, 120), clean(text, 300)], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, check=False, timeout=None if wait or actions else 10)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    return result.stdout.decode(errors='replace').strip()
+
+
+def offer_command(drive):
+    """The message for a drive that was just plugged in. Nothing on it is read before Open."""
+    detail = 'It is read-only. ' if drive['readonly'] else ''
+    return ['notify-send', f'--app-name={APP}', '--icon=drive-removable-media',
+            '--hint=boolean:x-kazeni-banner:true', '--transient', '--expire-time=0',
+            '--action=open=Open', '--action=remove=Remove safely', '--',
+            clean(f"{drive['name']}, {drive['sizeText']}", 120),
+            f'{detail}A drive was plugged in. Kazeni opens it only when you choose Open.']
+
+
+def runtime_path():
+    root = Path(os.environ.get('XDG_RUNTIME_DIR', ''))
+    if not root.is_absolute() or not root.is_dir():
+        raise DriveError('The desktop session is unavailable.')
+    return root
+
+
+@contextmanager
+def drive_lock():
+    """One change at a time, also when the control centre and the message ask together."""
+    with open(runtime_path() / 'kazeni-drives.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def ask_passphrase(name, failed):
+    """A small window of its own for the passphrase. It goes to udisks2 through a pipe, never a command line."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QLabel, QLineEdit, QVBoxLayout)
+    app = QApplication.instance() or QApplication(['kazeni-drives'])
+    app.setApplicationName('Unlock drive')
+    app.setDesktopFileName('kazeni-drives')
+    app.setStyle('Fusion')
+    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    style = Path('/usr/share/kazeni/native.qss')
+    if style.exists():
+        app.setStyleSheet(style.read_text() + 'QLabel { color: #f7f2e7; } QLabel#error { color: #ffb4a8; }'
+                          'QLineEdit { background: #1c2729; color: #f7f2e7; border: 1px solid #405155;'
+                          ' border-radius: 8px; padding: 7px; } QLineEdit:focus { border-color: #ffb17a; }'
+                          'QPushButton { background: #253134; color: #f7f2e7; border: 1px solid #405155;'
+                          ' border-radius: 8px; padding: 7px 16px; } QPushButton:focus { border-color: #ffb17a; }')
+    dialog = QDialog()
+    dialog.setWindowTitle('Unlock drive')
+    layout = QVBoxLayout(dialog)
+    layout.setContentsMargins(20, 18, 20, 16)
+    layout.setSpacing(10)
+    question = QLabel()
+    question.setTextFormat(Qt.TextFormat.PlainText)  # A label of a drive must never become markup.
+    question.setWordWrap(True)
+    question.setText(f'{name} is encrypted. Enter its passphrase to open it.')
+    layout.addWidget(question)
+    field = QLineEdit()
+    field.setEchoMode(QLineEdit.EchoMode.Password)
+    field.setAccessibleName('Passphrase')
+    layout.addWidget(field)
+    error = QLabel('That passphrase did not open the drive. Try again.' if failed else '')
+    error.setObjectName('error')
+    error.setVisible(failed)
+    layout.addWidget(error)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+    unlock = buttons.addButton('Open', QDialogButtonBox.ButtonRole.AcceptRole)
+    unlock.setDefault(True)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.setFixedSize(420, dialog.sizeHint().height())  # Hyprland lets a window of one size float.
+    field.setFocus()
+    answer = field.text() if dialog.exec() == QDialog.DialogCode.Accepted else None
+    field.clear()
+    return answer
+
+
+def sys_device(device):
+    try:
+        info = os.stat(device)
+        if stat.S_ISBLK(info.st_mode):
+            return Path(f'/sys/dev/block/{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}').resolve(strict=True)
+    except OSError:
+        pass
+    raise DriveError('The drive is no longer there.')
+
+
+def device_generation(device):
+    # diskseq changes on replug even when the kernel reuses the device number.
+    path = sys_device(device)
+    disk = path.parent if (path / 'partition').exists() else path
+    return (disk / 'diskseq').read_text().strip()
+
+
+def unlock(drive_id, volume, name, ask=ask_passphrase):
+    """Unlock an encrypted volume. False if the user gave up."""
+    generation = device_generation(volume['device'])
+    failed = False
+    for _ in range(5):
+        passphrase = ask(name, failed)
+        if not passphrase:
+            return False
+        if screen_locked():
+            raise DriveError('Unlock the screen first.')
+        current = find(drive_id)
+        if volume not in current['volumes'] or device_generation(volume['device']) != generation:
+            raise DriveError('The drive changed. Choose Open again.')
+        result = run('udisksctl', 'unlock', '--block-device', volume['device'], '--key-file', '/dev/stdin',
+                     '--no-user-interaction', data=passphrase.encode(), timeout=60)
+        if result.returncode == 0:
+            return True
+        reason = error_text(result)
+        if not re.search(r'passphrase|key|not permitted|wrong', reason, re.I):
+            raise DriveError(reason)
+        failed = True
+    return False
+
+
+def open_drive(drive_id, ask=ask_passphrase, show=None):
+    if screen_locked():
+        raise DriveError('Unlock the screen first.')
+    drive = find(drive_id)
+    name = drive['name']
+    for volume in drive['volumes']:
+        if volume['encrypted'] and not volume['cleartext']:
+            if not unlock(drive_id, volume, name, ask):
+                return []
+    mounts, refused = [], []
+    for volume in find(drive_id)['volumes']:  # Unlocked volumes have a new device inside.
+        if volume['mounts']:
+            mounts.append(volume['mounts'][0])
+        elif volume['usage'] == 'filesystem':
+            if screen_locked():
+                raise DriveError('Unlock the screen first.')
+            try:
+                mounts += [path for path in call(volume['cleartext'] or volume['path'], 'Filesystem', 'Mount',
+                                                 timeout=60) if isinstance(path, str)]
+            except DriveError as exc:
+                refused.append(str(exc))
+        elif volume['type'] in MEMBERS:
+            refused.append('It is part of a RAID or LVM set, which Kazeni does not open.')
+    if not mounts:
+        raise DriveError(refused[0] if refused else 'It has no file system that Kazeni can open.')
+    (show or files)(mounts[0])
+    return mounts
+
+
+def files(path):
+    subprocess.Popen(['thunar', '--', path], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def remove_drive(drive_id):
+    """Unmount every volume, lock encrypted ones and switch the drive off. Returns the message to show."""
+    drive = find(drive_id)
+    marker = removing_marker(drive_id)
+    marker.unlink(missing_ok=True)
+    if drive['ignoredInUse']:
+        raise DriveError('A volume on this drive is still in use.')
+    for volume in drive['volumes']:
+        if not volume['mounts']:
+            continue
+        try:
+            call(volume['cleartext'] or volume['path'], 'Filesystem', 'Unmount', timeout=600)
+        except DriveError as exc:
+            users = users_of(volume['mounts'])
+            if users:
+                raise DriveError(f"{', '.join(users[:3])} still {'uses' if len(users) == 1 else 'use'} it. "
+                                 'Close the files or the window and try again.') from exc
+            raise
+    for volume in drive['volumes']:
+        if volume['cleartext']:
+            call(volume['path'], 'Encrypted', 'Lock')
+    if any(any((sys_device(device) / 'holders').iterdir()) for device in drive['devices']):
+        raise DriveError('A volume on this drive is still in use.')
+    marker.touch()
+    if drive['canPowerOff']:
+        try:
+            call(drive['path'], 'Drive', 'PowerOff', timeout=60)
+        except DriveError:
+            marker.unlink(missing_ok=True)
+            raise
+    return f"{drive['name']} can be unplugged now."
+
+
+def removing_marker(drive_id):
+    folder = runtime_path() / 'kazeni-drives'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    return folder / drive_id
+
+
+class Watcher:
+    """Write the list of drives as one line of JSON whenever it changes, and offer each drive that arrives."""
+
+    def __init__(self, out=sys.stdout, objects=managed_objects, spawn=subprocess.Popen):
+        self.out, self.objects, self.spawn = out, objects, spawn
+        self.known = None  # The drives of the last good answer, by id. None until the first one.
+        self.offers = {}
+        self.line = None
+        self.changed = threading.Event()
+
+    def listen(self):
+        """Signals of udisks2 only say that something changed. The whole list is read again after each."""
+        while True:
+            try:
+                with subprocess.Popen(['gdbus', 'monitor', '--system', '--dest', BUS], stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL) as monitor:
+                    for _ in monitor.stdout:
+                        self.changed.set()
+            except OSError:
+                pass
+            time.sleep(5)
+            self.changed.set()
+
+    def refresh(self):
+        try:
+            current = {drive['id']: drive for drive in drives(self.objects())}
+        except DriveError:
+            return
+        line = json.dumps(dict(drives=list(current.values())), separators=(',', ':'))
+        if line != self.line:
+            self.line = line
+            print(line, file=self.out, flush=True)
+        if self.known is not None:
+            for drive_id in current.keys() - self.known.keys():
+                self.offer(current[drive_id])
+            for drive_id in self.known.keys() - current.keys():
+                self.gone(self.known[drive_id])
+        self.known = current
+
+    def offer(self, drive):
+        process = self.spawn(offer_command(drive), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL)
+        self.offers[drive['id']] = process
+
+        def wait():
+            answer = process.communicate()[0].decode(errors='replace').strip()
+            if self.offers.get(drive['id']) is not process:
+                return
+            del self.offers[drive['id']]
+            if answer in ('open', 'remove'):
+                self.spawn([sys.executable, '-I', os.path.abspath(__file__), answer, drive['id']],
+                           stdin=subprocess.DEVNULL, start_new_session=True)
+        threading.Thread(target=wait, daemon=True).start()
+
+    def gone(self, drive):
+        process = self.offers.pop(drive['id'], None)
+        if process and process.poll() is None:
+            process.send_signal(signal.SIGINT)  # notify-send closes its message on SIGINT.
+        marker = removing_marker(drive['id'])
+        removed = marker.exists() and time.time() - marker.stat().st_mtime < 900
+        marker.unlink(missing_ok=True)
+        if drive['mounted'] and not removed:
+            threading.Thread(target=notify, args=(
+                f"{drive['name']} was unplugged while it was open",
+                'Files that were still being saved may be missing or damaged. Next time, choose Remove safely first.'),
+                daemon=True).start()
+
+    def run(self):
+        threading.Thread(target=self.listen, daemon=True).start()
+        while True:
+            self.refresh()
+            # Without a signal, look again now and then: a missed one must not hide a drive for long.
+            self.changed.wait(30)
+            time.sleep(0.25)  # One plug brings many signals.
+            self.changed.clear()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('watch', 'list', 'open', 'remove'))
+    parser.add_argument('drive', nargs='?', default='')
+    args = parser.parse_args()
+    if guest_or_live():
+        print('USB drives are handled only on an installed Kazeni.', file=sys.stderr)
+        return 1
+    if args.action == 'watch':
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+        Watcher().run()
+    if args.action == 'list':
+        print(json.dumps(drives(managed_objects()), indent=1))
+        return 0
+    name = 'The drive'
+    try:
+        with drive_lock():
+            name = find(args.drive)['name']
+            if args.action == 'open':
+                open_drive(args.drive)
+            else:
+                notify(remove_drive(args.drive), 'Everything is written to it.')
+    except (DriveError, OSError) as exc:
+        title = f'Could not open {name}' if args.action == 'open' else f'Could not remove {name} safely'
+        print(f'{title}: {exc}', file=sys.stderr)
+        notify(title, str(exc))
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

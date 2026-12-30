@@ -4,7 +4,9 @@ Kazeni opens on the Orbit landscape with Kitsu beside your account name. Type yo
 
 ## First start
 
-Kitsu setup has two short steps. Choose a theme, whether Kitsu shows, and motion. Then **Add your apps**.
+Kitsu setup has two steps. Choose a theme, whether Kitsu shows, and how much the desktop moves. The shortcut card shows how to open the command menu, a terminal and the full list of shortcuts. On a small screen, scroll the page while **Skip setup** and **Continue** stay in view.
+
+Use the arrow keys to choose a theme and **Tab** to move between controls. Press **Enter** on **Continue** to save your choices and open **Add your apps**. **Skip setup** skips both steps. You can reopen **Welcome to Kazeni** from the command menu.
 
 Kazeni already has the basics: [Chromium as the browser, mpv, Papers, Xournal++, Text Editor, Calculator, File Roller, btop and fonts](daily-use.md#apps-and-default-programs). The page offers more, in groups with a short description. These are ticked: LibreOffice, Thunderbird, GIMP, Kdenlive, OBS Studio, Signal, KeePassXC, Neovim and lazygit. Obsidian is offered but not ticked, because it is not open source. Apps that are already installed are named and cannot be ticked. An app that your package lists do not have is shown, but cannot be ticked.
 
@@ -30,6 +32,10 @@ New and existing accounts get the folders Documents, Downloads, Music, Pictures 
 The unprivileged greeter runs under Cage on tty1 and uses the [greetd protocol](https://man.archlinux.org/man/greetd-ipc.7.en). The only session command it requests is the installed Kazeni Hyprland session. The account field never supplies a shell command. The active keyboard layout is shown below the password field. With two layouts, **Alt+Shift** or a click on the name changes it. A click restarts the sign-in screen, so the password field is empty afterwards. The disk unlock prompt still appears separately before graphical login when encryption is enabled.
 
 Press **Super+L** to lock the session. The desktop also locks after five minutes of inactivity unless an application has requested an idle inhibitor. The session requests the lock before suspend. Type your account password and press **Enter** to resume. The lock screen shows the active keyboard layout below the field. Both sign-in and unlock use the system PAM configuration. The live installer and disposable agent desktops still start automatically.
+
+## Wake in QEMU
+
+On an installed QEMU/KVM guest with one active VirtIO VGA display, the screen can stay blank after suspend even though the session is locked. Kazeni briefly switches to another available resolution and restores the original display settings. Wait for the lock screen before typing your password. This recovery needs a second usable resolution and leaves the guest's sleep mode unchanged.
 
 ## Recovery
 

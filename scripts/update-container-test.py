@@ -172,6 +172,7 @@ def release(version, *, of=None, shell="0.3.2-1.612011", home="/root/keys"):
     (work / "out/lists").mkdir(parents=True)
     KAZENI.mkdir(exist_ok=True)
     kazeni(version, work / "out", None)
+    package("kazeni-portal-hyprland", "1.5.0-1", {"usr/lib/kazeni/xdg-desktop-portal-hyprland": b"trial"}, work / "out", None)
     package("quickshell", shell, {"usr/bin/quickshell": b"trial"}, work / "out", None)
     publish(work / "out", "kazeni")
     for name in ("core", "extra"):

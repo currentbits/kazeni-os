@@ -8,17 +8,22 @@ Kazeni's own code is installed as pacman packages. A **package source** is a sig
 
 ## The packages
 
-One [PKGBUILD](../packaging/PKGBUILD) makes three packages.
+The [main recipe](../packaging/PKGBUILD) builds the tools, desktop and live session. A [separate recipe](../packaging/portal/PKGBUILD) builds the screen sharing backend.
 
 | Package | Contents | Installed system | In the source |
 | --- | --- | --- | --- |
 | `kazeni` | Command-line tools, Mission Control, the updater, migrations and the identity of the system | Yes | Yes |
 | `kazeni-desktop` | Shell, settings, Store, session and the defaults for new accounts | Yes | Yes |
+| `kazeni-portal-hyprland` | Hyprland portal with fixes for sharing a single window | Yes | Yes |
 | `kazeni-live` | Live session, installer and the programs inside an agent's guest | No. The installer removes it | No |
 
-The image is built from the same three packages. On an installed system every file of Kazeni belongs to a package, with these exceptions:
+The installed desktop uses the portal registration from Arch. A systemd user service override runs the Kazeni build of the backend on installed desktops. Screen sharing stays disabled in the live session and in agent guests. If an Arch mirror update changes a shared library in a way that breaks the Kazeni backend, sharing will be unavailable until the backend is rebuilt. The service does not switch back to the Arch binary.
+
+On an installed system every file of Kazeni belongs to a package, with these exceptions:
 
 - settings that the installer or the updater writes for this computer: `/etc/kazeni-installed`, `/etc/greetd/config.toml`, `/etc/pacman.d/kazeni.conf`, `/etc/mkinitcpio.conf.d/kazeni.conf`, `/etc/sudoers.d/kazeni-admin` and `/var/lib/kazeni`
+- `/etc/kazeni-firewall/settings.json`, the local firewall settings
+- `/etc/fonts/conf.d/64-kazeni-cjk.conf`, a link that fontconfig creates once
 - `/opt/kazeni/out/guest.iso`, the [image for virtual machines](#the-image-for-virtual-machines)
 
 The installer copies `/etc/greetd/config.toml` from `/usr/share/kazeni/session/greetd.toml` once. A later change of the packaged file does not reach an installed system by itself. It needs a [migration](#migrations).
@@ -116,7 +121,7 @@ The updater shows the fingerprint of the key and asks you to **type the fingerpr
 - A source cannot be added or removed while [an update is unfinished](recovery.md#if-an-update-is-interrupted). Finish that first.
 - One source can be set at a time. Adding another one replaces it and forgets the old key.
 
-**From 0.51:** that updater does not know releases yet. Give it the address of one version's directory, such as `https://packages.example.org/kazeni/0.53.0-1`, and run `sudo kazeni-update`. Restart, and run it again. The restart matters if the first run brought a new kernel. The second run is the one of the new updater. It uses the releases of the same source by itself, and moves the computer to the tested set. If you had added a directory, add it once more after the update.
+**From 0.51:** that updater does not know releases yet. Give it the address of one version's directory, such as `https://packages.example.org/kazeni/0.54.0-1`, and run `sudo kazeni-update`. Restart, and run it again. The restart matters if the first run brought a new kernel. The second run is the one of the new updater. It uses the releases of the same source by itself, and moves the computer to the tested set. If you had added a directory, add it once more after the update.
 
 ### What stays on the computer
 
@@ -157,7 +162,7 @@ It needs no administrator rights and does not change the system. The switch **Ch
 | The release was published earlier than one that this computer already used | Refused before anything changes |
 | The release has an older version of Kazeni, or an earlier day of Arch | Refused before anything changes |
 | A package list is not exactly the one that the release names, also a list of Arch | Refused before anything changes |
-| One of the two packages is missing, or their versions differ | Refused before anything changes |
+| `kazeni` or `kazeni-desktop` is missing, or their versions differ | Refused before anything changes |
 | A package has a name outside Kazeni, other than `quickshell` | Refused before anything changes |
 | A package replaces, provides or conflicts with something outside Kazeni, or belongs to a group | Refused before anything changes |
 | A package is missing, was changed, or is not signed by a key of the source | Refused before anything changes |
@@ -190,7 +195,7 @@ The build refuses a key with `TEST ONLY` in its name, and so does the [release c
 
 ## Migrations
 
-A package update replaces files of the system. A **migration** changes something else, such as a setting in a home directory. Versions 0.51 to 0.53 need none. The [rules for writing one](../packaging/migrations/README.md) are beside them.
+A package update replaces files of the system. A **migration** changes something else, such as a setting in a home directory. Versions 0.51 to 0.54 need none. The [rules for writing one](../packaging/migrations/README.md) are beside them.
 
 - Migrations for the system run as root, right after the packages are installed. Migrations for a user run without root at that user's next sign-in, before the desktop appears.
 - They run once and in the order of their numbers. The record is in `/var/lib/kazeni/migrations.json` and `~/.local/state/kazeni/migrations.json`.
@@ -206,7 +211,7 @@ The programs inside the image and the ones on your computer talk to each other. 
 To replace the image, [build an ISO](live.md#build) and keep its `SHA256SUMS`, `SHA256SUMS.sig` and `build-key.asc` beside it:
 
 ```sh
-sudo kazeni-update guest-image out/kazeni-0.53.0-x86_64.iso
+sudo kazeni-update guest-image out/kazeni-0.55.1-x86_64.iso
 ```
 
 It checks the signature, the checksum and the protocol number, and asks for the fingerprint of the build key. That key expires a day after the build. The image stays usable, because the updater checks that it was signed before then. The old image stays in place until the new one is complete. [Suspended sessions](suspend.md) continue only with the image they started from, so finish or discard them first.
@@ -247,7 +252,11 @@ Two parts use their own copies of the installed disk:
 
 It ends with `PASS` or with the first step that failed. The screens are in `out/update-*/`. To do it in parts, keep the machine with `--work DIRECTORY`. The next run goes on after the last part that passed. `--only PART` runs one part and those that it needs. Finish it within two weeks, because the signing key of the second release ends after 16 days.
 
-All parts passed on 27 December 2026, in QEMU with the [0.53.0 image](image-history.md). An installed 0.51.0 system was updated to 0.53.0 on the same day, by the steps under [Add the source to an installed computer](#add-the-source-to-an-installed-computer). Nothing of this has been tried on a physical computer, and no real power cut was tried. The parts end programs or start the machine again. The trial stopped twice before that. In the first run an update did not finish within seven minutes, probably because of a slow download. In the second run the check did not know a font link that Arch's fontconfig makes. Both limits were in the trial. The parts that had passed in the second run were not repeated.
+All parts passed in QEMU on 27 December 2026 with the [0.54.0 image](image-history.md). We used two test releases and the Arch packages of 17 December. We resumed at the kernel trial after the updater refused a command that the trial ran without administrator rights.
+
+We updated installed systems from 0.52.0 and 0.53.0 to 0.54.0 with a signed test source in QEMU. After a restart, the keyboard repeat rate and the choice to turn off automatic checks were still in place. The firewall stayed off and a notice explained how to turn it on. The print service waited for a job. Another update check found nothing pending.
+
+The [0.53.0 image](image-history.md) also passed the full trial on 27 December 2026. An installed 0.51.0 system was updated to 0.53.0 on the same day, by the steps under [Add the source to an installed computer](#add-the-source-to-an-installed-computer). Nothing of this has been tried on a physical computer, and no real power cut was tried. The parts end programs or start the machine again. The trial stopped twice before that. In the first run an update did not finish within seven minutes, probably because of a slow download. In the second run the check did not know a font link that Arch's fontconfig makes. Both limits were in the trial. The parts that had passed in the second run were not repeated.
 
 ## Before you publish a source for others
 

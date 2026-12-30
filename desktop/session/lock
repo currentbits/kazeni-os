@@ -5,4 +5,4 @@ set -eu
 # Serialize shortcuts, idle callbacks and logind notifications per display.
 exec /usr/bin/flock --nonblock --conflict-exit-code 0 \
     "${XDG_RUNTIME_DIR:?}/kazeni-lock-${WAYLAND_DISPLAY:?}.lock" \
-    /usr/bin/hyprlock --no-fade-in -c /usr/share/kazeni/session/hyprlock.conf
+    /usr/bin/python3 -I /usr/share/kazeni/appearance.py lock

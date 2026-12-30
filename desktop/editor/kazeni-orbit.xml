@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="kazeni-orbit" name="Kazeni Orbit" version="1.0" parent-scheme="Adwaita-dark">
+  <metadata>
+    <property name="variant">dark</property>
+  </metadata>
+  <style name="text" foreground="#f3f5ff" background="#0e1020"/>
+  <style name="selection" foreground="#0e1020" background="#b4a2ff"/>
+  <style name="cursor" foreground="#b4a2ff"/>
+  <style name="current-line" background="#293140"/>
+  <style name="line-numbers" foreground="#aab5c5" background="#0e1020"/>
+  <style name="def:comment" foreground="#aab5c5"/>
+  <style name="def:keyword" foreground="#b4a2ff" bold="true"/>
+  <style name="def:string" foreground="#8edfff"/>
+  <style name="def:type" foreground="#91aff8"/>
+</style-scheme>

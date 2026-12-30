@@ -9,7 +9,7 @@ kind: home
     <div class="lead">
       <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It comes with its own look, the basic apps, an app store, an encrypted installer and a way back after a bad update. Your AI agents can work on it too, and use virtual machines for the risky parts.</p>
       <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#desktop">See the desktop</a></p>
-      <p class="note">Version {{version}} is a development preview. There is source code, and no ISO to download yet.</p>
+      <p class="note">Version {{version}} is a development preview. Build it from source. There is no ISO to download yet. <a href="{{file CHANGELOG.md}}">What’s new</a></p>
     </div>
   </div>
   <div class="print">{{image wind narrow="wind-tall" dark="wind-night" sizes="100vw" eager="yes" alt=""}}</div>
@@ -26,11 +26,11 @@ kind: home
     <p class="intro">Windows arrange themselves below one slim bar. You open, find and move things with a few keys, and the mouse works as well.</p>
     <div class="row">
       <figure>
-        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The launcher over the Wind landscape. After typing set it lists System settings, Control centre and the settings pages for Wi-Fi, Bluetooth, audio, display, shortcuts, keyboard and pointer, and startup apps."}}
+        {{image launcher sizes="(max-width: 60rem) 92vw, 56vw" alt="The command menu over the Wind landscape, with tabs for All, Applications, Settings, Tools and System."}}
       </figure>
       <div>
-        <h3>One place to search</h3>
-        <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type. The launcher finds apps, actions, themes and every page of the settings.</p>
+        <h3>One menu for apps and actions</h3>
+        <p>Press <kbd>Super</kbd> <kbd>Space</kbd> and type to search. Switch categories with <kbd>Ctrl</kbd> <kbd>Tab</kbd> and keep your search. Open Tools to jot down a note or bring back a running terminal. <a href="{{file docs/daily-use.md}}#command-menu">Explore the command menu</a></p>
       </div>
     </div>
     <div class="row turned">
@@ -43,6 +43,8 @@ kind: home
       </div>
     </div>
     <dl class="facts">
+      <div><dt>Drop-down terminal</dt><dd>Press <kbd>Super</kbd> <kbd>T</kbd> to show or hide your terminal. Bring it back on another workspace while a command runs.</dd></div>
+      <div><dt>Screen recording</dt><dd>Record a window with optional sound. The recording follows the window as you move or resize it and leaves other windows out. <a href="{{file docs/daily-use.md}}#screen-recording">How to record</a></dd></div>
       <div><dt>Screenshots</dt><dd>Print Screen takes an area, a window or the whole screen, saves it and copies it.</dd></div>
       <div><dt>Clipboard</dt><dd>Earlier copies stay in a list until you sign out. What a password manager marks as secret is left out.</dd></div>
       <div><dt>Night light</dt><dd>Warmer colours in the evening, or when you turn them on.</dd></div>
@@ -55,7 +57,7 @@ kind: home
   <div class="wrap">
     <fieldset>
       <legend><h2>Choose your landscape</h2></legend>
-      <p class="intro">A theme changes the bar, the menus and the wallpaper together. Pick one here to see it.</p>
+      <p class="intro">A theme changes the bar, menus and wallpaper together. It also sets the colours for new terminals, Text Editor and the lock screen. Pick one here to see it.</p>
       <div class="choices">
         <input type="radio" name="theme" id="pick-wind" checked><label for="pick-wind">Wind</label>
         <input type="radio" name="theme" id="pick-orbit"><label for="pick-orbit">Orbit</label>
@@ -93,7 +95,7 @@ kind: home
       </figure>
       <div>
         <h3>Settings in one window</h3>
-        <p>Wi-Fi, sound, displays, shortcuts, keyboard, mouse, startup apps and appearance are together. Your choices stay when you update, most of them in one file that you can read and copy. <a href="{{file docs/settings.md}}">All settings</a></p>
+        <p>Set up Wi-Fi, sound, displays, printers and the firewall in one place. Check Hardware for missing firmware. Your choices stay when you update, most of them in one file that you can read and copy. <a href="{{file docs/settings.md}}">All settings</a></p>
       </div>
     </div>
   </div>
@@ -157,9 +159,10 @@ kind: home
       <div>
         <h3>Works in the preview</h3>
         <ul>
-          <li>The desktop with its launcher, overview, themes, Store and settings.</li>
+          <li>The command menu, window overview, desktop themes, Store and settings.</li>
           <li>Encrypted installation on an empty or a used disk, with your own keyboard, time zone and formats. It erases the whole disk.</li>
-          <li>The basic apps, and more to choose at the first start.</li>
+          <li>Basic apps at first sign-in and shortcuts for your favourite web apps.</li>
+          <li>Screen sharing, safe USB removal and printing to driverless printers. We tested printing with a simulated printer.</li>
           <li>Updates of Arch and Kazeni that were tested together, with a checkpoint to go back to. For now you build the Kazeni packages yourself.</li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>

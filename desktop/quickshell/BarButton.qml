@@ -7,6 +7,7 @@ Rectangle {
     default property alias content: row.data
     property string label: ""
     property int padding: 7
+    property bool scrollEnabled: false
 
     signal clicked
     signal scrolled(int delta)
@@ -14,7 +15,13 @@ Rectangle {
     implicitWidth: row.implicitWidth + padding * 2
     implicitHeight: Theme.barHeight - 8
     radius: 5
-    color: mouse.containsMouse ? Theme.hover : "transparent"
+    color: mouse.containsMouse || activeFocus ? Theme.hover : "transparent"
+    border.width: activeFocus ? 1 : 0
+    border.color: Theme.accent
+
+    Keys.onReturnPressed: root.clicked()
+    Keys.onEnterPressed: root.clicked()
+    Keys.onSpacePressed: root.clicked()
 
     Accessible.role: Accessible.Button
     Accessible.name: label
@@ -38,6 +45,10 @@ Rectangle {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
-        onWheel: wheel => root.scrolled(wheel.angleDelta.y)
+        onWheel: wheel => {
+            wheel.accepted = root.scrollEnabled;
+            if (root.scrollEnabled)
+                root.scrolled(wheel.angleDelta.y);
+        }
     }
 }

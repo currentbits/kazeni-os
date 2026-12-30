@@ -28,11 +28,23 @@ for tool in tree ripgrep; do
     install -m644 "${file[0]}" "$OFFLINE/$tool.pkg.tar.zst"
     sha256sum "${file[0]}" | cut -d' ' -f1 > "$OFFLINE/$tool.sha256"
 done
+/src/scripts/build-portal /src "$repo"
 # An installed system gets the same packages later from scripts/build-repository.
 /src/scripts/build-packages /src "$repo" kazeni kazeni-desktop kazeni-live
 # Those packages already contain these files.
 cp -R /src/iso "$root/profile"
 rm -r "$root/profile/airootfs/usr" "$root/profile/airootfs/etc/"{mkinitcpio.conf.d,profile.d,sudoers.d,systemd,udev}
+local_firmware=()
+if [[ -d /local-firmware ]]; then
+    for name in renesas_usb_fw.mem wd719x-wcs.bin wd719x-risc.bin; do
+        file=/local-firmware/$name
+        [[ -f $file && ! -L $file && -s $file ]] || continue
+        install -Dm644 "$file" "$root/profile/airootfs/usr/lib/firmware/$name"
+        local_firmware+=("$name")
+    done
+    (( ${#local_firmware[@]} )) || { echo "No staged local firmware found." >&2; exit 1; }
+    pacman -S --noconfirm --needed mkinitcpio squashfs-tools
+fi
 cd "$repo"
 # Trust this ephemeral key only in the disposable builder. No private keys go in the ISO.
 gpg --batch --passphrase '' --quick-generate-key 'Kazeni ephemeral image build' ed25519 sign 1d
@@ -46,6 +58,20 @@ for package in ./*.pkg.tar.zst; do
 done
 repo-add --sign --key "$key" kazeni.db.tar.zst ./*.pkg.tar.zst
 mkarchiso -v -w "$root/work" -o "$dest" "$root/profile"
+if (( ${#local_firmware[@]} )); then
+    # Check the staged media files that mkarchiso places in the ISO.
+    media="$root/work/iso/kazeni"
+    mkdir "$root/initramfs"
+    (cd "$root/initramfs" && lsinitcpio -x "$media/boot/x86_64/initramfs-linux.img")
+    for name in "${local_firmware[@]}"; do
+        path=usr/lib/firmware/$name
+        if ! unsquashfs -cat "$media/x86_64/airootfs.sfs" "$path" | cmp -s "/local-firmware/$name" - ||
+           ! cmp -s "/local-firmware/$name" "$root/initramfs/$path"; then
+            echo "Private ISO is missing matching local firmware in its root or initramfs: $name" >&2
+            exit 1
+        fi
+    done
+fi
 cp "$root/work/iso/kazeni/pkglist.x86_64.txt" "$dest/packages.txt"
 # Arch splits the guest video device into loadable modules. Exercise the
 # installed binary so the build fails if it cannot load its display backend.
@@ -53,6 +79,13 @@ chroot "$root/work/x86_64/airootfs" /usr/bin/qemu-system-x86_64 -device virtio-v
 # Console keymaps and XKB layouts come from separate packages. Every offered
 # keyboard must still type the same letters and digits at the unlock prompt.
 chroot "$root/work/x86_64/airootfs" /usr/local/bin/kazeni-region verify
+# An index-only cache passes GTK's validator but still needs a decoder for
+# image-missing. Check for the serialized GdkPixdata header in this small theme.
+cache="$root/work/x86_64/airootfs/usr/share/icons/Kazeni/icon-theme.cache"
+LC_ALL=C grep -aq GdkP "$cache" || {
+    echo "The GTK fallback cache has no embedded icon pixels." >&2
+    exit 1
+}
 # Quickshell uses private parts of Qt, so the image must have the Qt that it was built with.
 for qt in qt6-base qt6-declarative; do
     version=$(LC_ALL=C pacman -Si "extra/$qt" | sed -n 's/^Version *: //p')  # What build-quickshell used too.
@@ -62,6 +95,7 @@ for qt in qt6-base qt6-declarative; do
     }
 done
 grep -Fxq "$(pacman -Qp ./quickshell-*.pkg.tar.zst)" "$dest/packages.txt"
+grep -Fxq "$(pacman -Qp ./kazeni-portal-hyprland-*.pkg.tar.zst)" "$dest/packages.txt"
 cd "$dest"
 sha256sum kazeni-*.iso packages.txt > SHA256SUMS
 gpg --batch --yes --detach-sign SHA256SUMS

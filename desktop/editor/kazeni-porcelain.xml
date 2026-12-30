@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<style-scheme id="kazeni-porcelain" name="Kazeni Porcelain" version="1.0" parent-scheme="Adwaita-dark">
+  <metadata>
+    <property name="variant">dark</property>
+  </metadata>
+  <style name="text" foreground="#f9fbff" background="#191d26"/>
+  <style name="selection" foreground="#191d26" background="#a7c7ff"/>
+  <style name="cursor" foreground="#a7c7ff"/>
+  <style name="current-line" background="#293140"/>
+  <style name="line-numbers" foreground="#aab5c5" background="#191d26"/>
+  <style name="def:comment" foreground="#aab5c5"/>
+  <style name="def:keyword" foreground="#a7c7ff" bold="true"/>
+  <style name="def:string" foreground="#b6dfed"/>
+  <style name="def:type" foreground="#94aedf"/>
+</style-scheme>

@@ -20,6 +20,8 @@ from setup_region import (  # noqa: E402 - an isolated interpreter does not sear
     FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
 )
 from settings_pages import POSITION_CHOICES, UserPages  # noqa: E402
+from firewall_settings import FirewallPage  # noqa: E402
+from printing_settings import PrintersPage  # noqa: E402
 import user_settings  # noqa: E402
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
@@ -54,6 +56,8 @@ QSlider::handle:horizontal { width: 16px; margin: -5px 0; border-radius: 8px; ba
 """
 ASSETS = Path("/usr/share/kazeni/assets")
 ICONS = {
+    "Printers": "M6 9V2h12v7 M6 18H3V9h18v9h-3 M6 15h12v7H6z M16 12h2",
+    "Firewall": "M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M8 12l3 3 5-6",
     "Wi-Fi": "M2 8q10-9 20 0 M5 12q7-6 14 0 M8 16q4-3 8 0 M12 20h.1",
     "Bluetooth": "M6 6l12 12-6 4V2l6 4L6 18",
     "Audio": "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
@@ -176,7 +180,7 @@ def label(value, name="detail"):
     return widget
 
 
-class Settings(UserPages, QWidget):
+class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Kazeni · System settings")
@@ -221,6 +225,8 @@ class Settings(UserPages, QWidget):
         self.build_shortcuts()
         self.build_input()
         self.build_startup()
+        self.build_firewall()
+        self.build_printers()
         self.build_appearance()
         self.build_region()
         self.build_hardware()
@@ -228,7 +234,7 @@ class Settings(UserPages, QWidget):
         self.nav.currentRowChanged.connect(self.select_page)
         self.nav.setCurrentRow(0)
         self.nav.setFocus(Qt.FocusReason.OtherFocusReason)
-        QTimer.singleShot(0, self.refresh_hardware)
+        QTimer.singleShot(0, self, self.refresh_hardware)
 
     def page(self, name, title, detail, refresher):
         scroll = QScrollArea()
@@ -936,7 +942,7 @@ class Settings(UserPages, QWidget):
 
     def build_hardware(self):
         page = self.page("Hardware", "Hardware diagnostics",
-                         "Check device availability and system storage. Results stay on this computer.",
+                         "Check device availability, PCI firmware and system storage. Results stay on this computer.",
                          self.refresh_hardware)
         self.hardware_scan = self.button(page, "Check again", self.refresh_hardware)
         self.hardware_status = label("Checking this computer…")
@@ -973,7 +979,7 @@ class Settings(UserPages, QWidget):
                 card.addWidget(label(check["detail"]))
             self.hardware_status.setText("Check complete.")
 
-        self.query([HARDWARE, "--diagnostics"], received)
+        self.query([HARDWARE, "--diagnostics"], received, timeout=10000)
 
     def open_qualification(self):
         self.qualification_button.setEnabled(False)
@@ -993,7 +999,7 @@ class Settings(UserPages, QWidget):
             self.feedback.clear()
             self.show_qualification(report)
 
-        self.query([HARDWARE, "--qualification"], received, timeout=10000)
+        self.query([HARDWARE, "--qualification"], received, timeout=15000)
 
     def show_qualification(self, report):
         dialog = QDialog(self)

@@ -12,8 +12,8 @@ import tempfile
 from PySide6.QtCore import QLockFile, QProcess, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton,
     QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -52,6 +52,9 @@ QRadioButton::indicator:checked { background: #92d8bd; border-color: #92d8bd; }
 QRadioButton:checked { background: #243d38; }
 QPushButton#destructive { background: #ffab99; border-color: #ffab99; color: #352017; font-weight: 800; }
 QPushButton#destructive:disabled { background: #1b2325; border-color: #293437; color: #90a0a1; }
+QFrame#welcomeActions { background: #131a1c; border-top: 1px solid #334043; }
+QFrame#desktopShortcuts { background: #1c2729; border: 1px solid #334043; border-radius: 12px; }
+QLabel#shortcutKey { color: #92d8bd; font-weight: 750; }
 QProgressBar { background: #273639; border: none; border-radius: 4px; max-height: 7px; }
 QProgressBar::chunk { background: #92d8bd; border-radius: 4px; }
 """
@@ -243,11 +246,40 @@ class SetupWindow(AppsPage, QWidget):
         frame.setContentsMargins(0, 0, 0, 0)
         frame.setSpacing(0)
         frame.addWidget(self.art, 4)
-        frame.addWidget(self.form, 6)
+        if welcome and not apps:
+            content = QWidget()
+            stack = QVBoxLayout(content)
+            stack.setContentsMargins(0, 0, 0, 0)
+            stack.setSpacing(0)
+            stack.addWidget(self.form, 1)
+            self.welcome_actions = QFrame()
+            self.welcome_actions.setObjectName("welcomeActions")
+            self.welcome_actions.setLayout(QVBoxLayout())
+            self.welcome_actions.layout().setContentsMargins(27, 12, 27, 14)
+            stack.addWidget(self.welcome_actions)
+            frame.addWidget(content, 6)
+            self.setMinimumSize(430, 360)
+        else:
+            frame.addWidget(self.form, 6)
         if apps:
             # Opened again from the launcher or the Store, the page often shares the screen with other windows.
             self.setMinimumSize(430, 440)
         self.render()
+
+    def resizeEvent(self, event):
+        if self.welcome and not self.apps_only:
+            size = event.size()
+            self.art.setVisible(size.width() >= self.ART_WIDTH and size.height() >= 440)
+        super().resizeEvent(event)
+
+    def keyPressEvent(self, event):
+        if self.page == "welcome" and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            control = self.focusWidget()
+            if (isinstance(control, QPushButton) and control.isEnabled()
+                    and event.modifiers() in (Qt.NoModifier, Qt.KeypadModifier)):
+                control.click()
+                return
+        super().keyPressEvent(event)
 
     def render(self):
         old = self.form.takeWidget()
@@ -280,7 +312,12 @@ class SetupWindow(AppsPage, QWidget):
         column.addStretch()
         self.footer = QHBoxLayout()
         self.footer.setSpacing(8)
-        column.addLayout(self.footer)
+        if self.welcome and not self.apps_only:
+            self.welcome_actions.setVisible(self.page == "welcome")
+        if self.page == "welcome":
+            self.welcome_actions.layout().addLayout(self.footer)
+        else:
+            column.addLayout(self.footer)
         getattr(self, f"show_{self.page}")()
 
     def heading(self, title, description):
@@ -739,7 +776,7 @@ class SetupWindow(AppsPage, QWidget):
         self.output.clear()
 
     def show_welcome(self):
-        self.heading("Make Kazeni yours", "Choose how your desktop looks and how Kitsu appears.")
+        self.heading("Make Kazeni yours", "Choose a theme and set up Kitsu and desktop motion.")
         settings = read_preferences()
         theme = settings.get("theme")
         if theme not in THEMES:
@@ -764,20 +801,41 @@ class SetupWindow(AppsPage, QWidget):
         self.body.addWidget(self.motion)
         self.first_agent = QCheckBox("Open the first &agent guide after setup")
         self.body.addWidget(self.first_agent)
-        self.body.addWidget(label("Super+Space   Search and launch\nSuper+Return   Open a terminal\n"
-                                  "Super+A   Agent commands\nSuper+K   Ask Kitsu\n"
-                                  "Super+S   Change desktop settings", "note"))
+        self.body.addSpacing(6)
+        self.show_desktop_shortcuts()
         self.error = label("", "error")
-        self.body.addWidget(self.error)
-        self.actions(("Skip setup", lambda: self.finish_welcome(False)),
-                     ("Continue", lambda: self.finish_welcome(True)))
+        self.error.hide()
+        self.welcome_actions.layout().insertWidget(0, self.error)
+        self.actions(("&Skip setup", lambda: self.finish_welcome(False)),
+                     ("&Continue", lambda: self.finish_welcome(True)))
         self.themes.checkedButton().setFocus()
+
+    def show_desktop_shortcuts(self):
+        card = QFrame()
+        card.setObjectName("desktopShortcuts")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(13, 11, 13, 11)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(4)
+        grid.setColumnStretch(1, 1)
+        grid.addWidget(label("Desktop shortcuts", "field"), 0, 0, 1, 2)
+        grid.addWidget(label("Super is the Windows or Command key.", "muted"), 1, 0, 1, 2)
+        for row, (keys, action) in enumerate((
+            ("Super+Space", "Search apps, settings and tools"),
+            ("Super+Return", "Open a terminal"),
+            ("Super+F1", "See all keyboard shortcuts"),
+        ), start=2):
+            grid.addWidget(label(keys, "shortcutKey", False), row, 0)
+            grid.addWidget(label(action), row, 1)
+        self.body.addWidget(card)
 
     def write_state(self, name, text):
         try:
             atomic_write(state_directory() / name, text)
         except OSError as error:
             self.error.setText(f"Could not save desktop setup. {error.strerror or error}")
+            if self.page == "welcome":
+                self.error.show()
             return False
         return True
 
@@ -822,6 +880,8 @@ class SetupWindow(AppsPage, QWidget):
         elif self.page == "welcome" and not self.welcome_complete and not self.complete_welcome():
             event.ignore()
         else:
+            if self.page == "apps":
+                self.stop_app_checks()
             if self.apps_only:
                 # Closing the window is an answer too. Otherwise the offer would come back at every sign-in.
                 self.write_state(OFFERED, "1\n")

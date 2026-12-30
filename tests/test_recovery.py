@@ -88,7 +88,7 @@ class HardwareQualificationTests(unittest.TestCase):
 
             with (patch.multiple(
                 hardware, CPUINFO=cpuinfo, MEMINFO=meminfo, EFI=efi, DISKS=disk.parent,
-                NET=wifi.parent, PCI=gpu.parent, SOUND=audio.parent, LIVE_MEDIA=live,
+                NET=wifi.parent, PCI=gpu.parent, MODULES=root / "modules", SOUND=audio.parent, LIVE_MEDIA=live,
                 KVM=root / 'missing-kvm', DRM=root / 'drm', DEV_DRI=root / 'dri',
                 BLUETOOTH=root / 'bluetooth', KERNEL_CMDLINE=root / 'cmdline',
             ), patch.object(hardware, 'command_result', side_effect=command)):
@@ -98,7 +98,10 @@ class HardwareQualificationTests(unittest.TestCase):
         self.assertEqual(report['system']['desktop_package_version'], '0.21.0-1')
         self.assertEqual(report['virtualization'], {'status': 'detected', 'technology': 'kvm'})
         self.assertEqual(report['physical_qualification'], 'unverified')
-        self.assertEqual(report['firmware'], {'boot_mode': 'uefi', 'efi_platform_bits': 64})
+        self.assertEqual(report['firmware'], {
+            'boot_mode': 'uefi', 'efi_platform_bits': 64,
+            'pci_drivers': {'status': 'unknown', 'devices': []},
+        })
         self.assertEqual(report['cpu']['virtualization_extensions'], ['svm'])
         self.assertEqual(report['memory']['visible_total_mib'], 16384)
         self.assertEqual(report['memory']['available_mib'], 12288)
@@ -113,6 +116,100 @@ class HardwareQualificationTests(unittest.TestCase):
         payload = json.dumps(report)
         for value in ('private-', '00:11:22:33:44:55', '0000:01:00.0'):
             self.assertNotIn(value, payload)
+
+    def test_pci_firmware_combines_bindings_aliases_files_and_current_boot_logs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            modules = root / 'modules'
+            release = os.uname().release
+            index = modules / release / 'modules.alias'
+            index.parent.mkdir(parents=True)
+            index.write_text(
+                'alias pci:v00001077d00001080sv* qla1280\n'
+                'alias pci:v00001077d00008070sv* qla2xxx\n'
+                'alias pci:v00001077d00001634sv* qede\n'
+                'alias pci:v00001077d00000001sv* bfa\n'
+                'alias pci:v00009005d0000043Fsv* aic94xx\n'
+            )
+            firmware = root / 'firmware'
+            compressed = firmware / 'updates' / release / 'qlogic/1280.bin.zst'
+            compressed.parent.mkdir(parents=True)
+            compressed.touch()
+
+            def device(slot, vendor, product, bound=None):
+                path = root / 'pci' / f'0000:01:{slot:02x}.0'
+                path.mkdir(parents=True)
+                (path / 'vendor').write_text(f'0x{vendor:04x}')
+                (path / 'device').write_text(f'0x{product:04x}')
+                (path / 'modalias').write_text(f'pci:v{vendor:08X}d{product:08X}sv00000000')
+                if bound:
+                    (path / 'driver').symlink_to(root / bound)
+
+            device(0, 0x1077, 0x1080)
+            device(1, 0x1077, 0x8070, 'qla2xxx')
+            device(2, 0x1077, 0x1634)
+            device(3, 0x1912, 0x0014, 'xhci_hcd')
+            device(4, 0x101c, 0x3296, 'wd719x')
+            device(5, 0x9005, 0x043f)
+            device(6, 0x8086, 0x0000, 'xhci_hcd')
+            device(7, 0x1077, 0x0001, 'vfio-pci')
+
+            def command(*args, timeout):
+                if args[0].endswith('journalctl'):
+                    return SimpleNamespace(returncode=0, stdout=(
+                        'wd719x 0000:01:04.0: Direct firmware load for private-name failed with error -2\n'
+                        'xhci_hcd 0000:01:03.0: failed to load firmware ignored.mem, fallback to ROM\n'
+                        'bfa 0000:01:08.0: Direct firmware load for absent-device failed with error -2\n'
+                    ))
+                if args[-1] == 'qla1280':
+                    return SimpleNamespace(returncode=0, stdout='qlogic/1040.bin\nqlogic/1280.bin\n')
+                if args[-1] == 'qed':
+                    return SimpleNamespace(returncode=0, stdout='qed/one.bin\nqed/two.bin\n')
+                self.assertEqual(args[-1], 'aic94xx')
+                return None
+
+            with (patch.multiple(hardware, PCI=root / 'pci', MODULES=modules,
+                                 FIRMWARE=firmware, FIRMWARE_OVERRIDE=root / 'override'),
+                  patch.object(hardware, 'command_result', side_effect=command)):
+                report = hardware.pci_firmware()
+
+        self.assertEqual(report['status'], 'detected')
+        self.assertEqual({item['driver']: item['status'] for item in report['devices']}, {
+            'qla1280': 'unknown',
+            'qla2xxx': 'driver_bound',
+            'qed': 'possibly_missing',
+            'xhci_pci_renesas': 'driver_bound',
+            'wd719x': 'load_failure_observed',
+            'aic94xx': 'unknown',
+        })
+        self.assertNotIn('0000:01', json.dumps(report))
+        self.assertNotIn('private-name', json.dumps(report))
+
+    def test_pci_firmware_omits_absent_devices_and_reports_missing_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pci = root / 'pci'
+            modules = root / 'modules'
+            index = modules / os.uname().release / 'modules.alias'
+            index.parent.mkdir(parents=True)
+            index.write_text('alias pci:v00001657d* bfa\n')
+            with (patch.multiple(hardware, PCI=pci, MODULES=modules),
+                  patch.object(hardware, 'command_result', return_value=None) as command):
+                self.assertEqual(hardware.pci_firmware(), {'status': 'unknown', 'devices': []})
+                unrelated = pci / '0000:01:00.0'
+                unrelated.mkdir(parents=True)
+                (unrelated / 'modalias').write_text('pci:v00008086d00000000sv00000000')
+                self.assertEqual(hardware.pci_firmware(), {'status': 'no_matching_hardware', 'devices': []})
+                command.assert_not_called()
+
+                (unrelated / 'modalias').unlink()
+                self.assertEqual(hardware.pci_firmware(), {'status': 'unknown', 'devices': []})
+                (unrelated / 'driver').symlink_to(root / 'bfa')
+                index.unlink()
+                report = hardware.pci_firmware()
+                self.assertEqual(report['status'], 'unknown')
+                self.assertEqual(report['devices'][0]['driver'], 'bfa')
+                self.assertEqual(report['devices'][0]['status'], 'driver_bound')
 
     def test_virtualization_separates_an_unavailable_probe_from_no_detection(self):
         with patch.object(hardware, 'command_result', return_value=None):
@@ -157,6 +254,7 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(checks["Audio output"]["status"], "Available")
             self.assertEqual(checks["System storage"]["status"], "Low space")
             self.assertEqual(checks["Kernel drivers"]["status"], "Check drivers")
+            self.assertEqual(checks["PCI firmware"]["status"], "Unknown")
             self.assertNotIn(interface.name, str(checks))
             self.assertNotIn(device.name, str(checks))
 

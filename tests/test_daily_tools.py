@@ -81,6 +81,48 @@ class SearchTests(unittest.TestCase):
         # The five points of Kazeni's own entries must not turn this around.
         self.assertGreater(self.score(theme, "theme wind") - self.score(window, "wind"), 5)
 
+    def test_command_menu_browses_and_searches_within_a_category(self):
+        entries = [
+            dict(title="Terminal", category="Applications", builtin=True),
+            dict(title="Sound recorder", category="Applications"),
+            dict(title="Audio", sub="Sound output", category="Settings", builtin=True, hiddenInAll=True),
+            dict(title="Screenshot", category="Tools", builtin=True),
+            dict(title="Log out", category="System", builtin=True, hiddenInAll=True, explicitSelection=True),
+        ]
+        for category, query, titles in (
+            ("All", "", ["Terminal", "Screenshot", "Sound recorder"]),
+            ("All", "sound", ["Sound recorder", "Audio"]),
+            ("Applications", "sound", ["Sound recorder"]),
+            ("Settings", "", ["Audio"]),
+            ("Settings", "recorder", []),
+            ("Tools", "", ["Screenshot"]),
+            ("System", "", ["Log out"]),
+        ):
+            with self.subTest(category=category, query=query):
+                found = self.run_js(
+                    f"results({json.dumps(entries)}, {json.dumps(query)}, {json.dumps(category)}, 99)"
+                )
+                self.assertEqual([entry["title"] for entry in found], titles)
+
+    def test_command_menu_paging_stops_at_each_end(self):
+        self.assertEqual(self.run_js("""[
+            pageIndex(0, -1, 4, 6), pageIndex(0, 1, 4, 6), pageIndex(4, 1, 4, 6),
+            pageIndex(5, 1, 4, 6), pageIndex(5, -1, 4, 6), pageIndex(-1, 1, 4, 6),
+            pageIndex(-1, -1, 4, 0)
+        ]"""), [0, 4, 5, 5, 1, 0, -1])
+
+    def test_command_menu_requires_explicit_selection_for_guarded_top_match(self):
+        self.assertEqual(self.run_js("""
+            [
+                defaultIndex([]),
+                defaultIndex([{title: "Terminal"}]),
+                defaultIndex(results([
+                    {title: "Log out", explicitSelection: true, hiddenInAll: true},
+                    {title: "Lock the screen", explicitSelection: true, hiddenInAll: true}
+                ], "log", "All", 80))
+            ]
+        """), [-1, 0, -1])
+
     def test_shortcuts_are_grouped_by_description(self):
         binds = [bind("Windows: Close", key="Q"), bind("Windows: Close", mask=8, key="F4"),
                  bind("Desktop: Terminal", key="Return"),
@@ -106,6 +148,13 @@ class SearchTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "Node.js is needed to run the rules of the services")
 class RuleTests(unittest.TestCase):
+    def test_wifi_switch_requires_usable_hardware(self):
+        readings = ["enabled:enabled\n", "enabled:disabled", "missing:enabled", "missing:disabled",
+                    "disabled:enabled", "disabled:disabled", "", "enabled"]
+        self.assertEqual(run_js("rules.js", f"{json.dumps(readings)}.map(wifiState)"),
+                         ["on", "off", "unavailable", "unavailable", "blocked", "blocked",
+                          "unavailable", "unavailable"])
+
     def test_brightness_keys_move_on_every_panel_and_never_turn_it_dark(self):
         for maximum in (3, 7, 15, 100, 255, 1023, 65535, 96000):
             lowest = max(1, -(-maximum // 100))
@@ -156,7 +205,7 @@ class ShellSourceTests(unittest.TestCase):
         shell = (SHELL / "shell.qml").read_text()
         panels = re.findall(r'call\("(\w+)"\)', config)
         media = re.findall(r'"XF86\w+", "[^"]+", "(\w+)"', config)
-        self.assertEqual((len(panels), len(media)), (8, 10))
+        self.assertEqual((len(panels), len(media)), (9, 10))
         # Hyprland drops a key without a word if the shell has no shortcut of that name.
         names = re.findall(r'^    (?:Panel)?Key \{\n        name: "(\w+)"$', shell, re.M)
         self.assertEqual(sorted(names), sorted({*panels, *media}))
@@ -176,6 +225,21 @@ class ShellSourceTests(unittest.TestCase):
         self.assertNotRegex(launcher, r"onPositionChanged: root\.current")
         for unsafe in ('x")', "x\\", "x\ny", "x$(y)"):
             self.assertIsNone(allowed.fullmatch(unsafe))
+
+    def test_command_menu_uses_registered_desktop_actions(self):
+        launcher = (SHELL / "Launcher.qml").read_text()
+        config = (HYPR / "hyprland.lua").read_text()
+        actions = re.findall(r"""Hyprland\.dispatch\('kazeni_shortcut\("([^"]+)"\)'\)""", launcher)
+        self.assertIn("Desktop: Drop-down terminal", actions)
+        registered = re.findall(r'bind\("[^"]+", "([^"]+)"', config)
+        self.assertLessEqual(set(actions), set(registered))
+
+    def test_calendar_from_keyboard_and_clock_reaches_the_same_panel(self):
+        launcher = (SHELL / "Launcher.qml").read_text()
+        self.assertIn('Kazeni.reopen("calendar")', launcher)
+        self.assertIn('Kazeni.toggle("calendar", bar.screenName)', (SHELL / "Bar.qml").read_text())
+        self.assertIn('Kazeni.toggle("calendar", "")', (SHELL / "shell.qml").read_text())
+        self.assertIn('win.panel === "calendar"', (SHELL / "Popups.qml").read_text())
 
     def test_clipboard_stays_in_memory(self):
         source = (SHELL / "Clipboard.qml").read_text()

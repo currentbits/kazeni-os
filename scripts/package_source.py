@@ -25,7 +25,7 @@ import tarfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGES = ("kazeni", "kazeni-desktop", "quickshell")
+PACKAGES = ("kazeni", "kazeni-desktop", "kazeni-portal-hyprland", "quickshell")
 TEST_KEY = "TEST ONLY"
 
 

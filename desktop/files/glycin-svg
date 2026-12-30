@@ -1,0 +1,5 @@
+#!/usr/bin/sh
+# Run inside the existing Glycin sandbox. Extra glibc arenas each reserve
+# up to 64 MiB of address space, even with very little memory in use.
+export MALLOC_ARENA_MAX=1
+exec /usr/lib/glycin-loaders/2+/glycin-svg "$@"

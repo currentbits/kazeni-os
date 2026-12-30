@@ -2,6 +2,8 @@
 
 [Specification index](../README.md) · [Runtime](architecture.md) · [Security](security.md)
 
+The local CI API and job services inside worker VMs need no [Kazeni firewall exception](settings.md#firewall). For CI over a [registered peer](distributed.md), allow the worker's [peer listener](peers.md) if the firewall is on.
+
 ## Edit a workflow
 
 Choose **Edit workflows** from the command palette or press **Ctrl+E** in the CI window. The [visual editor](editor.md) validates drafts and saves them in the project working tree. Review and commit the workflow before planning a run at that revision.
@@ -12,9 +14,9 @@ Choose **Review failure…** in the CI window or Studio Fleet to see the failing
 
 Choose **Review agent task…** in the diagnostics window to [prepare a repair](ci-repair.md). The launch form identifies the original revision and lets you edit the draft. The agent runs in its own Linux guest under the same [project quotas](scheduling.md) as other local jobs.
 
-## Run CI in 0.53.0
+## Run CI in 0.55.1
 
-This development preview runs native YAML workflows on a local Linux x86-64 KVM host. It uses OVMF, Git and QEMU with the [Kazeni 0.53.0 live image](live.md) for Linux jobs. The [Windows adapter](windows.md) requires a licensed, provisioned x64 qcow2 image that you [register](windows.md#manage-images) or name in `KAZENI_WINDOWS_IMAGE`. It passed a live trial on Windows Server 2022. A missing, changed or expired Windows image blocks a local mixed workflow before any jobs start. With per-job dispatch, each worker checks the requirements for its assigned platform. No accounts or external scheduler are needed. Install PyYAML 6 for the system Python, or run `make mission-setup` and use `out/mission-venv/bin/python` in the commands below.
+This development preview runs native YAML workflows on a local Linux x86-64 KVM host. It uses OVMF, Git and QEMU with the [Kazeni 0.55.1 live image](live.md) for Linux jobs. The [Windows adapter](windows.md) requires a licensed, provisioned x64 qcow2 image that you [register](windows.md#manage-images) or name in `KAZENI_WINDOWS_IMAGE`. It passed a live trial on Windows Server 2022. A missing, changed or expired Windows image blocks a local mixed workflow before any jobs start. With per-job dispatch, each worker checks the requirements for its assigned platform. No accounts or external scheduler are needed. Install PyYAML 6 for the system Python, or run `make mission-setup` and use `out/mission-venv/bin/python` in the commands below.
 
 **From Mission Control**, open **Continuous integration**, select a committed workflow filename and Git ref, then choose **Plan workflow**. Review the resolved commit, dependencies, commands and declared exports. **Run workflow** launches a detached coordinator. You can close the window and reopen the same project to see results. Choose a job to follow live step logs or save a verified artifact to a new file.
 

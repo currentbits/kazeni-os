@@ -27,6 +27,33 @@ function score(entry, query) {
     return total;
 }
 
+const CATEGORIES = ["All", "Applications", "Settings", "Tools", "System"];
+
+function results(entries, query, category, limit) {
+    const scored = [];
+    for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (category !== "All" && entry.category !== category)
+            continue;
+        const match = query ? score(entry, query) : category === "All" && entry.hiddenInAll ? -1 : 1;
+        if (match >= 0)
+            scored.push({ entry, index: i, score: match + (entry.builtin ? 5 : 0) });
+    }
+    scored.sort((a, b) => (b.score - a.score) || (a.index - b.index));
+    return scored.slice(0, limit).map(it => it.entry);
+}
+
+function defaultIndex(entries) {
+    return entries.length && !entries[0].explicitSelection ? 0 : -1;
+}
+
+function pageIndex(current, direction, rows, count) {
+    if (!count)
+        return -1;
+    const next = current < 0 ? 0 : current + direction * rows;
+    return Math.max(0, Math.min(count - 1, next));
+}
+
 // The pages of System settings by their names there, with the words that people may look for.
 const PAGES = [
     { page: "Wi-Fi", glyph: "settings", keywords: "wifi wireless network internet connection" },
@@ -36,6 +63,8 @@ const PAGES = [
     { page: "Shortcuts", title: "Change shortcuts", glyph: "keyboard", keywords: "keys bindings hotkeys own command" },
     { page: "Keyboard & pointer", glyph: "keyboard", keywords: "and mouse touchpad repeat caps lock num lock speed scrolling" },
     { page: "Startup apps", glyph: "app", keywords: "autostart login sign in start" },
+    { page: "Firewall", glyph: "settings", keywords: "firewall ports network incoming ssh tailscale" },
+    { page: "Printers", glyph: "settings", keywords: "printer printing queue print usb ipp airprint driver" },
     { page: "Appearance", glyph: "palette", keywords: "theme wallpaper motion" },
     { page: "Keyboard & region", glyph: "keyboard", keywords: "and layout language time zone formats locale" },
     { page: "Hardware", glyph: "settings", keywords: "diagnostics drivers graphics report" },

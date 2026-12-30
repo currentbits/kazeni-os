@@ -1,0 +1,77 @@
+general {{
+    hide_cursor = true
+    immediate_render = true
+}}
+
+animations {{
+    enabled = false
+}}
+
+auth {{
+    pam {{
+        enabled = true
+        module = hyprlock
+    }}
+    fingerprint {{
+        enabled = false
+    }}
+}}
+
+background {{
+    monitor =
+    path = /usr/share/kazeni/assets/{wallpaper}.webp
+    color = rgb({base})
+    brightness = 0.36
+    blur_passes = 2
+}}
+
+label {{
+    monitor =
+    text = Kazeni
+    color = rgb({accent})
+    font_size = 16
+    font_family = Manrope Bold
+    position = 0, 144
+    halign = center
+    valign = center
+}}
+
+label {{
+    monitor =
+    text = $TIME
+    color = rgb({foreground})
+    font_size = 64
+    font_family = Manrope Bold
+    position = 0, 62
+    halign = center
+    valign = center
+}}
+
+input-field {{
+    monitor =
+    size = 280, 50
+    outline_thickness = 2
+    rounding = 14
+    outer_color = rgb({accent})
+    inner_color = rgb({base})
+    font_color = rgb({foreground})
+    fail_color = rgb(255, 139, 128)
+    placeholder_text = Password to unlock
+    fail_text = $PAMFAIL
+    fade_on_empty = false
+    font_family = Manrope
+    position = 0, -42
+    halign = center
+    valign = center
+}}
+
+label {{
+    monitor =
+    text = $LAYOUT
+    color = rgba({foreground}b3)
+    font_size = 11
+    font_family = Manrope
+    position = 0, -86
+    halign = center
+    valign = center
+}}

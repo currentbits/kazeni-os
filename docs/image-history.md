@@ -4,9 +4,175 @@
 
 Each entry records one development image of Kazeni OS: its checksum, what was tried with it and what was not. The images were not offered for download, so the checksums are a record and not something you can compare your own build with. A later build contains newer Arch packages. Build your own image with the [live image guide](live.md).
 
-**Devices without checked firmware.** Every build from 0.26 to 0.53.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
+**Devices without checked firmware.** Every build from 0.26 to 0.55.0 reported possible missing firmware for aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas. These are drivers for storage, network and USB controllers. They have not been tested on physical hardware.
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
+
+## 0.55.1 combined image, 30 December 2026
+
+The x86-64 ISO and the signed test package source came from `def5634`. The image is 2,137,726,976 bytes, 9.30 MiB below the 2 GiB limit. Its SHA-256 is `5cb97eb3fbd8d3481a948f582297003b70c4b8afbf31359ceb5069094e094cd3`. Both checksums, the temporary signature, the 655-package manifest, the release check and the UEFI desktop boot passed.
+
+### Firmware in the combined image
+
+The primary Adaptec download returned HTTP 429. Both builders used the [verified CentOS copy](licensing.md#adaptec-sas-firmware). The Adaptec file and the 14 QLogic and Brocade firmware files matched byte for byte between the live filesystem and the initramfs. All 976 kernel modules in the initramfs matched the 29 December image. The build identified the three [local firmware files](live.md#build-with-local-firmware) omitted for WD719x and Renesas controllers. No physical controllers were available to test.
+
+### Installation and update in QEMU
+
+A fresh encrypted installation booted with 2 GiB of RAM and no swap. We also upgraded a separate encrypted 0.54.0 installation from the signed test source. The Adaptec firmware and licence checksums matched on both systems. All 654 installed packages checked against the update matched. The custom theme and shortcuts survived. We booted the checkpoint and restored 0.54.0 with its original package list, the edited document and no failed services.
+
+On the fresh installation, Chromium received frames at 370 × 250, 540 × 364 and 290 × 190. Closing the window ended the stream. The update test helper stops the idle service, so we restarted it with its installed configuration before suspending. The VirtIO display woke at 1280 × 800. The lock screen rejected the wrong password and accepted the right one. A USB drive attached during suspend stayed unmounted until opened. Its test file matched and safe removal succeeded.
+
+All 160 launches in the [eight Files cases](#files-launch-tests) opened two folders within 3.153 seconds. The intentionally stalled decoder exited while Files remained open. D-Bus activation produced a fresh 128 × 128 thumbnail. The [eight-hour run](#eight-hours-on-the-encrypted-installation) was on the previous image. Comparing the four signed packages showed that the only new files were the Adaptec firmware, licence, notice and PDF. All previously installed files in those packages had identical contents.
+
+## 0.55.1 stability trial, 29 December 2026
+
+The x86-64 image and signed test package source came from `6373a77`. The ISO is 2,137,688,064 bytes, 9.34 MiB below the 2 GiB limit. Its SHA-256 is `fee755449285d330e6ec27167b1f41331da4a67ce82e59d97c960bd193d51282`. The temporary signature, checksums, 655-package manifest, embedded fallback pixels, release check and QEMU desktop boot passed. This build predates the Adaptec firmware and [private firmware option](live.md#build-with-local-firmware). It still reported possible missing firmware for aic94xx, wd719x and xhci_pci_renesas.
+
+### Files launch tests
+
+The original six-minute stall did not recur on demand. A deliberately blocked decoder reproduced the delay on both unguarded launches. We tested the [decoder fixes](#files-decoder-timeout-on-0551) on an encrypted installation with the rebuilt desktop package in a 2 GiB guest without swap. Chromium, Calculator and Text Editor stayed open.
+
+With Kazeni icons we tried normal, slow, missing and stalled decoders, then normal decoders with 338–349 MiB and 261–268 MiB available. We repeated the missing and stalled cases with Adwaita. All 20 launches in each of the eight cases opened two folders and exited cleanly. The slowest took 3.197 seconds from launch to the second folder. We found no crashes or stranded helpers. D-Bus activation and a fresh thumbnail also passed.
+
+### Eight hours on the encrypted installation
+
+We installed the new image in a 2 GiB QEMU guest without swap. The VirtIO display woke at 1280 × 800. The lock screen rejected a wrong password and accepted the right one. A USB drive attached during suspend stayed unmounted until we opened it. We read the expected file and removed the drive safely. The first sharing attempt timed out during selection. After both prompts were answered, Chromium received three matching frames at each of 370 × 250, 540 × 364 and 290 × 190. Closing the window ended the stream.
+
+We restarted the trial twice. The host ran out of memory during the first attempt and two guest services hit watchdog timeouts. For the retry we locked guest memory on demand and temporarily enabled 4 GiB of compressed swap on the host. One edit appeared in Text Editor but remained unsaved after the automated shortcut. We saved it, checked the file, separated typing from saving and restarted the full clock in the same session.
+
+Over the next eight hours, all 160 launches of Files opened two folders within 2.205 seconds. GTK logged image warnings on 22 launches as memory ran low. No helper remained after exit. Chromium, Calculator, Text Editor and the desktop kept their original processes. All 40 new edits and 160 samples matched the expected files. Git verified the full history. The guest recorded no crashes, out-of-memory kills or failed services. We shut it down cleanly and removed the temporary host swap.
+
+### Update from 0.54.0 and rollback
+
+On a separate encrypted VM we updated from 0.54.0 using the signed test source. All 654 installed packages checked against the release matched. The kernel and boot files matched too. The Orbit theme, keyboard repeat rate, custom shortcuts and update preferences survived. We booted the checkpoint, verified that it refused further updates and restored 0.54.0. The original package list returned, the document edited after the update survived and no system services failed.
+
+## 0.55.1 development image, 28 December 2026
+
+The x86-64 image from `6c05f87` is 2,137,339,904 bytes with SHA-256 `530dad163f8375b8c2021ef136378d2ca29b55c5cb18b1eef5df4a79e4396157`. The checksums, temporary development signature, package manifest at that commit, release check and QEMU desktop boot test passed. The [current manifest](../iso/manifest.x86_64) also includes the portal package tested below. The desktop opened the launcher, applications and overview and switched workspaces. The thumbnail service still logged a warning about the UDisks2 volume monitor, as in 0.55.0.
+
+The four QLogic and Brocade drivers declare 14 firmware files. We read the driver metadata and found all 14 in both the initramfs and the live filesystem. We also compared the hardware check, Settings, recorder and window capture helper in the image with their source files. The remaining warnings concern `aic94xx`, `wd719x` and [Renesas USB](licensing.md#renesas-usb-firmware). The [physical trials](roadmap.md#0551--hardware-and-stability) remain open.
+
+### Upgrade and recovery in QEMU
+
+We installed 0.54.0 on a fresh encrypted disk, customised it and updated it from a [signed test source](package-source.md#try-the-whole-path) built from `4665fe7`. After a restart both Kazeni packages were at 0.55.1-1. All 653 packages compared against the release matched. The kernel matched the installed version and the initramfs matched the kernel. The desktop included `linux-firmware-qlogic` 20261124-1. Both Hardware diagnostics and the qualification report found no matching controller on this virtual machine.
+
+- Super+T still opened Files despite the new drop-down terminal default. Notifications stayed on Super+Alt+N. The keyboard repeat rate stayed at 40, automatic update checks stayed off and the desktop kept Orbit, reduced motion and a hidden Kitsu.
+- We wrote a new system file and appended a line to a home document, then booted the checkpoint with the recovery key. The new system file was gone and both lines of the document remained. The updater refused to change the recovery system.
+- We followed the [restore instructions](recovery.md#make-a-recovery-system-the-main-one) and booted the main system again. The installed package list matched the original 0.54.0 list, the document and preferences survived, the boot files matched and no system services had failed.
+
+### USB after suspend in QEMU
+
+On a disposable copy of the upgraded installation we started a mount monitor, suspended to RAM and attached a 64 MiB ext4 USB drive to the virtual xHCI controller. QEMU reported the machine suspended both before and after the plug. We woke it separately. Linux reported one successful suspend and zero failures.
+
+With standard VGA we saw the lock screen and unlocked it. The drive appeared in `kazeni-drives list` with no mount point. The monitor recorded no mount until we ran the **Open** action with `kazeni-drives open`. Files opened and the known text file matched. The **Remove safely** action unmounted the drive. The monitor recorded exactly one mount and one unmount.
+
+With VirtIO VGA the virtual screen stayed blank after wake on two attempts. In the second attempt the guest reported a running lock screen and an unmounted drive. In this trial we could verify unlock and removal only with standard VGA.
+
+### VirtIO VGA wake on installed 0.55.1
+
+On 29 December we reproduced the blank screen on a fresh encrypted installation in QEMU 10.0.13 with KVM, 2 GiB of RAM and VirtIO VGA (`1af4:1050`). After deep sleep, Linux reported a successful wake, Hyprlock was running and the monitor was enabled. QEMU showed “Display output is not active.” The kernel logged VirtIO GPU errors with response `0x1203` (invalid resource ID). Reloading the renderer, turning display power off and on and reloading the configuration all left the screen blank. Switching resolution and then switching back restored the lock screen.
+
+We installed the rebuilt desktop package and its portal dependency and rebooted. The [wake helper](../desktop/session/restore-virtio-display) restored the lock screen after two deep sleep cycles in the same session. The first returned to 1280×800 at 100% scale and the second to 1600×900 at 125%. The refresh rates matched their values before suspend. The lock rejected a wrong password and accepted the account password. Linux counted two successful suspends and zero failures. The driver still logged errors during wake.
+
+On the second cycle we attached the USB drive while QEMU was suspended. It stayed unmounted through unlock. **Open** started Files and we read the expected contents. The monitor recorded one mount and one unmount on safe removal.
+
+The original ISO predates the fix. Physical suspend and recovery with multiple active displays remain untested.
+
+### Window sharing in QEMU
+
+Two trials on the live ISO used a temporary override to start the installed-only ScreenCast backend and a test picker restricted to one terminal. Chromium received the window through the Hyprland portal and PipeWire. At 100% scale the covered terminal changed colour in the stream. None of the 325 frames presented by Chromium showed pixels from the red covering window. In one run the stream froze during the move to 200% scale. In the other it showed eight frames of the new colour there before freezing. Neither run verified updates under cover at 200%. Ten seconds after closing the terminal both browser tracks were still live and the PipeWire nodes were still running.
+
+We repeated the trial on the upgraded installation with the packaged portal and Kazeni picker unchanged. Chromium asked us to select the terminal for the preview and again for the stream. We chose the same terminal both times. The desktop ran Hyprland 0.57.2-4, xdg-desktop-portal-hyprland 1.5.0-3 and Chromium 159.0.8154.58-1. The portal logged a fallback to shared memory after DMA-BUF allocation failed.
+
+- At 100% scale the completely covered terminal turned blue in 39 frames at 380 × 280. We moved it to a 200% virtual display and covered it again. It turned yellow in 46 frames at 760 × 560. We checked all 282 frames presented by Chromium and found no red pixels from the covering windows.
+- Resizing the terminal to 490 × 325 logical pixels froze the stream. Chromium received no frames of the next colour. Ten seconds after we closed the terminal, the track was still live and PipeWire still reported the stream running. Stopping the track in the browser removed the video nodes and cleared **Screen shared** from the bar.
+- This trial used the [screen sharing portal](daily-use.md#screen-sharing). The [window recorder](roadmap.md#055--everyday-desktop) uses a separate capture path and passed its resize and close checks.
+
+### Resize regression trial on installed 0.55.1
+
+We installed the image from `6c05f87` on a fresh encrypted QEMU disk. We used separate copies of that disk for each run. In Chromium we picked the same test terminal for the preview and the stream. We changed its background colour while it was covered by a red window, moved it from 100% to 200% scale, covered it again, enlarged it, shrank it, sent 24 rapid resize requests, moved it back and closed it.
+
+With the original backend and verbose logging enabled, the portal reported `hlOnFailed` during rapid resizing. Chromium still reported a live track nearly 28 seconds after the last picture. It missed the green change after resizing, before we moved the terminal back. Ten seconds after the terminal closed, the stream was still running. Stopping in Chromium released it.
+
+We installed the rebuilt `kazeni` and `kazeni-desktop` packages and `kazeni-portal-hyprland` 1.5.0-1 together, then rebooted. This tests the packages on an installed system. The original ISO predates the fix.
+
+- In the first runs our test moved the terminal back to its old coordinates, which were outside both displays after the layout changed. We corrected the test to read the new origin and check coverage on return.
+- In the corrected run Chromium received changes under cover at both scales, after enlarging and shrinking, after the 24 rapid resizes and again under cover on the first display. We checked all 549 frames presented by Chromium and found no red pixels from the covers. Closing the terminal ended the track, removed the PipeWire video nodes and cleared **Screen shared** without a manual stop or portal restart.
+- We then used the desktop portal to share two separate terminals. Each had its own picker decision, session and PipeWire node. Closing the first ended only its session and removed only its node. Closing the second left no video nodes. The same portal process handled both tests.
+
+These trials used virtual displays and shared memory. [Physical displays and hardware buffers](hardware.md#desktop-follow-ups-on-the-installed-system) still need testing.
+
+### Files crash investigation on 0.55.1
+
+Both 0.55.0 crashes reached the [same assertion in GTK 3.24.52](https://github.com/GNOME/gtk/blob/3.24.52/gtk/gtkiconhelper.c#L484-L498). GTK had failed to load an icon and then failed to decode its own `image-missing` fallback. One `glycin-svg` process aborted on an allocation failure shortly before the second crash. The saved traces do not identify the original icon or prove what stopped decoding in each case.
+
+We reproduced the assertion with Thunar 4.20.10-1 on the image's Arch package versions by pointing `GLYCIN_DATA_DIR` at an empty directory for that process. The default Kazeni icon theme inherits Adwaita and keeps the pixels for just the regular and symbolic missing-image icons in the GTK cache. This lets Files draw a placeholder even when no decoder can start. Choosing another icon theme can bypass this fallback.
+
+**Installed package trial, 29 December 2026.** On a fresh encrypted 0.55.1 installation in a 2 GiB QEMU guest without swap, opening a project folder with no image loaders aborted Thunar. We installed rebuilt Kazeni packages and the sharing portal on the same guest. GTK picked up the new default without changing the existing account's settings file. The same test opened the folder and exited cleanly. With Chromium, Calculator and Text Editor running, all 12 further launches opened the project and home folders and exited cleanly. Six ran with normal decoders and six with none. The [later image trial](#0551-stability-trial-29-december-2026) covers the full workday.
+
+**Separate low-memory stall in the first package trial.** With normal decoders and about 345 MiB available, three launches passed. Starting at 264 MiB available, one launch passed and the next stalled for over six minutes. A `glycin-image-rs` process had a 17 MiB address-space limit. Stopping that decoder in the test guest let the same Thunar process display the folder. No further Thunar crash was recorded. The fallback handles decoding errors, but it cannot make a stuck decoder return.
+
+On a disposable desktop with the defaults, run [the GTK regression check](../scripts/gtk-fallback-test.py) as the signed-in user. It checks that normal decoding fails in the test process, asks for both fallback variants at 1× and 2× and measures GTK image widgets. A warning about loading an icon is expected.
+
+### Files decoder timeout on 0.55.1
+
+The Kazeni launcher and the Thunar user service load a small library into Files. It uses [Glycin’s cancellable](https://github.com/GNOME/glycin/blob/2.2.6/glycin-core/src/gobject/loader.rs#L23-L40) to request cancellation after two seconds in either synchronous image loading or frame retrieval. For five seconds after a timeout, new image loads in that process fail immediately so that opening a folder does not wait on every icon. Some images may show placeholders until the folder is refreshed. The sandbox and its memory limits stay in effect.
+
+A forced startup stall showed that cancellation could leave a decoder waiting even after Files had closed its end of the connection. For an unfinished handshake, the library checks for a Bubblewrap child of Glycin’s loader thread sharing the decoder socket with Files. It keeps a Linux process descriptor for that sandbox. Only if the peer disconnects during cancellation does it stop that sandbox. If it cannot verify ownership it leaves the process alone.
+
+At about 264 MiB available without swap, all 20 Files launches succeeded but two SVG decoders aborted. Files now defers new synchronous image loads while available memory plus free swap is below 300 MiB. That leaves an estimated 80 MiB of [sandbox address space](https://github.com/GNOME/glycin/blob/2.2.6/glycin-core/src/sandbox.rs#L544-L611). It checks again on the next load. This is a conservative threshold for this package set. Allocation failures remain possible.
+
+The journal showed that some helpers aborted after memory returned, even with a 208 MiB address-space limit. Two glibc arenas reserved about 128 MiB of virtual memory while the decoder used under 20 MiB of physical memory. Files now runs the same SVG decoder with one glibc arena inside its sandbox. Its loader configuration is derived from the packaged Glycin configuration and keeps the original font and file access settings. Other applications retain their normal search paths.
+
+The library removes itself from the environment before Files starts other programs. Calling Arch’s `/usr/bin/thunar` directly bypasses the launcher. Check the interception points again when upgrading Glycin, GdkPixbuf or GTK. Cancellation depends on the decoder stack responding and does not guarantee a maximum launch time.
+
+The first timeout prototype exposed another failure with Adwaita selected. GTK tried to decode its own SVG fallback during the five-second pause and aborted. Files now draws a cross if a regular or symbolic missing-image icon stream cannot be decoded. It leaves the user’s theme and the errors for ordinary images alone.
+
+## 0.55.0 development image, 28 December 2026
+
+The x86-64 rebuild from `6586d0c` includes isolated window recording. It is 2,119,616,512 bytes with SHA-256 `346b8c680e067f57641005102a796f5dc22b54d41b549d75244c3341017e696a`. The checksums, temporary development signature, release check and QEMU desktop boot test passed. The [window isolation and audio trial](roadmap.md#055--everyday-desktop) used a disposable installed system with the recorder changes. Physical hardware remains untested.
+
+### Earlier 0.55.0 image and upgrade trial
+
+On 28–29 December we tested the x86-64 image built on 27 December from `3880614`, before the window recorder changes. Its SHA-256 is `2ad1df8cf57b21d505305ccb1e7a656ec9a5b2097ad92117db651d3d98b6dbb9`. We checked the temporary build signatures and checksums for both this image and 0.54.0.
+
+**Upgrade and recovery passed in QEMU.** On encrypted 0.54.0 we assigned Super+T to Files and Super+Alt+N to notifications, changed the key repeat rate, disabled update checks, chose Orbit, hid Kitsu and reduced motion. We updated from a local signed test source built from `1c971bf`. The two commits differ only in documentation. After a restart all 652 packages compared with the release lists matched. The settings survived. Super+T still opened Files despite the new default shortcut for the drop-down terminal.
+
+We unlocked the recovery entry with the recovery key. It ran 0.54.0, refused package changes and kept edits in the home directory from both versions. We followed the [restore instructions](recovery.md#make-a-recovery-system-the-main-one) and booted the main system again. Its package list matched the original 0.54.0 list, its kernel and boot image matched, and no system services had failed.
+
+**Desktop stability remains open.** On a separate fresh encrypted installation, 197 automated work cycles totalled 8 hours 2 minutes across six sessions. We used the desktop without editing configuration files. We edited and saved text, browsed files, opened Calculator and a local Chromium web app, tested Scratchpad and the clipboard, and checked a Git project. We also exercised lock and unlock, screenshots, themes and a command that finished while the drop-down terminal was hidden.
+
+- Files (Thunar 4.20.10-1) aborted twice in the 2 GiB guest. Both traces showed an assertion failure at the same location in GTK 3. Two `glycin-svg` processes also aborted just before the second crash. See the [Files crash investigation](#files-crash-investigation-on-0551). The final 96-minute session completed with 3 GiB.
+- Control centre stayed open once after Escape. Later attempts closed it. Some automated keystrokes went to the wrong window under load.
+- After the test harness abruptly stopped the VM, a Git object in the disposable project was empty. We recovered all 141 commits through the last verified cycle into a separate directory and checked the history with `git fsck --full`. The total counts completed cycles only. It excludes time waiting for the host.
+
+## 0.54.0 development image, 27 December 2026
+
+The x86-64 preview has SHA-256 `e65a416f08ac97f5c132031e37bbe48ce60264c4bbbcde19041e0e78919e9fea` and 2,119,596,032 bytes. It uses the Arch packages of 10 December 2026. The [release check](licensing.md#check-a-release) covered the source, its history and the image.
+
+We tried the image in QEMU.
+
+- The desktop booted twice without a host display.
+- A [coding task](tasks.md) exported the expected patch, left the host checkout alone and removed its virtual machine.
+- [All parts of the update trial](package-source.md#try-the-whole-path) passed. They included an interrupted kernel update, using a recovery copy as the main system, and renewing a signing key.
+- Encrypted installations on a blank disk and on a [used disk](install.md#erase-a-used-disk) passed the keyboard, recovery key, locking and rollback checks. The installer left a second used disk unchanged.
+- Ctrl+C and logout during erasure left a complete partition table. We then installed without encryption and signed in on the same disk.
+- The firewall loaded before NetworkManager with no exceptions. Printer discovery was off. The local print socket was ready and CUPS was idle.
+
+We also [updated](package-source.md#try-the-whole-path) installed copies of 0.52.0 and 0.53.0 to 0.54.0 with a signed test source. Both kept the keyboard and update preferences we had set. Both showed the notice about turning on the firewall.
+
+For individual features we used a virtual machine with 0.53 and the changes for 0.54. We tried IPv4 and IPv6 firewall rules, a simulated network printer, USB storage including an encrypted drive, and sharing a window, an area and a monitor in Chromium. We played recordings in Chromium and mpv. Both sound choices produced an audio track. Locking the desktop stopped recording.
+
+Chromium, Papers and Text Editor sent PDFs to the simulated printer.
+
+We returned to the installed 0.54.0 image in QEMU for four follow-ups.
+
+- A virtual NTFS drive appeared with its label, size, **Open** and **Remove safely**. It stayed unmounted until we ran the Open action. Files showed the test file and its SHA-256 matched the original. Safe removal unmounted the drive and removed it from the list.
+- We recorded each of two virtual displays in turn. The silent H.264 recordings matched the selected display at 1280 × 800 with 100% scaling and 1600 × 1000 with 200% scaling.
+- We selected a PDF in Files, opened it in Papers and printed it to an emulated IPP printer. The printer received one page with the original text and document number. Papers could not open the sample from CUPS, so we used a separate test document.
+- The update trial waited for the guest to confirm an administrator shell. We verified the effective user before returning to the desktop account.
+
+Physical hardware, USB printers, microphone quality, hardware video encoding and sharing across displays still need trials. We used no public package source, real Tailscale network or live coding model. We did not run Linux or Windows CI jobs inside this image.
 
 ## 0.53.0 development image, 27 December 2026
 

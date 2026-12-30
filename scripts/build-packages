@@ -5,6 +5,9 @@ set -euo pipefail
 [[ -f /.dockerenv || -f /run/.containerenv ]] && [[ $EUID == 0 && $# -ge 3 ]]
 source=$1 output=$2
 shift 2
+if [[ " $* " == *" kazeni-desktop "* ]]; then
+    pacman -S --noconfirm --needed gcc pkgconf glycin gdk-pixbuf2
+fi
 work=$(mktemp -d /var/tmp/kazeni-packages.XXXXXX)
 trap 'rm -rf --one-file-system "$work"' EXIT
 cd "$source"

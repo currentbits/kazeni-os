@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+
+# The live image can ship these drivers, but their firmware must come from the builder.
+# Keep the normal block hook as the fallback for any change in module metadata.
+kazeni_add_local_firmware_module() {
+    local module=$1 relative=$2 expected_dep=$3
+    shift 3
+    local expected_firmware=("$@") firmware=() missing=()
+    local path='' name='' depends='' field value fw complete=0
+    local -i dependency_fields=0
+
+    [[ ${_addedmodules[$module]} != 1 ]] || return 0
+    while IFS=':= ' read -r -d '' field value; do
+        case "$field" in
+            filename) [[ -z $path ]] || return 0; path=$value ;;
+            name) [[ -z $name ]] || return 0; name=$value ;;
+            depends) depends=$value; dependency_fields+=1 ;;
+            firmware) firmware+=("$value") ;;
+            softdep|weakdep) return 0 ;;
+            kazeni_complete) complete=1 ;;
+        esac
+    done < <(modinfo -b "$_optmoduleroot" -k "$KERNELVERSION" -0 "$module" 2>/dev/null &&
+        printf 'kazeni_complete\0')
+
+    [[ $complete == 1 && $name == "$module" && $dependency_fields == 1 && $depends == "$expected_dep" ]] || return 0
+    [[ $path == /* && -f $path ]] || return 0
+    case "$path" in
+        */lib/modules/"$KERNELVERSION/$relative".ko|*/lib/modules/"$KERNELVERSION/$relative".ko.zst) ;;
+        *) return 0 ;;
+    esac
+    [[ ${#firmware[@]} == "${#expected_firmware[@]}" ]] || return 0
+    for fw in "${!firmware[@]}"; do
+        [[ ${firmware[$fw]} == "${expected_firmware[$fw]}" ]] || return 0
+    done
+
+    # Use mkinitcpio's own lookup, including compressed and already staged firmware.
+    for fw in "${firmware[@]}"; do
+        add_firmware "$fw" || missing+=("$fw")
+    done
+    (( ${#missing[@]} )) || return 0
+    if [[ -n $depends ]]; then
+        add_module "$depends" || return 0
+    fi
+
+    msg2 '%s local-only firmware missing: %s. For a private ISO, put these files in a directory and rebuild with scripts/build-iso --local-firmware DIRECTORY.' \
+        "$module" "${missing[*]}"
+    if [[ $module == xhci_pci_renesas ]]; then
+        msg2 'Renesas controllers with onboard ROM can use it.'
+    fi
+    # Match add_module's bookkeeping only for the two verified loadable modules.
+    _modpaths["$path"]=1
+    _addedmodules["$module"]=1
+}
+
+build() {
+    [[ $KERNELVERSION != none ]] || return 0
+    [[ $(declare -p _modpaths 2>/dev/null) == 'declare -A '* &&
+        $(declare -p _addedmodules 2>/dev/null) == 'declare -A '* ]] || return 0
+    kazeni_add_local_firmware_module wd719x kernel/drivers/scsi/wd719x eeprom_93cx6 wd719x-risc.bin wd719x-wcs.bin
+    kazeni_add_local_firmware_module xhci_pci_renesas kernel/drivers/usb/host/xhci-pci-renesas '' renesas_usb_fw.mem
+}

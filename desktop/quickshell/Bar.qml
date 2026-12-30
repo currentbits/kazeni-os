@@ -24,7 +24,9 @@ PanelWindow {
     readonly property var battery: UPower.displayDevice
     readonly property bool hasBattery: battery !== null && battery !== undefined && battery.isLaptopBattery === true
     readonly property int batteryPercent: hasBattery ? Math.round(battery.percentage <= 1 ? battery.percentage * 100 : battery.percentage) : 0
-    readonly property bool wide: width >= 900
+    readonly property bool detailed: width >= 1150
+    readonly property bool directControls: width >= 760
+    readonly property bool compact: width < 700
 
     screen: modelData
     anchors {
@@ -53,13 +55,18 @@ PanelWindow {
 
     // Left: launcher, workspaces, focused window
     RowLayout {
+        id: leftSide
         anchors.left: parent.left
         anchors.leftMargin: 8
+        anchors.right: clockButton.left
+        anchors.rightMargin: 4
+        clip: true
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         spacing: 0
 
         BarButton {
+            id: launcher
             label: "Open launcher"
             Layout.alignment: Qt.AlignVCenter
             onClicked: Kazeni.toggle("launcher", bar.screenName)
@@ -73,55 +80,45 @@ PanelWindow {
         Workspaces {
             Layout.leftMargin: 6
             Layout.fillHeight: true
+            Layout.maximumWidth: Math.max(0, leftSide.width - launcher.width - 6)
+            cellWidth: bar.detailed ? 30 : 24
             monitor: bar.monitor
         }
 
-        Rectangle {
-            visible: bar.wide
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.alignment: Qt.AlignVCenter
-            implicitWidth: 1
-            implicitHeight: 15
-            color: Theme.divider
+        KText {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.leftMargin: 8
+            visible: bar.width >= 760
+            clip: true
+            color: Theme.muted
+            font.weight: Font.Medium
+            textFormat: Text.PlainText
+            text: bar.activeWindow ? (bar.activeWindow.title || bar.activeWindow.appId || "Window") : "Desktop"
         }
 
-        Row {
-            visible: bar.wide
-            spacing: 8
-            Layout.alignment: Qt.AlignVCenter
-            Layout.maximumWidth: bar.width * 0.28
-
-            Icon {
-                name: bar.activeWindow ? "app" : "desktop"
-                size: 15
-                color: Theme.muted
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            KText {
-                width: Math.min(implicitWidth, bar.width * 0.28 - 24)
-                anchors.verticalCenter: parent.verticalCenter
-                color: Theme.muted
-                font.weight: Font.Medium
-                text: bar.activeWindow ? (bar.activeWindow.title || bar.activeWindow.appId || "Window") : "Desktop"
-            }
+        Item {
+            visible: bar.width < 760
+            Layout.fillWidth: true
         }
     }
 
-    // Centre: clock
-    Row {
-        anchors.centerIn: parent
-        spacing: 10
+    BarButton {
+        id: clockButton
+        x: Math.max(46, Math.min(Math.round((parent.width - width) / 2), rightSide.x - width - 4))
+        anchors.verticalCenter: parent.verticalCenter
+        label: "Calendar, " + Qt.formatDateTime(clock.date, "dddd d MMMM, HH:mm")
+        onClicked: Kazeni.toggle("calendar", bar.screenName)
 
         KText {
-            visible: bar.width >= 560
+            visible: !bar.compact
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.muted
             text: Qt.formatDateTime(clock.date, "ddd d MMM")
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.text
+            color: Kazeni.panel === "calendar" ? Theme.accent : Theme.text
             font.family: Theme.mono
             font.pixelSize: 13
             font.weight: Font.DemiBold
@@ -131,14 +128,17 @@ PanelWindow {
 
     // Right: Kitsu, system controls
     RowLayout {
+        id: rightSide
         anchors.right: parent.right
         anchors.rightMargin: 8
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        spacing: 4
+        spacing: bar.compact ? 1 : 4
+        readonly property int buttonPadding: bar.width < 400 ? 4 : 7
 
         // Kitsu stays reachable here even when windows cover the desktop fox.
         BarButton {
+            padding: rightSide.buttonPadding
             label: Agent.present ? "Kitsu, agent " + Agent.label.toLowerCase() : "Kitsu"
             Layout.alignment: Qt.AlignVCenter
             onClicked: Kazeni.toggle("kitsu", bar.screenName)
@@ -154,7 +154,8 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
             }
             KText {
-                visible: Agent.present && bar.wide
+                visible: Agent.present && bar.detailed
+                width: Math.min(implicitWidth, 96)
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 color: Theme.muted
@@ -165,14 +166,40 @@ PanelWindow {
         }
 
         Rectangle {
+            visible: !bar.compact
             Layout.alignment: Qt.AlignVCenter
             implicitWidth: 1
             implicitHeight: 15
             color: Theme.divider
         }
 
+        KText {
+            visible: Sharing.active
+            text: !bar.compact ? "Screen shared" : "Sharing"
+            Accessible.name: "Screen shared"
+            color: Theme.accent
+            font.bold: true
+            font.pixelSize: !bar.compact ? 13 : 11
+            Layout.alignment: Qt.AlignVCenter
+        }
+
+        BarButton {
+            padding: rightSide.buttonPadding
+            visible: Recording.active
+            label: "Stop recording, " + Recording.elapsed
+            onClicked: Recording.stop()
+
+            KText {
+                text: !bar.compact ? "● " + Recording.elapsed : "● REC"
+                font.pixelSize: !bar.compact ? 13 : 11
+                color: Theme.accent
+                font.bold: true
+            }
+        }
+
         // A quiet mark. Nothing is installed until the user asks for it on the Updates page.
         BarButton {
+            padding: rightSide.buttonPadding
             visible: Updates.ready
             label: Updates.label
             Layout.alignment: Qt.AlignVCenter
@@ -185,7 +212,7 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
             }
             KText {
-                visible: Updates.urgent && bar.wide
+                visible: Updates.urgent && bar.detailed
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.warn
                 font.pixelSize: 12
@@ -195,6 +222,7 @@ PanelWindow {
         }
 
         BarButton {
+            padding: rightSide.buttonPadding
             label: Notifications.quiet ? "Notifications, do not disturb"
                 : Notifications.unread ? "Notifications, " + Notifications.unread + " unread"
                 : "Notifications"
@@ -208,8 +236,8 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
             }
             KText {
-                visible: Notifications.unread > 0
-                text: Notifications.unread
+                visible: Notifications.unread > 0 && !bar.compact
+                text: Notifications.unread > 99 ? "99+" : Notifications.unread
                 color: Theme.accent
                 font.family: Theme.mono
                 font.pixelSize: 11
@@ -217,32 +245,65 @@ PanelWindow {
             }
         }
 
+        Repeater {
+            model: bar.directControls ? [
+                { panel: "network", label: "Network", icon: "wifi" },
+                { panel: "audio", label: "Audio", icon: Volume.ready && Volume.muted ? "mute" : "volume" },
+                { panel: "bluetooth", label: "Bluetooth", icon: "bluetooth" }
+            ] : []
+
+            BarButton {
+                id: control
+                padding: rightSide.buttonPadding
+                required property var modelData
+                label: modelData.label
+                onClicked: Kazeni.toggle(modelData.panel, bar.screenName)
+                scrollEnabled: modelData.panel === "audio"
+                onScrolled: delta => {
+                    if (delta)
+                        Volume.step(delta > 0 ? 0.05 : -0.05);
+                }
+
+                KText {
+                    visible: control.modelData.panel === "audio" && Volume.ready && bar.detailed
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.family: Theme.mono
+                    text: Volume.muted ? "muted" : Math.round(Volume.volume * 100) + "%"
+                }
+
+                Icon {
+                    name: control.modelData.icon
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Kazeni.panel === control.modelData.panel ? Theme.accent : Theme.muted
+                }
+            }
+        }
+
         BarButton {
-            label: "Control centre"
+            padding: rightSide.buttonPadding
+            label: bar.hasBattery ? "Control centre, battery " + bar.batteryPercent + "%" : "Control centre"
             Layout.alignment: Qt.AlignVCenter
             onClicked: Kazeni.toggle("settings", bar.screenName)
-            onScrolled: delta => Volume.step(delta > 0 ? 0.05 : -0.05)
+            scrollEnabled: true
+            onScrolled: delta => {
+                if (delta)
+                    Volume.step(delta > 0 ? 0.05 : -0.05);
+            }
 
             Icon {
-                visible: Volume.ready
+                visible: Volume.ready && !bar.directControls && !bar.compact
                 name: Volume.muted ? "mute" : "volume"
                 size: 16
                 anchors.verticalCenter: parent.verticalCenter
             }
-            KText {
-                visible: Volume.ready && bar.wide
-                anchors.verticalCenter: parent.verticalCenter
-                font.family: Theme.mono
-                text: Volume.muted ? "muted" : Math.round(Volume.volume * 100) + "%"
-            }
             Icon {
-                visible: bar.hasBattery
+                visible: bar.hasBattery && bar.width >= 400
                 name: "battery"
                 size: 16
                 anchors.verticalCenter: parent.verticalCenter
             }
             KText {
-                visible: bar.hasBattery
+                visible: bar.hasBattery && bar.width >= 560
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: Theme.mono
                 text: bar.batteryPercent + "%"

@@ -1,0 +1,48 @@
+# The upstream Arch package owns the D-Bus service and portal registration.
+pkgname=kazeni-portal-hyprland
+pkgver=1.5.0
+# Bump when changing the patch or rebuilding for a new library ABI.
+pkgrel=1
+pkgdesc='Hyprland screen sharing backend for the installed Kazeni desktop'
+arch=(x86_64)
+url=https://github.com/hyprwm/xdg-desktop-portal-hyprland
+license=(BSD-3-Clause)
+# Use package dependencies so ordinary Arch mirror upgrades can replace shared libraries.
+# The service starts only the private backend, and the loader rejects incompatible libraries.
+depends=(xdg-desktop-portal-hyprland glibc libgcc libstdc++ libdrm mesa
+         hyprlang hyprutils libpipewire pipewire
+         sdbus-cpp util-linux-libs wayland)
+makedepends=(cmake ninja hyprwayland-scanner wayland-protocols)
+_protocolver=044a434ec371f985655389bcef09286b1af3d77c
+source=("xdph-$pkgver.tar.gz::https://codeload.github.com/hyprwm/xdg-desktop-portal-hyprland/tar.gz/refs/tags/v$pkgver"
+        "hyprland-protocols-$_protocolver.tar.gz::https://codeload.github.com/hyprwm/hyprland-protocols/tar.gz/$_protocolver"
+        window-capture.patch)
+sha256sums=('8f9eddad706b0bbca2dc24f9894e07969ec5aed163249d6eac3932cfaf38e6a9'
+            'da075667ab2aecb271f6cbd49490f14c725f417d7522c49269decf7f14431d3e'
+            'bdec96822c0fa5b9ca404260912e4b8cee90593098afffb9f9080c85785c2e39')
+options=(!debug)
+
+prepare() {
+    cd "xdg-desktop-portal-hyprland-$pkgver"
+    patch -Np1 -i "$srcdir/window-capture.patch"
+    rmdir subprojects/hyprland-protocols
+    ln -sfnT "$srcdir/hyprland-protocols-$_protocolver" subprojects/hyprland-protocols
+}
+
+build() {
+    cd "xdg-desktop-portal-hyprland-$pkgver"
+    export CXXFLAGS="$CXXFLAGS -ffile-prefix-map=$srcdir=/usr/src/kazeni-portal-hyprland"
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --parallel 2 --target xdg-desktop-portal-hyprland
+}
+
+check() {
+    cd "xdg-desktop-portal-hyprland-$pkgver"
+    [[ $(LD_BIND_NOW=1 build/xdg-desktop-portal-hyprland --version) == "xdg-desktop-portal-hyprland v$pkgver" ]]
+}
+
+package() {
+    cd "xdg-desktop-portal-hyprland-$pkgver"
+    install -Dm755 build/xdg-desktop-portal-hyprland "$pkgdir/usr/lib/kazeni/xdg-desktop-portal-hyprland"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

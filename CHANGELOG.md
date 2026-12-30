@@ -2,6 +2,40 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.55.1
+
+Published as source code on 30 December 2026. This release includes 0.54 and 0.55.
+
+- Files now requests cancellation when a decoder takes more than two seconds to load an image or frame. If GTK cannot decode its own missing-image icon, Files can [draw a placeholder](docs/image-history.md#files-crash-investigation-on-0551) without changing the icon theme.
+- [Wake from suspend](docs/image-history.md#virtio-vga-wake-on-installed-0551) brings back the lock screen in QEMU/KVM guests with one active VirtIO VGA display. The resolution may change briefly.
+- [Window sharing](docs/daily-use.md#screen-sharing) recovers from failed frames during resizing. Closing a shared window ends its stream without interrupting shares of other windows.
+- The desktop package now includes QLogic and Adaptec firmware. The live image builder names the files needed for WD719x and Renesas controllers and supports [private builds with local firmware](docs/live.md#build-with-local-firmware).
+- [Settings → Hardware](docs/settings.md#hardware-diagnostics) and the [qualification report](docs/hardware.md#pci-driver-firmware) check for seven families of PCI controllers. A firmware warning during a build does not by itself mean your computer needs a file. The check uses local device and driver information and any matching boot messages you can read.
+
+## 0.55
+
+Published with 0.55.1.
+
+- [Record only the active window](docs/daily-use.md#screen-recording) follows it when you move or resize it. Other windows stay out of the video. Closing the recorded window saves the file.
+- The [command menu](docs/daily-use.md#command-menu) on Super+Space has categories for applications, settings, tools and system actions. Ctrl+Tab changes category without clearing your search. Log out and safe drive removal require an explicit selection.
+- The [drop-down terminal](docs/daily-use.md#drop-down-terminal) opens with Super+T or from Tools. Hide it while a command runs, then bring back the same session on another workspace.
+- [Wind, Orbit and Porcelain](docs/settings.md#appearance) now carry through to new terminals, Text Editor and the lock screen. Notification borders use the theme accent. Personal profiles take precedence.
+- Open [Network, Audio and Bluetooth](docs/daily-use.md#bar-controls) from the bar or the Control centre. Click the clock or search for Calendar to browse months. Long window titles leave room for the clock.
+- **Super+Shift+N** opens the [Scratchpad](docs/daily-use.md#scratchpad). The note saves locally and stays available between sign-ins.
+- [Web apps](docs/daily-use.md#web-apps) adds named sites to the launcher. Each opens in its own window using your Chromium profile.
+- [First sign-in](docs/session.md#first-start) shows a shortcut guide and keeps the setup buttons visible on small screens. The command menu shows your position in long lists and lets you clear a search without leaving the category.
+
+## 0.54
+
+Published with 0.55.1.
+
+- Closing Add your apps now stops its network and download size checks. A late answer could cause an error as the window closed.
+- Open USB drives and remove them safely from a desktop notification, the Control centre or the launcher.
+- Choose a monitor, window or area to share in apps that use the screen sharing portal. The bar shows when a share is active.
+- Record the screen with optional sound. Stop from the bar or with Super+Shift+R.
+- The [firewall](docs/settings.md#firewall) blocks new connections to programs on a fresh installation. Allow a port from System settings. Updates keep existing access until you choose to turn the firewall on.
+- [Printers](docs/settings.md#printers) in System settings adds driverless printers, sets the default and manages waiting jobs. The local print service starts on demand.
+
 ## 0.53
 
 This is the first public version after 0.51. It contains everything in 0.52.

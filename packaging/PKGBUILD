@@ -2,14 +2,22 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.53.0
+pkgver=0.55.1
 pkgrel=1
-arch=('any')
+arch=(x86_64)
 url='https://kazenios.org'
 license=('GPL-3.0-or-later' 'OFL-1.1')
 options=(!debug !strip)
 
+build() {
+    [[ " ${pkgname[*]} " == *" kazeni-desktop "* ]] || return 0
+    bash "$startdir/tree/packaging/prepare-aic94xx-firmware" "$srcdir/aic94xx"
+    cc $CPPFLAGS $CFLAGS -shared -fPIC "$startdir"/tree/desktop/files/{glycin-timeout,fallback}.c \
+        -o libkazeni-files.so $LDFLAGS -Wl,-z,defs $(pkg-config --cflags --libs glycin-2 gdk-pixbuf-2.0) -ldl
+}
+
 package_kazeni() {
+    arch=(any)
     pkgdesc='Kazeni tools for agents, Mission Control, the updater and the identity of the system'
     # Name every program here that a new version starts to use. An update installs only what is named.
     depends=(age bash btrfs-progs bubblewrap cryptsetup edk2-ovmf espeak-ng git gnupg less libisoburn libnotify
@@ -46,24 +54,76 @@ package_kazeni() {
 
 package_kazeni-desktop() {
     pkgdesc='Kazeni desktop with Hyprland and Quickshell'
-    depends=("kazeni=$pkgver-$pkgrel" accountsservice blueman bluez bluez-utils brightnessctl cage fastfetch
-             ffmpegthumbnailer fish foot greetd grim hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
-             hyprsunset jq kbd libglvnd libnotify libxkbcommon mesa mkinitcpio networkmanager
-             nm-connection-editor pavucontrol pipewire-audio pipewire-pulse qt6-imageformats qt6-svg quickshell
-             ristretto slurp thunar ttf-dejavu tumbler upower wireplumber wl-clipboard xdg-user-dirs)
+    license+=('custom:Adaptec')
+    depends=("kazeni=$pkgver-$pkgrel" accountsservice adwaita-icon-theme adwaita-icon-theme-legacy avahi blueman bluez bluez-utils
+             brightnessctl cage cups fastfetch ffmpeg ffmpegthumbnailer fish foot gdk-pixbuf2 glib2 glibc glycin greetd grim gsettings-desktop-schemas
+             gtk-update-icon-cache hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
+             hyprsunset ipp-usb iproute2 jq kbd kazeni-portal-hyprland libglvnd libnotify libxkbcommon linux-firmware-qlogic mesa mkinitcpio networkmanager
+             nftables nm-connection-editor nss-mdns pavucontrol pipewire-audio pipewire-pulse python-gobject qt6-imageformats qt6-svg quickshell
+             ristretto slurp thunar ttf-dejavu tumbler udisks2 gvfs upower wireplumber wl-clipboard
+             wf-recorder xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-user-dirs)
     # An owner may change what new accounts start with. The migration record there has to follow the version.
     backup=(etc/skel/.config/foot/foot.ini etc/skel/.config/gtk-3.0/{settings.ini,gtk.css}
-            etc/skel/.config/chromium-flags.conf etc/skel/.local/state/kazeni/shell.json etc/mpv/mpv.conf)
+            etc/skel/.config/chromium-flags.conf etc/skel/.local/state/kazeni/shell.json etc/mpv/mpv.conf
+            etc/cups/kazeni-cupsd.conf)
     local tree="$startdir/tree" share="$pkgdir/usr/share/kazeni"
+    local firmware="$srcdir/aic94xx"
+    install -Dm644 "$firmware/aic94xx-seq.fw" "$pkgdir/usr/lib/firmware/aic94xx-seq.fw"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$firmware"/{LICENSE,COPYRIGHT}.aic94xx
+    install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname/aic94xx" "$firmware/README-94xx.pdf"
+    # Limit the decoder deadline to Files, including activation through FileManager1.
+    install -Dm755 libkazeni-files.so "$pkgdir/usr/lib/kazeni/libkazeni-files.so"
+    install -Dm755 "$tree/desktop/files/thunar" "$pkgdir/usr/local/bin/thunar"
+    ln -s thunar "$pkgdir/usr/local/bin/Thunar"
+    install -Dm644 "$tree/desktop/files/service.conf" "$pkgdir/usr/lib/systemd/user/thunar.service.d/kazeni.conf"
+    install -Dm755 "$tree/desktop/files/glycin-svg" "$pkgdir/usr/lib/kazeni/glycin-svg"
+    local svg=glycin-loaders/2+/conf.d/glycin-svg.conf
+    install -Dm644 "/usr/share/$svg" "$share/files/$svg"
+    sed -i 's|^Exec=/usr/lib/glycin-loaders/2+/glycin-svg$|Exec=/usr/lib/kazeni/glycin-svg|' "$share/files/$svg"
+    grep -qx 'Exec=/usr/lib/kazeni/glycin-svg' "$share/files/$svg"
     install -d "$share/assets"
     install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree/desktop/check.svg" "$tree"/desktop/setup_*.py \
-        "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart}.py "$share/"
-    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart}
+        "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart,appearance}.py "$share/"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart,drives,share-picker,record}
+    install -m644 "$tree/desktop/kazeni-window-capture.py" "$pkgdir/usr/local/bin/kazeni-window-capture.py"
+    install -m755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-web-apps"
+    install -m644 -t "$share" "$tree"/desktop/{web_apps,web_apps_ui}.py
     install -dm750 "$pkgdir/etc/sudoers.d"
     install -m440 "$tree/desktop/kazeni-region.sudoers" "$pkgdir/etc/sudoers.d/kazeni-region"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-region-repair.service"
+    install -m644 -t "$share" "$tree"/desktop/{firewall,firewall_settings,printing,printing_settings}.py
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-firewall"
+    install -m440 "$tree/desktop/kazeni-firewall.sudoers" "$pkgdir/etc/sudoers.d/kazeni-firewall"
+    install -Dm755 "$tree/desktop/session/kazeni-firewall-dispatcher" \
+        "$pkgdir/usr/lib/NetworkManager/dispatcher.d/40-kazeni-firewall"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-firewall.service"
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+    ln -s ../kazeni-firewall.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
     ln -s ../kazeni-region-repair.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    # USB drives: udisks2 only on an installed system, and no RAID set is assembled because mdadm came with it.
+    install -Dm644 "$tree/desktop/drives/udisks2.conf" "$pkgdir/usr/lib/systemd/system/udisks2.service.d/kazeni.conf"
+    install -Dm644 "$tree/desktop/drives/gvfs-udisks2-volume-monitor.conf" \
+        "$pkgdir/usr/lib/systemd/user/gvfs-udisks2-volume-monitor.service.d/kazeni.conf"
+    install -d "$pkgdir/etc/udev/rules.d"
+    ln -s /dev/null "$pkgdir/etc/udev/rules.d/64-md-raid-assembly.rules"
+    install -Dm644 "$tree/desktop/sharing/hyprland-portals.conf" \
+        "$pkgdir/etc/xdg/xdg-desktop-portal/hyprland-portals.conf"
+    install -Dm644 "$tree/desktop/sharing/service.conf" \
+        "$pkgdir/usr/lib/systemd/user/xdg-desktop-portal-hyprland.service.d/kazeni.conf"
+    install -Dm644 "$tree/desktop/sharing/hypr/xdph.conf" "$share/sharing/hypr/xdph.conf"
+    local systemd="$pkgdir/usr/lib/systemd/system"
+    install -Dm644 "$tree/desktop/session/kazeni-cupsd.conf" "$pkgdir/etc/cups/kazeni-cupsd.conf"
+    install -Dm644 "$tree/desktop/session/kazeni-cups.service.conf" "$systemd/cups.service.d/20-kazeni.conf"
+    install -Dm755 "$tree/desktop/session/kazeni-cups-nss" "$pkgdir/usr/lib/kazeni/cups-nss"
+    local unit
+    for unit in cups.socket cups.path cups.service avahi-daemon.service ipp-usb.service; do
+        install -Dm644 "$tree/desktop/session/kazeni-print-installed.conf" "$systemd/$unit.d/10-kazeni-installed.conf"
+    done
+    install -d "$systemd/sockets.target.wants"
+    ln -s ../cups.socket "$systemd/sockets.target.wants/"
+    ln -s ../cups.path "$systemd/multi-user.target.wants/"
+    # The DNS-SD clients or a USB printer start Avahi when they need it.
+    ln -s avahi-daemon.service "$systemd/dbus-org.freedesktop.Avahi.service"
     install -Dm644 "$tree/desktop/session/xdg-user-dirs.conf" \
         "$pkgdir/usr/lib/systemd/user/xdg-user-dirs.service.d/kazeni.conf"
     cp -R "$tree"/desktop/{hypr,quickshell,session} "$share/"
@@ -74,9 +134,18 @@ package_kazeni-desktop() {
     install -Dm644 -t "$pkgdir/usr/share/fonts/TTF" "$tree/desktop/Manrope.ttf"
     install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$tree/design/assets/Manrope-OFL.txt" "$tree/LICENSE"
     install -Dm644 -t "$pkgdir/usr/share/glib-2.0/schemas" "$tree/desktop/gtk/90-kazeni.gschema.override"
+    local icons="$pkgdir/usr/share/icons/Kazeni"
+    install -Dm644 "$tree/desktop/gtk/icon-theme.index" "$icons/index.theme"
+    install -d "$icons/48x48/status"
+    ln -s /usr/share/icons/AdwaitaLegacy/48x48/status/image-missing.png "$icons/48x48/status/image-missing.png"
+    ln -s image-missing.png "$icons/48x48/status/image-missing-symbolic.png"
+    install -Dm644 "$tree/desktop/gtk/kazeni-icon-cache.hook" \
+        "$pkgdir/usr/share/libalpm/hooks/zz-kazeni-icon-cache.hook"
     install -Dm644 "$tree/desktop/mimeapps.list" "$pkgdir/usr/share/applications/hyprland-mimeapps.list"
 
     install -Dm644 -t "$pkgdir/etc/skel/.config/foot" "$tree/desktop/foot/foot.ini"
+    install -Dm644 -t "$share/foot" "$tree/desktop/foot/foot.ini"
+    install -Dm644 -t "$pkgdir/usr/share/gtksourceview-5/styles" "$tree"/desktop/editor/kazeni-*.xml
     install -Dm644 -t "$pkgdir/etc/skel/.config/gtk-3.0" "$tree"/desktop/gtk/{settings.ini,gtk.css}
     install -Dm644 -t "$pkgdir/etc/skel/.config" "$tree/desktop/chromium-flags.conf"
     install -Dm644 -t "$pkgdir/etc/mpv" "$tree/desktop/mpv.conf"
@@ -93,6 +162,7 @@ package_kazeni-desktop() {
 
 # The live session, the installer and the programs inside an agent's guest. The installer removes it.
 package_kazeni-live() {
+    arch=(any)
     pkgdesc='Kazeni live session, installer and guest programs'
     depends=("kazeni-desktop=$pkgver-$pkgrel" arch-install-scripts dosfstools mkinitcpio-archiso squashfs-tools)
     local tree="$startdir/tree"

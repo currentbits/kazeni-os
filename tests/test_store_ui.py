@@ -14,6 +14,8 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from tests.qt_cleanup import close_window
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "desktop" / "kazeni-store-action"
 
@@ -389,7 +391,7 @@ class StoreTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         store = store_ui.Store(helper=(HELPER, action))
-        self.addCleanup(store.close)
+        self.addCleanup(close_window, store)
         return store
 
     def packages(self, widget):

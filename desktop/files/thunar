@@ -1,0 +1,4 @@
+#!/bin/sh
+# The library removes this prefix before Files starts other programs.
+export LD_PRELOAD=/usr/lib/kazeni/libkazeni-files.so${LD_PRELOAD:+:$LD_PRELOAD}
+exec /usr/bin/thunar "$@"

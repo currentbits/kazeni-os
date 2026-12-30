@@ -8,7 +8,7 @@ Coding sessions automatically [checkpoint checkout changes](session-snapshots.md
 
 ## Start a session
 
-Follow the [build guide](live.md) for the 0.53.0 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
+Follow the [build guide](live.md) for the 0.55.1 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
 
 ```sh
 python3 -m kazeni --repo /path/to/project code --window --lease 900

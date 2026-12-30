@@ -33,13 +33,12 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
-
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -105,6 +104,7 @@ find /usr /opt /etc /var/lib/kazeni -xdev -type f -o -xdev -type l | sort > /tmp
 comm -13 /tmp/owned /tmp/present | grep -E '^/opt/|^/usr/local/|kazeni' | grep -v '[.]cache$'
 """
 INSTALLER_FILES = {  # Settings that the installer or the updater wrote for this computer.
+    "/etc/kazeni-firewall/settings.json",
     "/etc/kazeni-installed", "/etc/mkinitcpio.conf.d/kazeni.conf", "/etc/sudoers.d/kazeni-admin",
     "/etc/pacman.d/kazeni.conf", "/opt/kazeni/out/guest.iso",
     "/var/lib/kazeni/migrations.json", "/var/lib/kazeni/migrations.lock",
@@ -230,10 +230,35 @@ class Trial:
         self.machine.send(("meta_l", "f"), 1)
 
     def become_root(self, name, password):
-        self.machine.send("sudo -i\n")
-        self.machine.expect(name, "password for tester")
-        # The screen locks after five minutes without a key. A slow download takes longer, and the next keys must reach Terminal.
-        self.machine.send(password, "\n", 2, "pkill -x hypridle\n", 1)
+        # Use the step's keyboard retries before authentication. The fetched script keeps
+        # the sudo prompt text out of the terminal until sudo actually requests the password.
+        prompt = "Kazeni trial password for tester"
+        ready = f"root ready {secrets.token_hex(16)}"
+        self.start(name, f"""rc=$(mktemp) || exit 1
+trap 'rm -f -- "$rc"' EXIT
+cat > "$rc" <<'END'
+[ ! -r ~/.bashrc ] || . ~/.bashrc
+kazeni_trial_ready() {{
+    unset PROMPT_COMMAND
+    [ "$(id -u)" = 0 ] || return
+    # Long updates can outlast the desktop's idle lock.
+    pkill -x hypridle
+    curl -fsS --max-time 10 -X PUT --data-binary '{ready}' http://{self.server.address}/report/{name}
+}}
+PROMPT_COMMAND=kazeni_trial_ready
+END
+sudo -k -p '{prompt}: ' -i -- bash --rcfile "$rc" -i
+""")
+        self.machine.expect(name, prompt)
+        self.machine.send(password, "\n")
+        # A dropped key can leave sudo waiting or return us to tester. In either
+        # case stop without sending more keys or capturing a potentially echoed secret.
+        failure = f"{name}: sudo did not confirm an interactive root shell after password entry"
+        try:
+            report = self.server.wait(name, 90)
+        except RuntimeError as error:
+            raise RuntimeError(failure) from error
+        require(report == ready, failure)
 
     def refused(self, name, repository, reason, before, *, command="kazeni-update", changes=(), timeout=180):
         """The updater must stop with this reason and leave the system as it was."""
@@ -273,6 +298,8 @@ class Trial:
 
     def click_mark(self, frame):
         """Find the mark of an urgent release in the bar by its colour, and click on it."""
+        from PIL import Image
+
         screen = Image.open(frame).convert("RGB")
         warn = 0xF2, 0xCF, 0x7E
         spots = [x for x in range(screen.width) for y in range(30)
@@ -450,7 +477,7 @@ def sources(plan, quickshell):
     # The list is complete and signed, but it is not the one of this release.
     restate(good, folder / "other-list", keys, keys.build, first, kazeni="0" * 64)
     (copy(good, folder / "no-list") / place / "kazeni.db").unlink()
-    (copy(good, folder / "no-package") / place / f"kazeni-desktop-{place}-any.pkg.tar.zst").unlink()
+    (copy(good, folder / "no-package") / place / f"kazeni-desktop-{place}-x86_64.pkg.tar.zst").unlink()
     for path in (copy(good, folder / "wrong-package") / place).glob("kazeni-*.pkg.tar.zst"):
         replace(path.with_name(path.name + ".sig"), intruder.gpg(intruder.build, "--detach-sign", "--output", "-", path))
 
@@ -469,7 +496,7 @@ def sources(plan, quickshell):
     build(pretend(folder / "source", plan["installed"], next_one, arch, False), keys, folder / "good-2")
     good, place = folder / "good-2", f"{next_one}-1"
     (copy(good, folder / "no-list-2") / place / "kazeni.db").unlink()
-    (copy(good, folder / "no-package-2") / place / f"kazeni-desktop-{place}-any.pkg.tar.zst").unlink()
+    (copy(good, folder / "no-package-2") / place / f"kazeni-desktop-{place}-x86_64.pkg.tar.zst").unlink()
     now = int(time.time())
     restate(good, folder / "earlier-day", keys, keys.build, second, arch=plan["day"], published=now)
     restate(good, folder / "replayed", keys, keys.build, second, published=now - 86400)
@@ -757,7 +784,7 @@ def update(trial):
                 ("changed", "is not signed by the key"), ("older-kazeni", "The older version was refused"),
                 ("other-list", "The package list kazeni is not the one that this release names"),
                 ("no-list", f"did not give {place}/kazeni.db. It answered with the code 404"),
-                ("no-package", f"did not give {place}/kazeni-desktop-{place}-any.pkg.tar.zst. It answered with the code 404"),
+                ("no-package", f"did not give {place}/kazeni-desktop-{place}-x86_64.pkg.tar.zst. It answered with the code 404"),
                 ("wrong-package", ".pkg.tar.zst is not signed by the key"),
                 ("other-arch-list", "The package list core is not the one that this release names")):
             trial.refused(name, name, reason, before)
@@ -844,7 +871,7 @@ def signed_in(trial):
                                                 "pacman -Q ripgrep")
         require("kazeni.db" in report and re.search(r"^ripgrep \d", report, re.M), "The Store does not work after a revocation")
         state = trial.state("state-after-news")
-        state = trial.refused("no-package-2", "no-package-2", f"kazeni-desktop-{place}-any.pkg.tar.zst. It answered with the "
+        state = trial.refused("no-package-2", "no-package-2", f"kazeni-desktop-{place}-x86_64.pkg.tar.zst. It answered with the "
                               "code 404", state)
         trial.refused("revoked", "revoked", "signed by a key that its owner revoked", state)
         trial.refused("earlier-day", "earlier-day", "The earlier date was refused", state)

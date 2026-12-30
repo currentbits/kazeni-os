@@ -14,7 +14,7 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Development preview, version 0.53.0.** Expect rough edges and changes that break things. Do not use it as your only computer.
+**Version 0.55.1 is available as a source code preview.** Expect rough edges and changes that break things. Do not use it as your only computer.
 
 | | What to expect |
 | --- | --- |

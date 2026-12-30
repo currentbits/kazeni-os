@@ -4,10 +4,12 @@
 import argparse
 from datetime import datetime, timezone
 import fcntl
+from fnmatch import fnmatchcase
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 from pathlib import Path
 
@@ -15,6 +17,22 @@ from pathlib import Path
 DRM = Path('/sys/class/drm')
 DEV_DRI = Path('/dev/dri')
 PCI = Path('/sys/bus/pci/devices')
+MODULES = Path('/usr/lib/modules')
+FIRMWARE = Path('/lib/firmware')
+FIRMWARE_OVERRIDE = Path('/sys/module/firmware_class/parameters/path')
+FIRMWARE_DRIVERS = {
+    'qla1280': 'QLogic parallel SCSI',
+    'qla2xxx': 'QLogic Fibre Channel',
+    'bfa': 'Brocade Fibre Channel',
+    'qed': 'QLogic FastLinQ',
+    'xhci_pci_renesas': 'Renesas USB 3',
+    'wd719x': 'Western Digital SCSI',
+    'aic94xx': 'Adaptec SAS',
+}
+FIRMWARE_MODULES = {name: name for name in FIRMWARE_DRIVERS}
+FIRMWARE_MODULES.update(dict.fromkeys(('qede', 'qedf', 'qedi'), 'qed'))
+PCI_ADDRESS = r'[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]'
+FIRMWARE_FAILURE = r'(?:Direct firmware load for [^ ]+ failed with error -[0-9]+|failed to load firmware [^ ]+: -[0-9]+)$'
 NET = Path('/sys/class/net')
 BLUETOOTH = Path('/sys/class/bluetooth')
 SOUND = Path('/sys/class/sound')
@@ -112,11 +130,11 @@ def report():
 
 
 
-def command_result(*args):
+def command_result(*args, timeout=2):
     try:
         return subprocess.run(
             args, stdin=subprocess.DEVNULL, capture_output=True,
-            encoding='utf-8', errors='replace', timeout=2, check=False,
+            encoding='utf-8', errors='replace', timeout=timeout, check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -129,6 +147,126 @@ def audio_available(endpoint='@DEFAULT_AUDIO_SINK@'):
 
 def is_wifi(interface):
     return (interface / 'phy80211').exists() or (interface / 'wireless').is_dir()
+
+
+def firmware_aliases(release):
+    # Read depmod's PCI aliases once. A missing or truncated index is unknown.
+    try:
+        with (MODULES / release / 'modules.alias').open(encoding='ascii') as index:
+            content = index.read(8 * MIB + 1)
+    except (OSError, UnicodeError):
+        return None
+    if len(content) > 8 * MIB:
+        return None
+    return [
+        (fields[1], FIRMWARE_MODULES[fields[2]])
+        for line in content.splitlines()
+        if (fields := line.split()) and len(fields) == 3 and fields[0] == 'alias'
+        and fields[1].startswith('pci:') and fields[2] in FIRMWARE_MODULES
+    ]
+
+
+def firmware_load_failures():
+    # Keep only PCI addresses in memory beyond this read, and never export them.
+    result = command_result(
+        '/usr/bin/journalctl', '--boot', '--dmesg', '--quiet', '--no-pager',
+        '--output=cat', '--lines=128', '--grep=' + FIRMWARE_FAILURE, timeout=1.5,
+    )
+    if result is None or result.returncode:
+        return set()
+    pattern = re.compile(r'\S+ (' + PCI_ADDRESS + r'): ' + FIRMWARE_FAILURE)
+    return {match[1] for line in result.stdout.splitlines() if (match := pattern.fullmatch(line))}
+
+
+def firmware_files_absent(module, release):
+    result = command_result('/usr/bin/modinfo', '-k', release, '-F', 'firmware', module, timeout=0.3)
+    if result is None or result.returncode:
+        return False
+    names = result.stdout.splitlines()
+    if not 1 <= len(names) <= 64 or any(
+        not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*', name)
+        or any(part in {'.', '..'} for part in name.split('/'))
+        for name in names
+    ):
+        return False
+    override = read_attribute(FIRMWARE_OVERRIDE, '')
+    roots = [FIRMWARE / 'updates' / release, FIRMWARE / 'updates', FIRMWARE / release, FIRMWARE]
+    if override:
+        roots.insert(0, Path(override))
+    for root in roots:
+        for name in names:
+            for suffix in ('', '.xz', '.zst'):
+                try:
+                    mode = (root / (name + suffix)).stat().st_mode
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    return False
+                if stat.S_ISREG(mode):
+                    return False
+    return True
+
+
+def pci_firmware():
+    """Report limited firmware evidence for the drivers warned about at image build time."""
+    try:
+        devices = sorted(PCI.iterdir())
+    except OSError:
+        return {'status': 'unknown', 'devices': []}
+    release = os.uname().release
+    aliases = firmware_aliases(release) if devices else []
+    incomplete = aliases is None
+    matches = []
+    for device in devices:
+        if not re.fullmatch(PCI_ADDRESS, device.name):
+            continue
+        bound = driver(device).replace('-', '_')
+        module_link = device / 'driver/module'
+        module = module_link.resolve().name if module_link.is_symlink() else bound
+        family = FIRMWARE_MODULES.get(module) or FIRMWARE_MODULES.get(bound)
+        vendor = read_attribute(device / 'vendor')
+        product = read_attribute(device / 'device')
+        # Older kernels bind these two IDs to xhci_hcd and use the Renesas helper.
+        if (vendor, product) in {('0x1912', '0x0014'), ('0x1912', '0x0015')} and (
+            bound in {'unbound', 'xhci_hcd'} or module == 'xhci_pci'
+        ):
+            family = 'xhci_pci_renesas'
+        if family is None and bound == 'unbound':
+            modalias = read_attribute(device / 'modalias', '')
+            if not modalias.startswith('pci:'):
+                incomplete = True
+                continue
+            candidates = {name for alias, name in aliases or () if fnmatchcase(modalias, alias)}
+            if len(candidates) == 1:
+                family = candidates.pop()
+            elif len(candidates) > 1:
+                incomplete = True
+        if family:
+            matches.append((device.name, family, bound != 'unbound', vendor, product))
+
+    failures = firmware_load_failures() if matches else set()
+    absent = {}
+    evidence = []
+    for address, family, bound, vendor, product in matches:
+        if address in failures:
+            status = 'load_failure_observed'
+        elif bound:
+            status = 'driver_bound'
+        else:
+            if family not in absent:
+                absent[family] = firmware_files_absent(family, release)
+            status = 'possibly_missing' if absent[family] else 'unknown'
+        evidence.append({
+            'driver': family,
+            'vendor_id': vendor if re.fullmatch(r'0x[0-9a-f]{4}', vendor) else None,
+            'device_id': product if re.fullmatch(r'0x[0-9a-f]{4}', product) else None,
+            'driver_bound': bound,
+            'status': status,
+        })
+    return {
+        'status': 'unknown' if incomplete else 'detected' if evidence else 'no_matching_hardware',
+        'devices': evidence,
+    }
 
 
 def diagnostics():
@@ -153,6 +291,28 @@ def diagnostics():
         add('Kernel drivers', 'Check drivers',
             f'{unbound} PCI graphics or network devices have no bound driver. '
             'Run kazeni-hardware locally for device and driver details.')
+
+    firmware = pci_firmware()
+    if firmware['status'] == 'unknown':
+        add('PCI firmware', 'Unknown', 'Some PCI devices could not be checked against the driver list.')
+    elif firmware['status'] == 'no_matching_hardware':
+        add('PCI firmware', 'No matching hardware', 'No PCI devices matched the drivers checked for this image.')
+    labels = {
+        'load_failure_observed': ('Load failure observed',
+                                  'The current boot logged a failed firmware load attempt for this device.'),
+        'driver_bound': ('Driver bound', 'The kernel has attached a driver. Firmware load success is unverified.'),
+        'possibly_missing': ('Possibly missing',
+                             'No driver is bound and none of its declared firmware files were found on disk.'),
+        'unknown': ('Unknown', 'No driver is bound and the firmware requirement could not be determined.'),
+    }
+    for device in firmware['devices']:
+        family = device['driver']
+        status, detail = labels[device['status']]
+        if device['driver_bound'] and device['status'] == 'load_failure_observed':
+            detail += ' A driver is currently bound.'
+        if device['vendor_id'] and device['device_id']:
+            detail = f"{device['vendor_id']}:{device['device_id']} · {detail}"
+        add(f'{FIRMWARE_DRIVERS[family]} ({family}) firmware', status, detail)
 
     wifi = [interface for interface in NET.glob('*') if is_wifi(interface)]
     if wifi:
@@ -318,6 +478,7 @@ def qualification():
         'firmware': {
             'boot_mode': 'uefi' if EFI.is_dir() else 'efi_not_visible',
             'efi_platform_bits': firmware_bits if firmware_bits in (32, 64) else None,
+            'pci_drivers': pci_firmware(),
         },
         'cpu': cpu,
         'memory': memory_evidence(),

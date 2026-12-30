@@ -26,7 +26,7 @@ __all__ = ["serve", "Server", "ToolError", "PROTOCOL_VERSIONS", "MAX_MESSAGE_BYT
 log = logging.getLogger("kazeni.mcp")
 
 SERVER_NAME = "kazeni"
-SERVER_VERSION = "0.53.0"
+SERVER_VERSION = "0.55.1"
 
 # Newest first. The first entry is offered when a client asks for a version we
 # do not know, as the specification's version negotiation describes.

@@ -1886,6 +1886,10 @@ def main():
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet((Path(__file__).with_name("native.qss")).read_text() + STYLE)
     window = Store()
+    if len(sys.argv) == 2:
+        window.focus_search()
+        window.search.setText(sys.argv[1])
+        window.run_search()
     window.show()
     return app.exec()
 

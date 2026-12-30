@@ -11,6 +11,8 @@ from kazeni.controller import git_env
 from kazeni.mission import Mission
 import subprocess
 
+from tests.qt_cleanup import close_window
+
 try:
     from PySide6 import QtWidgets as W
     from PySide6.QtCore import Qt
@@ -42,7 +44,7 @@ class DispatchPanelTests(unittest.TestCase):
         self.worker = Mission(repo, state_dir=root / "worker")
         self.window = Window(self.owner)
         self.window.timer.stop()
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
 
     def prepare(self):
         peers.register(self.owner, "remote", *peers.identity(self.worker), address="100.64.1.1")

@@ -30,7 +30,7 @@ PanelWindow {
         anchors.fill: parent
         color: Theme.surface
         radius: Theme.radius
-        border.color: Theme.edge
+        border.color: Theme.accentWash
 
         MouseArea {
             anchors.fill: parent

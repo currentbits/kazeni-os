@@ -1,0 +1,303 @@
+Backport the window-frame recovery from XDPH PR #470 (Pew, 7e8113a94158)
+and reset the DMA-BUF retry budget on a changed window format as in PR
+#478 (tjandrasg, 72971d16ac21). Also return failed PipeWire buffers and
+stop only the sessions bound to the closed foreign toplevel handle.
+
+The installed Kazeni portal uses its own picker and requires fresh consent.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 51af533..e6adae1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -50,7 +50,7 @@ add_compile_options(
+
+ # dependencies
+ message(STATUS "Checking deps...")
+-add_subdirectory(hyprland-share-picker)
++# Kazeni already supplies the session picker.
+
+ find_package(Threads REQUIRED)
+ find_package(PkgConfig REQUIRED)
+diff --git a/src/core/PortalManager.cpp b/src/core/PortalManager.cpp
+index 7c8cc25..b9c2318 100644
+--- a/src/core/PortalManager.cpp
++++ b/src/core/PortalManager.cpp
+@@ -77,6 +77,7 @@ CPortalManager::CPortalManager() {
+     m_sConfig.config->addConfigValue("general:toplevel_dynamic_bind", Hyprlang::INT{0L});
+     m_sConfig.config->addConfigValue("screencopy:max_fps", Hyprlang::INT{120L});
+     m_sConfig.config->addConfigValue("screencopy:allow_token_by_default", Hyprlang::INT{0L});
++    m_sConfig.config->addConfigValue("screencopy:allow_restore", Hyprlang::INT{0L});
+     m_sConfig.config->addConfigValue("screencopy:custom_picker_binary", Hyprlang::STRING{""});
+     m_sConfig.config->addConfigValue("screencopy:force_shm", Hyprlang::INT{0L});
+     m_sConfig.config->addConfigValue("screencopy:cursor_mode", Hyprlang::INT{0L});
+diff --git a/src/portals/Screencopy.cpp b/src/portals/Screencopy.cpp
+index c5b0baf..c072b19 100644
+--- a/src/portals/Screencopy.cpp
++++ b/src/portals/Screencopy.cpp
+@@ -6,6 +6,7 @@
+
+ #include <cerrno>
+ #include <cstdlib>
++#include <utility>
+ #include <hyprutils/memory/SharedPtr.hpp>
+ #include <libdrm/drm_fourcc.h>
+ #include <pipewire/pipewire.h>
+@@ -66,11 +67,11 @@ dbUasv CScreencopyPortal::onCreateSession(sdbus::ObjectPath requestHandle, sdbus
+             m_pPipewire->destroyStream(PSESSION.get());
+             Debug::log(LOG, "[screencopy] Stream destroyed");
+         }
+-        PSESSION->session.release();
+         Debug::log(LOG, "[screencopy] Session destroyed");
+
+         // deactivate toplevel so it doesn't listen and waste battery
+         g_pPortalManager->m_sHelpers.toplevel->deactivate();
++        std::erase_if(m_vSessions, [closed = PSESSION.get()](const auto& session) { return session.get() == closed; });
+     };
+     PSESSION->request            = createDBusRequest(requestHandle);
+     PSESSION->request->onDestroy = [PSESSION]() { PSESSION->request.release(); };
+@@ -94,11 +95,15 @@ dbUasv CScreencopyPortal::onSelectSources(sdbus::ObjectPath requestHandle, sdbus
+         return {1, {}};
+     }
+
++    if (PSESSION->appid != appID || PSESSION->sharingData.active)
++        return {2, {}};
++
+     if (**PCURSORMODE == HIDDEN || **PCURSORMODE == EMBEDDED) {
+         PSESSION->cursorMode = **PCURSORMODE;
+         Debug::log(LOG, "[screencopy] default cursor_mode to {}", PSESSION->cursorMode);
+     }
+
++    static auto* const* PALLOWRESTORE = (Hyprlang::INT* const*)g_pPortalManager->m_sConfig.config->getConfigValuePtr("screencopy:allow_restore")->getDataStaticPtr();
+     struct {
+         bool        exists       = false;
+         bool        hasWorkspace = false;
+@@ -126,7 +131,7 @@ dbUasv CScreencopyPortal::onSelectSources(sdbus::ObjectPath requestHandle, sdbus
+                 PSESSION->cursorMode = mode;
+                 Debug::log(LOG, "[screencopy] option cursor_mode to {}", PSESSION->cursorMode);
+             }
+-        } else if (key == "restore_data") {
++        } else if (key == "restore_data" && **PALLOWRESTORE) {
+             // suv
+             // v -> r(susbt) -> v2
+             // v -> a(sv) -> v3
+@@ -260,6 +265,9 @@ dbUasv CScreencopyPortal::onSelectSources(sdbus::ObjectPath requestHandle, sdbus
+         SHAREDATA = promptForScreencopySelection();
+     }
+
++    if (!**PALLOWRESTORE)
++        SHAREDATA.allowToken = false;
++
+     Debug::log(LOG, "[screencopy] SHAREDATA returned selection {}", (int)SHAREDATA.type);
+
+     if (SHAREDATA.type == TYPE_WINDOW && !m_sState.toplevel) {
+@@ -306,7 +314,7 @@ dbUasv CScreencopyPortal::onStart(sdbus::ObjectPath requestHandle, sdbus::Object
+         return {1, {}};
+     }
+
+-    if (PSESSION->sharingData.active || !startSharing(PSESSION))
++    if (PSESSION->appid != appID || PSESSION->sharingData.active || !startSharing(PSESSION))
+         return {2, {}};
+
+     PSESSION->sharingData.started = true;
+@@ -351,6 +359,39 @@ dbUasv CScreencopyPortal::onStart(sdbus::ObjectPath requestHandle, sdbus::Object
+     return {0, options};
+ }
+
++void CScreencopyPortal::windowClosed(const SP<CCZwlrForeignToplevelHandleV1>& handle) {
++    for (const auto& session : m_vSessions) {
++        if (session->selection.type != TYPE_WINDOW || session->selection.windowHandle != handle)
++            continue;
++
++        // Invalidate immediately, even if the close arrived during Start's Wayland dispatch.
++        session->selection.windowHandle.reset();
++        if (session->sharingData.active)
++            session->stopWindowCapture();
++    }
++}
++
++void CScreencopyPortal::SSession::stopWindowCapture() {
++    selection.windowHandle.reset();
++    // Destroy the stream outside the Wayland or PipeWire callback that discovered the failure.
++    g_pPortalManager->addTimer({0, [session = self]() {
++        if (!session || !session->sharingData.active)
++            return;
++
++        g_pPortalManager->m_sPortals.screencopy->m_pPipewire->destroyStream(session.get());
++        if (!session->sharingData.started)
++            return;
++
++        session->sharingData.started = false;
++        if (session->session && session->session->onDestroy) {
++            session->session->object->emitSignal("Closed").onInterface("org.freedesktop.impl.portal.Session");
++            // The frontend drops its proxy upon Closed and does not call Close.
++            auto destroy = std::exchange(session->session->onDestroy, {});
++            destroy();
++        }
++    }});
++}
++
+ static bool waitForCaptureConstraints(wl_display* display, const std::function<bool()>& complete) {
+     const auto DEADLINE = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+     while (std::chrono::steady_clock::now() < DEADLINE) {
+@@ -382,7 +423,7 @@ static bool waitForCaptureConstraints(wl_display* display, const std::function<b
+ }
+
+ bool CScreencopyPortal::startSharing(CScreencopyPortal::SSession* pSession) {
+-    if (pSession->selection.type == TYPE_INVALID)
++    if (pSession->selection.type == TYPE_INVALID || (pSession->selection.type == TYPE_WINDOW && !pSession->selection.windowHandle))
+         return false;
+
+     pSession->sharingData.active = true;
+@@ -408,6 +449,9 @@ bool CScreencopyPortal::startSharing(CScreencopyPortal::SSession* pSession) {
+             return FAIL();
+     }
+
++    if (pSession->selection.type == TYPE_WINDOW && !pSession->selection.windowHandle)
++        return FAIL();
++
+     if ((pSession->sharingData.frameInfoDMA.fmt == DRM_FORMAT_INVALID && pSession->sharingData.frameInfoSHM.fmt == DRM_FORMAT_INVALID) || !m_pPipewire->createStream(pSession))
+         return FAIL();
+
+@@ -633,10 +677,11 @@ void CScreencopyPortal::SSession::initCallbacks() {
+         });
+         sharingData.windowFrameCallback->setReady([this, self = self](CCHyprlandToplevelExportFrameV1* r, uint32_t tv_sec_hi, uint32_t tv_sec_lo, uint32_t tv_nsec) {
+             Debug::log(TRACE, "[sc] hlOnReady for {}", (void*)self.get());
+-            if (!self)
++            if (!self || !selection.windowHandle)
+                 return;
+
+             sharingData.status = FRAME_READY;
++            sharingData.windowFrameFailures = 0;
+
+             sharingData.tvSec         = ((((uint64_t)tv_sec_hi) << 32) + (uint64_t)tv_sec_lo);
+             sharingData.tvNsec        = tv_nsec;
+@@ -653,9 +698,26 @@ void CScreencopyPortal::SSession::initCallbacks() {
+         });
+         sharingData.windowFrameCallback->setFailed([this, self = self](CCHyprlandToplevelExportFrameV1* r) {
+             Debug::log(TRACE, "[sc] hlOnFailed for {}", (void*)self.get());
+-            if (!self)
++            if (!self || !selection.windowHandle)
+                 return;
++            // A resize can invalidate a buffer already handed to the compositor.
++            // Backport the next-frame recovery from XDPH #470 and return the failed buffer.
++            const auto EXPIRED = std::move(sharingData.windowFrameCallback);
++            const auto PORTAL = g_pPortalManager->m_sPortals.screencopy.get();
++            const auto STREAM = PORTAL->m_pPipewire->streamFromSession(this);
+             sharingData.status = FRAME_FAILED;
++            if (STREAM && STREAM->currentPWBuffer)
++                PORTAL->m_pPipewire->enqueue(this);
++
++            if (!self || !sharingData.active || !selection.windowHandle)
++                return;
++
++            sharingData.status = FRAME_NONE;
++            if (++sharingData.windowFrameFailures > MAX_RETRIES) {
++                Debug::log(ERR, "[sc] Window capture failed after {} retries", MAX_RETRIES);
++                stopWindowCapture();
++            } else if (STREAM && !sharingData.windowFrameCallback)
++                PORTAL->queueNextShareFrame(this);
+         });
+         sharingData.windowFrameCallback->setDamage([this, self = self](CCHyprlandToplevelExportFrameV1* r, uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+             Debug::log(TRACE, "[sc] hlOnDamage for {}", (void*)self.get());
+@@ -682,7 +744,7 @@ void CScreencopyPortal::SSession::initCallbacks() {
+         });
+         sharingData.windowFrameCallback->setBufferDone([this, self = self](CCHyprlandToplevelExportFrameV1* r) {
+             Debug::log(TRACE, "[sc] hlOnBufferDone for {}", (void*)self.get());
+-            if (!self)
++            if (!self || !selection.windowHandle)
+                 return;
+
+             const auto PSTREAM = g_pPortalManager->m_sPortals.screencopy->m_pPipewire->streamFromSession(this);
+@@ -699,11 +761,15 @@ void CScreencopyPortal::SSession::initCallbacks() {
+             Debug::log(TRACE, "[sc] hl format dma {} size {}x{}", (int)sharingData.frameInfoDMA.fmt, sharingData.frameInfoDMA.w, sharingData.frameInfoDMA.h);
+
+             const auto FMT = PSTREAM->isDMA ? sharingData.frameInfoDMA.fmt : sharingData.frameInfoSHM.fmt;
++            const auto WIDTH = PSTREAM->isDMA ? sharingData.frameInfoDMA.w : sharingData.frameInfoSHM.w;
++            const auto HEIGHT = PSTREAM->isDMA ? sharingData.frameInfoDMA.h : sharingData.frameInfoSHM.h;
+             if ((PSTREAM->pwVideoInfo.format != pwFromDrmFourcc(FMT) && PSTREAM->pwVideoInfo.format != pwStripAlpha(pwFromDrmFourcc(FMT))) ||
+-                (PSTREAM->pwVideoInfo.size.width != sharingData.frameInfoDMA.w || PSTREAM->pwVideoInfo.size.height != sharingData.frameInfoDMA.h)) {
++                (PSTREAM->pwVideoInfo.size.width != WIDTH || PSTREAM->pwVideoInfo.size.height != HEIGHT)) {
+                 Debug::log(LOG, "[sc] Incompatible formats, renegotiate stream");
+                 const auto EXPIRED = std::move(sharingData.windowFrameCallback);
+                 sharingData.status = FRAME_NONE;
++                // Give a new format a fresh fixation budget, as in XDPH #478.
++                PSTREAM->dmaBufRetries = 0;
+                 g_pPortalManager->m_sPortals.screencopy->m_pPipewire->updateStreamParam(PSTREAM);
+                 if (!sharingData.windowFrameCallback)
+                     g_pPortalManager->m_sPortals.screencopy->queueNextShareFrame(this);
+diff --git a/src/portals/Screencopy.hpp b/src/portals/Screencopy.hpp
+index f57e83a..7220ef5 100644
+--- a/src/portals/Screencopy.hpp
++++ b/src/portals/Screencopy.hpp
+@@ -86,6 +86,7 @@ class CScreencopyPortal {
+         void                                      updateWorkspaceConstraints();
+         void                                      startWorkspaceCopy();
+         void                                      stopWorkspaceCapture();
++        void                                      stopWindowCapture();
+
+         struct {
+             bool                                  active              = false;
+@@ -109,6 +110,7 @@ class CScreencopyPortal {
+             wl_output_transform                   transform             = WL_OUTPUT_TRANSFORM_NORMAL;
+             std::chrono::system_clock::time_point begunFrame            = std::chrono::system_clock::now();
+             uint32_t                              copyRetries           = 0;
++            uint32_t                              windowFrameFailures   = 0;
+
+             struct {
+                 uint32_t w = 0, h = 0, size = 0, stride = 0, fmt = 0;
+@@ -128,6 +130,7 @@ class CScreencopyPortal {
+         void onCloseSession(sdbus::MethodCall&);
+     };
+
++    void                                 windowClosed(const SP<CCZwlrForeignToplevelHandleV1>& handle);
+     void                                 startFrameCopy(SSession* pSession);
+     void                                 queueNextShareFrame(SSession* pSession);
+     bool                                 hasToplevelCapabilities();
+diff --git a/src/shared/Session.cpp b/src/shared/Session.cpp
+index 996ee8e..21ca61c 100644
+--- a/src/shared/Session.cpp
++++ b/src/shared/Session.cpp
+@@ -1,4 +1,5 @@
+ #include "Session.hpp"
++#include <utility>
+ #include "../core/PortalManager.hpp"
+ #include "../helpers/Log.hpp"
+
+@@ -20,11 +21,12 @@ static int onCloseSession(SDBusSession* sess) {
+     if (!sess)
+         return 0;
+
+-    auto destroy = std::move(sess->onDestroy);
++    auto destroy = std::exchange(sess->onDestroy, {});
++    if (!destroy)
++        return 0;
+     g_pPortalManager->addTimer({0, [sess, destroy]() {
+                                     sess->object.reset();
+-                                    if (destroy)
+-                                        destroy();
++                                    destroy();
+                                 }});
+
+     return 0;
+diff --git a/src/shared/ToplevelManager.cpp b/src/shared/ToplevelManager.cpp
+index 0099dbc..d51058f 100644
+--- a/src/shared/ToplevelManager.cpp
++++ b/src/shared/ToplevelManager.cpp
+@@ -20,6 +20,8 @@ SToplevelHandle::SToplevelHandle(SP<CCZwlrForeignToplevelHandleV1> handle_) : ha
+
+         if (g_pPortalManager->m_sHelpers.toplevelMapping)
+             g_pPortalManager->m_sHelpers.toplevelMapping->m_muAddresses.erase(this->handle);
++        if (g_pPortalManager->m_sPortals.screencopy)
++            g_pPortalManager->m_sPortals.screencopy->windowClosed(handle);
+         // frees `this`
+         std::erase_if(g_pPortalManager->m_sHelpers.toplevel->m_vToplevels, [&](const auto& e) { return e.get() == this; });
+     });
+@@ -49,6 +51,9 @@ void CToplevelManager::activate() {
+             g_pPortalManager->m_sHelpers.toplevelMapping->fetchWindowForToplevel(HANDLE->handle);
+     });
+     m_pManager->setFinished([this](CCZwlrForeignToplevelManagerV1* r) {
++        if (g_pPortalManager->m_sPortals.screencopy)
++            for (const auto& toplevel : m_vToplevels)
++                g_pPortalManager->m_sPortals.screencopy->windowClosed(toplevel->handle);
+         m_vToplevels.clear();
+         if (g_pPortalManager->m_sHelpers.toplevelMapping)
+             g_pPortalManager->m_sHelpers.toplevelMapping->m_muAddresses.clear();

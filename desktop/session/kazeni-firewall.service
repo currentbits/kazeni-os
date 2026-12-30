@@ -1,0 +1,15 @@
+[Unit]
+Description=Kazeni firewall
+ConditionPathExists=/etc/kazeni-installed
+ConditionPathExists=!/run/archiso
+ConditionPathExists=!/dev/kazeni-task
+ConditionPathExists=!/dev/virtio-ports/org.kazeni.agent
+Wants=network-pre.target
+Before=network-pre.target NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kazeni-firewall load
+ExecReload=/usr/local/bin/kazeni-firewall load
+RemainAfterExit=yes
+UMask=0022

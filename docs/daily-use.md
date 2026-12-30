@@ -6,11 +6,39 @@ Press **Super+F1** for a list of all shortcuts. Super is the Windows key, or Com
 
 The list is read from the running desktop. It always shows the keys that work now, including [your own](#your-own-shortcuts-and-monitor-settings).
 
+## Command menu
+
+Press **Super+Space** or click the K in the bar. Type to search everything, or choose **Applications**, **Settings**, **Tools** or **System**. Use **Ctrl+Tab** and **Ctrl+Shift+Tab** to change categories without clearing the search. Choose **All** to search across categories again.
+
+Use the arrow keys to select a result and press **Enter** to open it. **Page Up** and **Page Down** move a page at a time and stop at either end. The counter shows your position in longer lists. Click the × beside the search to clear it without changing categories. For actions such as **Log out** and **Remove safely**, you must select the row first, even if it is the only result. You can also click a row. **Esc** closes the menu.
+
+## Drop-down terminal
+
+Press **Super+T** or choose **Drop-down terminal** in **Tools**. Press the shortcut again to hide the terminal. Commands keep running while it is hidden. You can bring it back on another workspace.
+
+To end the session, type `exit` at the shell prompt. The next time you open the drop-down terminal you get a fresh shell. **Super+Return** still opens a separate terminal.
+
+## Scratchpad
+
+Press **Super+Shift+N** or choose **Tools → Scratchpad** in the [command menu](#command-menu). Write a note and press **Esc** to put it away. Open it again from any workspace. Kazeni saves automatically as you type. **Ctrl+S** saves immediately. If saving fails, keep the session open and choose **Retry** or copy your text somewhere else before signing out.
+
+The scratchpad keeps one plain-text note per account in `${XDG_STATE_HOME:-~/.local/state}/kazeni/scratchpad/note.txt`. It is stored locally with owner-only permissions. It is not a password manager. Disposable agent desktops have no scratchpad.
+
+## Web apps
+
+Open **Super+Space → Applications → Web apps**. Enter a name and a full address such as `https://example.com` or `http://localhost:3000`. Choose **Add web app**. You can now search for the name in the command menu or select it in **Web apps** and choose **Open**.
+
+Each site opens in its own window and shares your Chromium profile, including sign-ins and site data. If you removed Chromium, install it from the Store to open a web app. Use a regular site address without private links or tokens. The shortcut stores its address in your applications folder.
+
+Select an entry and choose **Remove** to delete its launcher shortcut. Removing the shortcut leaves the site's data in Chromium.
+
 ## Shortcuts
 
 | Keys | Action |
 | --- | --- |
-| Super+Space | Search and launch |
+| Super+Space | [Command menu](#command-menu) |
+| Super+Shift+N | [Scratchpad](#scratchpad) |
+| Super+T | Show or hide the [drop-down terminal](#drop-down-terminal) |
 | Super+Return, Super+E | Terminal, files |
 | Super+Tab | [All windows and workspaces](overview.md) |
 | Alt+Tab, Alt+Shift+Tab | Next or previous window on this workspace |
@@ -29,6 +57,24 @@ The list is read from the running desktop. It always shows the keys that work no
 
 Hold Super and drag with the left mouse button to move a window, or with the right button to resize it. The number keys work in every keyboard layout. The bar shows workspaces 1 to 4, and higher ones when you use them.
 
+## Bar controls
+
+Click the clock or open **Calendar** from **Tools** in the [command menu](#command-menu). Use the arrows beside the month to go back or forward. **Today** returns to the current month. The calendar uses your regional settings.
+
+The right end of the bar has three controls. If the screen is narrow, press **Super+S** to reach them in the Control centre.
+
+- **Network** lets you turn Wi-Fi on or off, choose a network or edit saved connections.
+- **Audio** lets you change the volume, mute the speakers or microphone, and open the mixer for individual apps and devices. You can also scroll over the speaker or the Control centre button to adjust the volume.
+- **Bluetooth** lets you switch the radio on or off and open the device manager to pair devices.
+
+Press **Esc** or click outside a panel to close it.
+
+## USB drives
+
+On an installed system, a USB drive shows its name and size when you plug it in. Choose **Open** to mount its file systems and open the first one in Files. Open a drive or choose **Remove safely** later from the Control centre or the launcher. Files can also open a volume from its sidebar. An encrypted drive asks for its passphrase.
+
+Wait for the message that says you can unplug the drive. If a program is using it, close the files or window and try again. Unlock the screen before opening a drive.
+
 ## Screenshots
 
 | Keys | Picture |
@@ -38,6 +84,22 @@ Hold Super and drag with the left mouse button to move a window, or with the rig
 | Shift+Print Screen | The whole monitor |
 
 The picture is saved in `Pictures/Screenshots` and copied, so that you can paste it. A message offers **Open** and **Show in folder**. The buttons stay in the notification centre for ten minutes. All three are also in the launcher. In a terminal, `kazeni-screenshot screen --delay 5` waits five seconds first.
+
+## Screen sharing
+
+Start sharing in Chromium or another app that uses the screen sharing portal. Choose a monitor, a window or **Draw an area**. Use **Cancel** or **Esc** to dismiss the picker. When the bar says **Screen shared**, use the app that started sharing to stop it.
+
+Choose the window again if Chromium asks separately for the preview and the stream. You can move or resize a shared window. Closing it ends its share. If another share is still active, the bar keeps showing **Screen shared**.
+
+The [first 0.55.1 image](image-history.md#resize-regression-trial-on-installed-0551) predates the resize fix. On that build, if the picture freezes or closing the window leaves sharing active, stop sharing in the app.
+
+## Screen recording
+
+Focus the window you want, then choose **Record screen** from the launcher or Control centre. Choose **Record only the active window** to keep other windows out of the video, even when they cover it. The recording follows the window across displays and stops when you close it. Resizing fits the picture into the original video size, with black bars if needed. If Kazeni cannot capture the window on its own, it stops.
+
+Choose **Draw an area** or **Record the whole monitor** to include everything that appears there. Sound is off by default. **System sound** can include other apps even when you record only one window. Choose **Microphone** to record your voice.
+
+**Super+Shift+R** starts an area recording without sound. Press it again or click the timer in the bar to stop. Locking the screen also stops the recording. The finished file goes in `Videos/Recordings`, with **Open** and **Show in folder** in the notification. Kazeni keeps the Matroska file if it cannot finish the MP4.
 
 ## Volume, brightness and media keys
 
@@ -87,6 +149,14 @@ Opening a file in Files uses the program in the table above. These defaults are 
 Chromium runs natively on Wayland and follows the dark theme. A new account gets `~/.config/chromium-flags.conf`, which asks Chromium to decode video on the graphics card where a VA-API driver exists. Change or delete that file as you like. Kazeni adds no account, bookmark, extension or service to Chromium, and sends nothing itself. Chromium has its own defaults: it can still contact Google and other services, for example for search suggestions and updates of its components. You can change that in its settings.
 
 Kazeni starts no keyring service, so Chromium does not ask for a keyring password. Chromium then keeps saved passwords in its profile in your home directory, encrypted with a key that is the same on every computer. This is Chromium's own choice when no keyring runs. Disk encryption protects them while the computer is off. Any program that runs as your user can read them. If you prefer, keep passwords in KeePassXC, or start Chromium with `--password-store=gnome-libsecret` after you install a keyring such as `gnome-keyring`.
+
+## Firewall
+
+Search for **Firewall** to see whether it is on or to allow a service such as SSH. New installations start with incoming access closed. See [Firewall in System settings](settings.md#firewall).
+
+## Printing
+
+Open [Printers](settings.md#printers) in System settings to add a driverless network or USB printer. Choose the printer in the application's **Print** dialog. In Files, open the document in its app before printing.
 
 ## Previews in the file manager
 

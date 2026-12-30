@@ -93,6 +93,9 @@ class OrchestrationTests(Project):
         with patch.object(self.mission, "live_preview", return_value=(time.time(), bytes(data.data()))) as capture:
             self.dialog.show()
             self.dialog.activateWindow()
+            # Capture only starts in the active window. Verify that prerequisite
+            # before measuring how long it takes to deliver the first frame.
+            self.assertTrue(QTest.qWaitForWindowActive(self.dialog))
             self.dialog.show_orchestration(self.first["id"])
             until = time.monotonic() + 2
             while self.view.preview.image.isNull() and time.monotonic() < until:

@@ -1,0 +1,101 @@
+#!/usr/bin/python3 -I
+"""Refresh the VirtIO VGA scanout after QEMU resumes the guest."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+def command(*args, check=True):
+    return subprocess.run(args, check=check, capture_output=True, text=True, timeout=1).stdout.strip()
+
+
+def active_monitors():
+    return [monitor for monitor in json.loads(command("/usr/bin/hyprctl", "-j", "monitors", "all"))
+            if not monitor["disabled"]]
+
+
+def virtio_vga_connector(name, drm=Path("/sys/class/drm")):
+    connectors = [
+        path for path in drm.glob("card*-*")
+        if path.name.partition("-")[2].lower() == name.lower()
+    ]
+    if len(connectors) != 1:
+        return False
+
+    card = drm / connectors[0].name.partition("-")[0]
+    device = (card / "device").resolve(strict=True)
+    for parent in (device, *device.parents):
+        if (parent / "subsystem").resolve().name != "pci":
+            continue
+        return all((parent / key).read_text().strip() == value for key, value in {
+            "vendor": "0x1af4", "device": "0x1050", "class": "0x030000",
+        }.items())
+    return False
+
+
+def set_mode(name, mode, x, y, scale, transform):
+    # Use the original Hyprland function so the workaround does not mark the output
+    # as user-owned in Kazeni's display settings.
+    rule = (f'(kazeni_hyprland_monitor or hl.monitor)({{ output = "{name}", mode = "{mode}", '
+            f'position = "{x}x{y}", scale = {scale}, transform = {transform} }})')
+    if command("/usr/bin/hyprctl", "eval", rule) != "ok":
+        raise RuntimeError(f"Hyprland refused monitor mode {mode}")
+
+
+def recover():
+    if not Path("/etc/kazeni-installed").is_file() or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return
+    if command("/usr/bin/systemd-detect-virt", "--vm", check=False) not in {"kvm", "qemu"}:
+        return
+    monitors = active_monitors()
+    if len(monitors) != 1:
+        return
+    monitor = monitors[0]
+    name = monitor["name"]
+    if not monitor["dpmsStatus"] or not re.fullmatch(r"Virtual-[0-9]+", name, re.IGNORECASE | re.ASCII):
+        return
+    if not virtio_vga_connector(name):
+        return
+
+    width, height, x, y, transform = (int(monitor[key]) for key in ("width", "height", "x", "y", "transform"))
+    rate, scale = float(monitor["refreshRate"]), float(monitor["scale"])
+    if not (math.isfinite(rate) and rate > 0 and math.isfinite(scale) and scale > 0 and 0 <= transform <= 7):
+        return
+    previous = f"{width}x{height}@{rate:.5f}"
+    choices = []
+    for mode in monitor["availableModes"]:
+        match = re.fullmatch(r"([0-9]+)x([0-9]+)@([0-9]+(?:\.[0-9]+)?)(?:Hz)?", mode)
+        if not match:
+            continue
+        w, h = int(match[1]), int(match[2])
+        logical_w, logical_h = (h / scale, w / scale) if transform % 2 else (w / scale, h / scale)
+        if (w, h) != (width, height) and logical_w >= 640 and logical_h >= 360:
+            choices.append((abs(w - width) + abs(h - height), abs(float(match[3]) - rate), w, h,
+                            mode.removesuffix("Hz")))
+    if not choices:
+        return
+    _, _, alternate_width, alternate_height, alternate = min(choices)
+    try:
+        set_mode(name, alternate, x, y, scale, transform)
+        # IPC accepts a rule before the compositor applies it. Wait for the modeset
+        # so the restore does not replace the first rule before it takes effect.
+        for _ in range(5):
+            time.sleep(0.1)
+            if any(item["name"] == name and (item["width"], item["height"]) ==
+                   (alternate_width, alternate_height) for item in active_monitors()):
+                break
+    finally:
+        set_mode(name, previous, x, y, scale, transform)
+
+
+if __name__ == "__main__":
+    try:
+        recover()
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, KeyError, TypeError) as error:
+        print(f"VirtIO VGA resume: {error}", file=sys.stderr)
+        sys.exit(1)
