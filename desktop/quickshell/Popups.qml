@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 
 // Per-screen host for the search lists, control centre and other panels.
@@ -13,13 +12,6 @@ PanelWindow {
     readonly property bool shown: Kazeni.panel !== "" && Kazeni.screenName === modelData.name
     readonly property string panel: shown ? Kazeni.panel : ""
     readonly property bool searching: ["launcher", "agents", "clipboard", "shortcuts"].includes(panel)
-    property bool ownerDesktop: false
-
-    Process {
-        running: !Host.agentGuest
-        command: ["test", "-x", "/usr/local/bin/kazeni-mission"]
-        onExited: (code, status) => win.ownerDesktop = code === 0 && status === 0
-    }
 
     component PopupLoader: Loader {
         id: popup
@@ -170,7 +162,7 @@ PanelWindow {
             anchors.top: parent.top
             anchors.right: parent.right
             anchors.margins: 8
-            sourceComponent: KitsuPanel { ownerDesktop: win.ownerDesktop }
+            sourceComponent: KitsuPanel { ownerDesktop: Host.ownerDesktop }
         }
     }
 }

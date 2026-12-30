@@ -85,7 +85,7 @@ class Handshake(unittest.TestCase):
         self.assertEqual(init["result"]["capabilities"], {"tools": {"listChanged": False}})
         self.assertEqual(init["result"]["serverInfo"]["name"], "kazeni")
         names = [t["name"] for t in listed["result"]["tools"]]
-        self.assertEqual(names, ["list_tasks", "task_status", "submit_task", "cancel_task", "task_screenshot"])
+        self.assertEqual(names, ["list_tasks", "task_status", "submit_task", "cancel_task", "task_screenshot", "kazeni_help"])
         for tool in listed["result"]["tools"]:
             self.assertFalse(tool["inputSchema"]["additionalProperties"])
 
@@ -110,6 +110,27 @@ class Tools(unittest.TestCase):
     def tool(self, name, arguments=None):
         responses = run(self.controller, INIT, call(1, name, arguments))
         return responses[-1]["result"]
+
+    def test_bundled_help_reports_effective_scope_without_accessing_tasks(self):
+        index = self.tool("kazeni_help", {"topic": "index"})["structuredContent"]
+        self.assertEqual(index["version"], mcp.SERVER_VERSION)
+        self.assertFalse(any(index["permissions"].values()))
+        self.assertIn("recovery", index["topics"])
+        for topic in index["topics"]:
+            guide = self.tool("kazeni_help", {"topic": topic})["structuredContent"]
+            self.assertTrue(guide["markdown"].startswith("#"))
+        self.controller.coding = self.controller.allow_input = self.controller.allow_run = True
+        self.controller.task_id = "private-session"
+        result = self.tool("kazeni_help", {"topic": "index"})["structuredContent"]
+        self.assertIn("desktop_key", result["tools"])
+        self.assertEqual(result["permissions"], dict(task_bound=True, submit=False, cancel=True,
+                                                     coding=True, input=True))
+        self.assertNotIn("private-session", str(result))
+        self.assertEqual(self.controller.calls, [])
+
+    def test_help_only_accepts_named_topics(self):
+        for args in ({}, {"topic": []}, {"topic": "../README.md"}, {"topic": "index", "path": "/"}):
+            self.assertTrue(self.tool("kazeni_help", args)["isError"])
 
     def test_list_tasks(self):
         result = self.tool("list_tasks", {})

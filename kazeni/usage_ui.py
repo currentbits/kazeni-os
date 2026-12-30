@@ -1,10 +1,11 @@
 """Owner-local Mission Control view of project and host usage."""
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from PySide6 import QtCore as C, QtWidgets as W
 from PySide6.QtCore import Qt
 
-from . import budget, usage, workers
+from . import budget, studio_resources, usage, workers
 
 
 STYLE = """
@@ -65,6 +66,47 @@ def _usd(value):
     formatted = f"{value:,.6f}".rstrip("0")
     dollars, cents = formatted.split(".")
     return f"${dollars}.{cents.ljust(2, '0')}"
+
+
+def _observed(row, field):
+    value = row[field]
+    return _number(value) + (" †" if value is not None and row[f"{field}_reported"] < row["attempts"] else "")
+
+
+def _estimated(row):
+    value = row["cost"]
+    return _usd(value) + (" *" if value is not None and row["priced"] < row["attempts"] else "")
+
+
+def _utc(timestamp):
+    if timestamp is None:
+        return "—"
+    return datetime.fromtimestamp(int(timestamp), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _report_table(labels, name):
+    table = W.QTableWidget(0, len(labels), objectName="usageTable")
+    table.setAccessibleName(name)
+    table.setHorizontalHeaderLabels(labels)
+    table.setAlternatingRowColors(True)
+    table.setEditTriggers(W.QAbstractItemView.NoEditTriggers)
+    table.setShowGrid(False)
+    table.verticalHeader().hide()
+    header = table.horizontalHeader()
+    header.setSectionResizeMode(W.QHeaderView.ResizeToContents)
+    header.setSectionResizeMode(0, W.QHeaderView.Stretch)
+    return table
+
+
+def _fill_report(table, rows):
+    table.setRowCount(len(rows))
+    for index, row in enumerate(rows):
+        for column, value in enumerate(row):
+            cell = table.item(index, column)
+            if cell is None:
+                table.setItem(index, column, W.QTableWidgetItem(value))
+            elif cell.text() != value:
+                cell.setText(value)
 
 
 class Metric(W.QFrame):
@@ -225,6 +267,7 @@ class UsageDialog(W.QDialog):
         super().__init__(parent, objectName="usageDialog", windowTitle="Usage")
         self.mission = mission
         self.sessions, self.prices = [], {}
+        self.previous_cpu = None
         self.setStyleSheet(STYLE)
         self.resize(940, 690)
         self.setMinimumSize(640, 520)
@@ -257,6 +300,8 @@ class UsageDialog(W.QDialog):
         spending_text.addWidget(_label("Project spending limit", "usageSection"))
         self.spending = _label(name="usageDetail", wrap=True)
         spending_text.addWidget(self.spending)
+        self.budget_warning = _label(name="usageError", wrap=True)
+        spending_text.addWidget(self.budget_warning)
         spending_layout.addLayout(spending_text, 1)
         edit_budget = W.QPushButton("Spending limit…")
         edit_budget.clicked.connect(self.edit_budget)
@@ -281,24 +326,37 @@ class UsageDialog(W.QDialog):
         self.queue = _label(name="usageDetail", wrap=True)
         host_layout.addWidget(self.resources)
         host_layout.addWidget(self.queue)
+        self.host_usage = _label(name="usageDetail", wrap=True)
+        host_layout.addWidget(self.host_usage)
         layout.addWidget(host)
 
-        layout.addWidget(_label("Sessions in this project", "usageSection"))
-        self.table = W.QTableWidget(0, 7, objectName="usageTable")
-        self.table.setAccessibleName("Project session usage")
-        self.table.setHorizontalHeaderLabels(["Session", "Model", "State", "VM time", "Input", "Output", "Est. USD"])
-        self.table.setAlternatingRowColors(True)
+        tabs = W.QTabWidget()
+        self.table = _report_table(
+            ["Agent session", "Model", "State", "VM time", "Input", "Output", "Est. USD", "Cached reads"],
+            "Project session usage",
+        )
         self.table.setSelectionBehavior(W.QAbstractItemView.SelectRows)
         self.table.setSelectionMode(W.QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(W.QAbstractItemView.NoEditTriggers)
-        self.table.setShowGrid(False)
-        self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(32)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(W.QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(0, W.QHeaderView.Stretch)
-        header.setSectionResizeMode(1, W.QHeaderView.Stretch)
-        layout.addWidget(self.table, 1)
+        self.table.horizontalHeader().setSectionResizeMode(1, W.QHeaderView.Stretch)
+        tabs.addTab(self.table, "Sessions")
+        self.providers = _report_table(
+            ["Provider", "VM time", "Input", "Output", "Cached reads", "Est. USD"], "Usage by provider",
+        )
+        tabs.addTab(self.providers, "Providers")
+        rate_page = W.QWidget()
+        rate_layout = W.QVBoxLayout(rate_page)
+        rate_layout.addWidget(_label(
+            "Latest report per session, in UTC. Values are snapshots and may have changed. "
+            "Subscription allowances and billing balances are unknown.", "usageDetail", True,
+        ))
+        self.rates = _report_table(
+            ["Agent session", "Provider", "Quota", "Limit", "Remaining", "Reset (UTC)", "Reported (UTC)"],
+            "Provider rate limits",
+        )
+        rate_layout.addWidget(self.rates)
+        tabs.addTab(rate_page, "Provider rate limits")
+        layout.addWidget(tabs, 1)
 
         self.note = _label(name="usageDetail", wrap=True)
         layout.addWidget(self.note)
@@ -333,6 +391,21 @@ class UsageDialog(W.QDialog):
         self.queue.setText(f"{queued} queued in this project   ·   {lines[1]}")
         self.capacity.show()
 
+    def _render_host_usage(self):
+        sample = studio_resources.read_resources(self.mission._owner.tasks.parent, None, {})
+        cpu = sample.cpu.percent_since(self.previous_cpu) if sample.cpu else None
+        self.previous_cpu = sample.cpu
+
+        def available(capacity):
+            if capacity is None:
+                return "unknown"
+            gib = 1024 ** 3
+            return f"{capacity.available / gib:.1f} of {capacity.total / gib:.1f} GiB available"
+
+        cpu_text = f"{cpu:.0f}% busy" if cpu is not None else "unknown"
+        self.host_usage.setText(f"Host CPU {cpu_text}   ·   Host RAM {available(sample.memory)}"
+                                f"   ·   Kazeni storage {available(sample.disk)}")
+
     def _render_metrics(self, totals):
         count = totals["timed"]
         self.vm_time.update_value(_duration(totals["seconds"]),
@@ -340,7 +413,8 @@ class UsageDialog(W.QDialog):
         counts = [totals[key] for key in ("input", "output") if totals[key] is not None]
         attempts = totals["attempts"]
         token_note = "Waiting for model usage" if not attempts else (
-            f"Input {_number(totals['input'])}   ·   Output {_number(totals['output'])}")
+            f"Input {_observed(totals, 'input')}   ·   Output {_observed(totals, 'output')}"
+            f"   ·   Cached reads {_observed(totals, 'cached')}")
         if attempts and min(totals["input_reported"], totals["output_reported"]) < attempts:
             token_note += "   ·   Incomplete"
         self.tokens.update_value(_number(sum(counts) if counts else None), token_note)
@@ -357,17 +431,14 @@ class UsageDialog(W.QDialog):
         for index, row in enumerate(self.sessions):
             state = (row["outcome"] if row["state"] == "closed" else row["agent_state"]) or row["state"]
             model = row["model"] or "—"
-            cost = _usd(row["cost"])
-            if row["cost"] is not None and row["priced"] < row["attempts"]:
-                cost += " *"
             cells = (row["title"], model, state.capitalize(), _duration(row["seconds"]),
-                     _number(row["input"]), _number(row["output"]), cost)
+                     _observed(row, "input"), _observed(row, "output"), _estimated(row), _observed(row, "cached"))
             cost_note = f"{row['priced']} of {row['attempts']} attempts fully priced"
             tips = (row["title"], usage.PROVIDER_LABELS.get(row["provider"], "Manual session") + " · " + model,
                     state.capitalize(), "Time from guest ready to VM close, excluding suspension",
                     f"Input counts reported for {row['input_reported']} of {row['attempts']} attempts",
                     f"Output counts reported for {row['output_reported']} of {row['attempts']} attempts",
-                    cost_note)
+                    cost_note, f"Cache reads reported for {row['cached_reported']} of {row['attempts']} attempts")
             for column, (value, tip) in enumerate(zip(cells, tips)):
                 cell = self.table.item(index, column)
                 if cell is None:
@@ -384,6 +455,28 @@ class UsageDialog(W.QDialog):
             if selected and selected == row["id"] and self.table.currentRow() != index:
                 self.table.selectRow(index)
 
+    def _render_provider_reports(self):
+        _fill_report(self.providers, [
+            (usage.PROVIDER_LABELS.get(provider, provider), _duration(row["seconds"]),
+             _observed(row, "input"), _observed(row, "output"), _observed(row, "cached"), _estimated(row))
+            for provider, row in sorted(usage.by_provider(self.sessions).items())
+        ])
+        rates = []
+        for row in self.sessions:
+            provider = row["provider"]
+            if provider is None:
+                continue
+            label = usage.PROVIDER_LABELS.get(provider, provider)
+            report = row["rate_limits"]
+            if not report:
+                rates.append((row["title"], label, "Unknown", "—", "—", "—", "—"))
+                continue
+            for bucket, fields in report["buckets"].items():
+                rates.append((row["title"], label, bucket.replace("-", " ").capitalize(),
+                              _number(fields.get("limit")), _number(fields.get("remaining")),
+                              _utc(fields.get("reset")), _utc(report["observed_at"])))
+        _fill_report(self.rates, rates)
+
     def _selected(self):
         cell = self.table.item(self.table.currentRow(), 0)
         return cell.data(Qt.UserRole) if cell else None
@@ -391,6 +484,7 @@ class UsageDialog(W.QDialog):
     def refresh(self):
         notes = []
         self.current_budget = None
+        warning = ""
         try:
             self.current_budget = budget.status(self.mission._owner)
         except (OSError, ValueError) as exc:
@@ -398,15 +492,25 @@ class UsageDialog(W.QDialog):
         else:
             current = self.current_budget
             limit = "Off" if current.limit is None else f"{_usd(current.limit)} limit"
-            details = [limit, f"{_usd(current.spent)} estimated in this budget window"]
+            agent_limit = "off" if current.agent_limit is None else _usd(current.agent_limit)
+            details = [limit, f"Per-agent limit {agent_limit}",
+                       f"{_usd(current.spent)} estimated in this budget window"]
             if current.active:
                 details.append(f"{_usd(current.reserved)} reserved across {current.active} active requests")
+            if current.limit is not None:
+                remaining = current.limit - current.spent - current.reserved
+                details.append(f"{_usd(max(Decimal(0), remaining))} available for new requests")
+                if remaining < 0:
+                    warning = "Estimated spend and reservations exceed the project limit."
+                elif remaining == 0:
+                    warning = "No project budget remains for requests with a positive estimate."
             if current.unknown:
-                detail = "Reset spending to clear unknown costs"
-                if current.limit is not None:
-                    detail = "Requests blocked until spending is reset"
-                details.append(detail)
+                warning = f"{current.unknown} attempt(s) with unknown cost. Review provider billing before resetting."
+                if current.limit is not None or current.agent_limit is not None:
+                    warning += " Managed requests are blocked while a limit is active."
             self.spending.setText("   ·   ".join(details))
+        self.budget_warning.setText(warning)
+        self.budget_warning.setVisible(bool(warning))
         try:
             self.prices = usage.load_prices(self.mission)
         except (OSError, ValueError) as exc:
@@ -419,6 +523,8 @@ class UsageDialog(W.QDialog):
             notes.append(f"Session records unavailable. {exc}")
         self._render_metrics(totals)
         self._render_table()
+        self._render_provider_reports()
+        self._render_host_usage()
         try:
             self._render_host(self.mission.resources(), totals["queued"])
         except (OSError, ValueError):
@@ -430,7 +536,7 @@ class UsageDialog(W.QDialog):
             notes.append("Launch a session to see VM time and any reported model usage here.")
         if self.sessions and not notes:
             notes.append("VM time starts at guest ready and excludes suspension. "
-                         "A dash means no value was recorded or priced. An asterisk marks a partial estimate.")
+                         "A dash means unknown or unpriced. † marks partial observations. * marks a partial estimate.")
         self.note.setText(" ".join(notes))
 
     def edit_prices(self):

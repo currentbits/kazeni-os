@@ -2,6 +2,16 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.56.0
+
+Published as source code on 30 December 2026.
+
+- The [Agents panel](docs/mission.md#agents-panel) brings together project activity, approvals and [setup for four coding clients](docs/clients.md). Each export targets one VM. Keyboard and mouse tools and project CI require separate opt-ins.
+- Open a [drop-down conversation](docs/agent-console.md) with **Super+Shift+A**. The desktop bar shows tasks, approvals, failures and available VM slots.
+- [Local models](docs/local-models.md) checks host resources, manages the optional offline model and connects to loopback servers or approved shared workers.
+- [Usage](docs/usage.md) shows reported token counts, spending estimates, project budgets and reported rate limits with reset times.
+- The [kazeni_help tool](docs/coding.md#installed-help) reads the guides shipped with the MCP server and reports its permissions.
+
 ## 0.55.1
 
 Published as source code on 30 December 2026. This release includes 0.54 and 0.55.

@@ -1,6 +1,6 @@
 """Bounded HTTP clients for Mission Control's model providers."""
 
-from datetime import timezone
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import http.client
 import ipaddress
@@ -37,6 +37,60 @@ class TransientProviderError(ProviderError):
         super().__init__(message)
         self.retry_after = retry_after
         self.rejected = rejected
+
+
+RATE_BUCKETS = {
+    "openai": ("requests", "tokens", "project-tokens"),
+    "anthropic": ("requests", "tokens", "input-tokens", "output-tokens"),
+}
+RESET_UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1, "ms": 0.001}
+OPENAI_RESET = re.compile("".join(
+    rf"(?:(?P<{unit}>[0-9]+(?:\.[0-9]+)?){unit})?" for unit in RESET_UNITS
+))
+ANTHROPIC_RESET = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})"
+)
+
+
+def _reset_time(provider, value, now):
+    if provider == "openai":
+        match = OPENAI_RESET.fullmatch(value)
+        if not value or not match:
+            return None
+        reset = now + sum(float(amount) * RESET_UNITS[unit]
+                          for unit, amount in match.groupdict().items() if amount is not None)
+    else:
+        if not ANTHROPIC_RESET.fullmatch(value):
+            return None
+        try:
+            reset = datetime.fromisoformat(value).timestamp()
+        except (ValueError, OverflowError, OSError):
+            return None
+    return reset if 0 <= reset < 253402300800 else None
+
+
+def _rate_limits(provider, headers, now):
+    """Keep only recognized rate-limit fields, converted to numeric values."""
+    buckets = {}
+    for bucket in RATE_BUCKETS.get(provider, ()):
+        values = {}
+        for field in ("limit", "remaining", "reset"):
+            header = (f"x-ratelimit-{field}-{bucket}" if provider == "openai"
+                      else f"anthropic-ratelimit-{bucket}-{field}")
+            raw = headers.get(header, "")
+            if len(raw) > 48:
+                continue
+            raw = raw.strip()
+            if field == "reset":
+                value = _reset_time(provider, raw, now)
+            else:
+                value = _count(int(raw)) if re.fullmatch(r"[0-9]{1,16}", raw) else None
+            if value is not None:
+                values[field] = value
+        if values:
+            buckets[bucket] = values
+    return {"observed_at": now, "buckets": buckets} if buckets else None
 
 
 def _http_error(status, headers):
@@ -267,7 +321,7 @@ def encode_payload(payload):
     return body
 
 
-def _request(url, *, headers=None, payload=None, timeout, model_socket=None, on_text=None):
+def _request(url, *, headers=None, payload=None, timeout, model_socket=None, on_text=None, on_headers=None):
     if not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Model provider timeout must be a positive number.")
     body = None if payload is None else encode_payload(payload)
@@ -292,11 +346,15 @@ def _request(url, *, headers=None, payload=None, timeout, model_socket=None, on_
         else:
             deadline = time.monotonic() + timeout if on_text is not None else None
             with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=timeout) as response:
+                if on_headers is not None:
+                    on_headers(response.headers)
                 if on_text is not None and response.headers.get_content_type() == "text/event-stream":
                     return _read_stream(response, on_text, deadline)
                 raw = _read_response(response)
     except HTTPError as exc:
         exc.close()
+        if on_headers is not None:
+            on_headers(exc.headers)
         raise _http_error(exc.code, exc.headers) from None
     except URLError as exc:
         # urllib wraps socket connect refusals during its TCP request. Drops
@@ -388,17 +446,32 @@ def complete(provider, model, messages, tools, *, key="", endpoint=DEFAULT_ENDPO
     if on_text is not None:
         payload |= {"stream": True, "stream_options": {"include_usage": True}}
         auth["Accept"] = "text/event-stream, application/json"
-    response = _request(url, headers=auth, payload=payload, timeout=timeout, model_socket=model_socket,
-                        on_text=on_text)
+    rate_limits = None
+
+    def observe_headers(headers):
+        nonlocal rate_limits
+        rate_limits = _rate_limits(provider, headers, time.time())
+
+    try:
+        response = _request(url, headers=auth, payload=payload, timeout=timeout, model_socket=model_socket,
+                            on_text=on_text, on_headers=observe_headers if provider in RATE_BUCKETS else None)
+    except ProviderError as exc:
+        if rate_limits is not None:
+            exc.rate_limits = rate_limits
+        raise
     usage = _token_usage(provider, response.get("usage"))
     try:
         reply = _normalize(provider, response, {tool["name"] for tool in tools})
     except ProviderError as exc:
         # A truncated or otherwise unusable generation can still report usage.
         exc.usage = usage
+        if rate_limits is not None:
+            exc.rate_limits = rate_limits
         raise
     if usage is not None:
         reply["usage"] = usage
+    if rate_limits is not None:
+        reply["rate_limits"] = rate_limits
     return reply
 
 
@@ -450,7 +523,13 @@ def _token_usage(provider, usage):
                    "write_5m": five, "write_1h": hour}
     if inputs is None and outputs is None and all(value is None or value == 0 for value in pricing.values()):
         return None
-    return {"input": inputs, "output": outputs, "pricing": pricing}
+    result = {"input": inputs, "output": outputs, "pricing": pricing}
+    if provider == "local":
+        details = usage.get("prompt_tokens_details")
+        cached = _count(details.get("cached_tokens")) if isinstance(details, dict) else None
+        if cached is not None and inputs is not None and cached <= inputs:
+            result["cached"] = cached
+    return result
 
 
 def _array(value):

@@ -3,10 +3,17 @@
 In **Mission Control**, press **Ctrl+K** and choose **Usage**. The dialog refreshes while it is open and shows the current project's local session history.
 
 - **VM session time** sums time from each guest's ready signal to VM close, or to the current time for an open session. Time spent suspended is excluded. Parallel guests each contribute their own time. Queueing and initial boot are outside this interval. A guest that never reported ready has no recorded duration.
-- **Observed tokens** totals input and output tokens reported by providers for Kazeni-managed coding agents. Earlier sessions and model replies without usage have incomplete counts. Manual MCP sessions use their client's own inference and billing. The view excludes Kitsu chat, CI run history and remote worker activity.
-- **Local host** shows occupied scheduler slots, the next-start forecast, available memory and reserved memory and CPU threads. These reservations span projects and include local CI workloads. The queue count covers this project. Reservations describe allocations, while available memory reflects the host's current resources.
+- **Observed tokens** totals input and output tokens reported by providers for Kazeni-managed coding agents. Cache reads, when reported, are already included in input. Earlier sessions and model replies without usage have incomplete counts. Manual MCP sessions use their client's own inference and billing. The view excludes Kitsu chat, CI run history and remote worker activity.
+- **Estimated token cost** uses your configured rates. See the project total above the tables, each managed agent's estimate in **Sessions**, and combined estimates in **Providers**. An attempt can have token counts while some or all of its cost remains unknown.
+- **Local host** shows occupied scheduler slots, the next-start forecast, and reserved memory and CPU threads. These reservations span projects and include local CI workloads. The queue count covers this project. The live sample shows host CPU utilization between refreshes, available and total host RAM, and free and total disk space on the filesystem holding Kazeni's project state.
 
-Select a session to highlight its row. Hover over input, output or cost to see how many attempts have usable observations. A dash means no value was recorded or priced. A partial estimate sums the categories with both observed tokens and configured prices. An attempt can have token counts without a cost estimate when its pricing categories are unavailable.
+Hover over a session's input, output, cached reads or cost to see how many attempts have usable observations. A dash means unknown or unpriced. A dagger marks a partial observation. An asterisk marks a partial estimate that sums the categories with both observed tokens and configured prices.
+
+## Provider rate limits
+
+**Provider rate limits** shows the last response with a valid rate-limit header for each managed OpenAI or Anthropic session. The table shows each reported quota separately, with the time it was observed and its reset time in UTC where available. Other sessions, omitted fields and invalid values stay unknown. A response that omits rate-limit headers leaves the earlier timestamped observation in place. A later report replaces the earlier snapshot in full. Values can change between requests, including when another client uses the same quota.
+
+These are API request and token rate limits. Subscription allowances and account billing balances are unknown. Kazeni enforces the project and agent spending limits described below. An HTTP retry delay controls retries and provides no dashboard reset time by itself. Kazeni saves only the timestamp, recognized quota categories and parsed numeric values from those headers. [OpenAI rate-limit headers](https://developers.openai.com/api/docs/guides/rate-limits) · [Anthropic rate-limit headers](https://platform.claude.com/docs/en/api/rate-limits)
 
 ## Conversation estimates
 
@@ -30,7 +37,7 @@ If a model attempt is interrupted or fails before it reports usage, Kazeni canno
 
 1. In **Usage**, choose **Token prices…** and set every rate shown for each managed model you plan to use. Enter **0** for a category you want to treat as free.
 2. Choose **Spending limit…**, enable the limit and save the amount in USD. The first budget window starts at zero. The session table still shows historical estimates.
-3. Check **Project spending limit** for the estimated spend in the budget window and reservations for active requests. Change the limit at any time. Choose **Reset spending…** and confirm to start a new window at zero using the saved limit. Wait for active requests to finish before resetting.
+3. Check **Project spending limit** for the per-agent cap, estimated spend, active reservations and funds available for new requests under the project cap. Change the limit at any time. Choose **Reset spending…** and confirm to start a new window at zero using the saved limit. Wait for active requests to finish before resetting.
 
 Before each managed generation, including each retry, Kazeni checks that the price categories are known and the request fits the remaining estimate. The reservation accounts for the complete JSON request, including the tool schemas. It estimates input at one token per UTF-8 byte plus 1,024 tokens for provider framing, uses the highest configured input-category rate, and reserves the full requested output limit. Parallel managed agents on the same host and project share the balance. A request that cannot be reserved stops its agent. You can still review the guest and finish or cancel it manually.
 

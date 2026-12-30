@@ -14,6 +14,7 @@ return {
     ["clipboard"] = "SUPER + SHIFT + V",
     ["scratchpad"] = "SUPER + SHIFT + N",
     ["agents"] = "SUPER + A",
+    ["agent-console"] = "SUPER + SHIFT + A",
     ["kitsu"] = "SUPER + K",
     ["lock"] = "SUPER + L",
     ["screenshot-area"] = "Print",

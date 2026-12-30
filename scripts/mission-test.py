@@ -9,7 +9,7 @@ import time
 
 from PySide6.QtCore import QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QMessageBox, QPushButton
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -23,7 +23,7 @@ def tool(config, task, name, **args):
         {"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
             "capabilities": {}, "clientInfo": {"name": "mission-test", "version": "1"}}},
         {"method": "notifications/initialized"},
-        {"id": 2, "method": "tools/call", "params": {"name": name, "arguments": dict(task_id=task, **args)}},
+        {"id": 2, "method": "tools/call", "params": {"name": name, "arguments": (dict(task_id=task, **args) if task else args)}},
     ]
     wire = "".join(json.dumps(dict(r, jsonrpc="2.0")) + "\n" for r in messages)
     response = subprocess.check_output([config["command"], *config["args"]], input=wire, text=True, timeout=70)
@@ -89,8 +89,19 @@ def exercise(repo):
         if window.tasks[task]["state"] != "running":
             raise RuntimeError(window.tasks[task])
         wait(lambda: not window.screen.frame.isNull())
-        for client in clients.CLIENTS:
-            window.open_command(client)
+        info = tool(config, None, "kazeni_help", topic="commands")
+        if not info["permissions"]["task_bound"] or "Local models" not in info["markdown"]:
+            raise RuntimeError("Missing versioned help or task scope")
+        for client in clients.NAMES:
+            window.open_command("agents")
+            hub = window.agents_hub
+            wait(lambda: task in hub._rows)
+            if client == "t3":
+                capture("agents")
+            action = f"Open {clients.NAMES[client]} setup"
+            next(button for button in hub.findChildren(QPushButton) if button.text() == action).click()
+            if window.pages.currentWidget() is not window.clients_panel:
+                raise RuntimeError("Agents did not open the client setup page")
             capture("clients-" + client)
             window.clients_panel.connect_buttons[client].click()
             wait(lambda: isinstance(app.activeModalWidget(), Connect), 15)
@@ -100,7 +111,9 @@ def exercise(repo):
             setup.ci.setChecked(True)
             setup.check_button.click()
             wait(lambda: not setup.checking, 30)
-            if "Local MCP verified" not in setup.status.text() or "running" not in setup.status.text():
+            if ("Local MCP handshake and tool scope verified · VM running." not in setup.status.text()
+                    or "Read-only project CI verified" not in setup.status.text()
+                    or "External client verification is a separate step" not in setup.status.text()):
                 raise RuntimeError(setup.status.text())
             if not setup.grab().save(str(output / ("mcp-" + client + ".png"))):
                 raise OSError("Could not save client check")
@@ -114,7 +127,10 @@ def exercise(repo):
         key("super+2")
         key("super+k")
         window.interact.click()
+        window.open_command("agents")
         tool(config, task, "request_package", package="ripgrep")
+        wait(lambda: "1 awaiting approval" in hub._summary.text())
+        hub._rows[task].button.click()
         wait(window.deny.isVisible)
         window.deny.click()
         wait(lambda: window.tasks[task].get("decision") == "denied" and not window.jobs)

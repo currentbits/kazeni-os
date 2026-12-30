@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -75,6 +76,21 @@ class ClientTests(unittest.TestCase):
                          {"ci_plan", "ci_import", "ci_list", "ci_images", "ci_caches", "ci_containers", "ci_status",
                           "ci_logs", "ci_artifact"})
 
+    def test_terminal_exports_preserve_argument_boundaries(self):
+        self.mission.repo = self.root / '🦊 "quoted" \\ tab\t\x7f'
+        with patch.object(self.mission, "mcp_config", return_value=json.dumps(
+                {"mcpServers": {"kazeni": {"command": "/bin/bash", "args": [str(self.mission.repo)]}}})):
+            codex = tomllib.loads(clients.config(self.mission, self.task, "codex", with_ci=True))
+            claude = json.loads(clients.config(self.mission, self.task, "claude", with_ci=True))
+        self.assertEqual(codex["mcp_servers"], claude["mcpServers"])
+        self.assertEqual(codex["mcp_servers"]["kazeni"]["args"], [str(self.mission.repo)])
+
+    def test_terminal_launcher_uses_an_argument_vector(self):
+        with patch("shutil.which", side_effect=lambda name: "/opt/my tools/" + name):
+            self.assertEqual(clients.launcher("codex"), ("/opt/my tools/foot", ("-e", "/opt/my tools/codex")))
+        with patch("shutil.which", return_value=None):
+            self.assertIsNone(clients.launcher("claude"))
+
     def test_invalid_export_does_not_create_new_session(self):
         for task_id, client, error in ((self.report, "t3", ValueError),
                                        (self.task, "unknown", ValueError),
@@ -84,7 +100,8 @@ class ClientTests(unittest.TestCase):
 
     def test_preflight_checks_real_servers_and_the_selected_permissions(self):
         self.open_session()
-        for client, allow_input, with_ci in (("t3", False, False), ("solenta", True, True)):
+        for client, allow_input, with_ci in (("t3", False, False), ("solenta", True, True),
+                                             ("codex", False, True), ("claude", True, False)):
             with self.subTest(client=client):
                 self.assertEqual(clients.preflight(self.mission, self.task, client, allow_input=allow_input,
                                                    with_ci=with_ci), "running")

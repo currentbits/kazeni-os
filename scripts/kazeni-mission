@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-if [[ $# == 2 && $1 == --open && ( $2 == studio || $2 == agent-studio || $2 == command || $2 == connect ) ]]; then
+module=kazeni
+if [[ ${1-} == --desktop-agent ]]; then
+    shift
+    module=kazeni.agent_desktop
+    args=("$@")
+elif [[ $# == 2 && $1 == --open ]]; then
     args=(mission --choose-project --open "$2")
 else
     args=(--repo "$(realpath -e -- "${1:-$root}")" mission)
@@ -9,4 +14,4 @@ fi
 cd "$root"
 python=out/mission-venv/bin/python
 if [[ ! -x "$python" ]]; then python=python3; fi
-exec "$python" -m kazeni "${args[@]}"
+exec "$python" -m "$module" "${args[@]}"

@@ -1,24 +1,46 @@
 """Optional on-demand CPU inference using a private Unix socket per agent."""
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import http.client
 import os
 from pathlib import Path
 import subprocess
+import tarfile
 import tempfile
 import time
 
-from . import vm
+from . import model_install, vm
 from .controller import ROOT
 from .providers import ProviderError, _UnixHTTP
 
 MODEL = "Qwen3-1.7B"
 DIRECTORY = ROOT / "out/local-inference"
-SERVER = DIRECTORY / "llama-b13547/llama-server"
-WEIGHTS = DIRECTORY / "qwen.gguf"
 
 
 def available():
-    return os.access(SERVER, os.X_OK) and WEIGHTS.is_file()
+    if not model_install.supported():
+        return False
+    try:
+        return model_install.present(model_install.installed())
+    except FileNotFoundError:
+        return model_install.present(DIRECTORY)
+    except (OSError, ValueError):
+        return False
+
+
+@contextmanager
+def model_path():
+    try:
+        model_install.installed()
+    except FileNotFoundError:
+        yield DIRECTORY
+        return
+    with model_install.lock():
+        yield model_install.installed()
+
+
+def verify():
+    with model_path() as path:
+        model_install.verify(path)
 
 
 def ready(path):
@@ -40,10 +62,16 @@ def serve():
     # The agent process is single-threaded here. The runtime has no built-in
     # tools and no TCP listener. Only Kazeni dispatches calls into the VM.
     parent = os.getpid()
-    with tempfile.TemporaryDirectory(prefix="kazeni-model-", dir="/tmp") as directory:
+    with ExitStack() as stack:
+        try:
+            bundle = stack.enter_context(model_path())
+            model_install.verify(bundle)
+        except (OSError, ValueError, tarfile.TarError) as exc:
+            raise ProviderError(f"Unable to verify the on-device model: {exc}") from exc
+        directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="kazeni-model-", dir="/tmp"))
         path = Path(directory) / "model.sock"
         proc = subprocess.Popen(
-            [SERVER, "-m", WEIGHTS, "--alias", MODEL, "--host", path, "--offline",
+            [bundle / model_install.SERVER, "-m", bundle / model_install.WEIGHTS, "--alias", MODEL, "--host", path, "--offline",
              "--no-ui", "--no-agent", "--reasoning", "off", "--temp", "0",
              "-t", str(min(3, os.cpu_count() or 1)), "--poll", "0", "--poll-batch", "0",
              "-np", "1", "-c", "8192"],

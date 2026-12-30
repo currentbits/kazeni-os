@@ -1004,6 +1004,30 @@ end
         self.assertIn("CONFIG window_rule.match.workspace=special:kazeni-terminal", output)
         self.assertIn("CONFIG window_rule.workspace=m+0 silent", output)
 
+    def test_drop_down_agent_console_uses_an_owner_special_workspace(self):
+        action = 'kazeni_shortcut("Desktop: Drop-down agent console")()'
+        output = self.desktop(SCRATCHPAD=True, OWN="""
+local console
+hl.get_windows = function() return console and { console } or {} end
+hl.dispatch = function(fn) return fn() end
+hl.dsp.workspace = { toggle_special = function(name)
+    return function()
+        print("CONSOLE " .. name)
+        return {ok = true}
+    end
+end }
+function mapped()
+    console = { initial_class = "kazeni-drop-down-agent-console",
+        workspace = { addressable_name = "special:kazeni-agent-console" } }
+end
+""", EVENTS=[["eval", statement] for statement in (action, "mapped()", action, action)])
+        self.assertEqual(self.binds(output)["SUPER + SHIFT + A"], "Desktop: Drop-down agent console")
+        self.assertEqual(output.count("/usr/local/bin/kazeni-mission --desktop-agent console"), 1)
+        self.assertEqual(output.count("CONSOLE kazeni-agent-console"), 2)
+        self.assertIn("CONFIG window_rule.match.initial_class=^kazeni-drop-down-agent-console$", output)
+        self.assertIn("CONFIG window_rule.workspace=special:kazeni-agent-console", output)
+        self.assertNotIn("SUPER + SHIFT + A", self.binds(self.desktop(GUEST=True)))
+
     def test_drop_down_terminal_fits_after_a_scale_change(self):
         action = 'kazeni_shortcut("Desktop: Drop-down terminal")()'
         output = self.desktop(OWN="""

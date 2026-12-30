@@ -200,6 +200,30 @@ local function toggle_terminal()
         .. " foot --app-id=" .. scratch_app)
 end
 
+local agent_console = "kazeni-agent-console"
+local console_workspace = "special:" .. agent_console
+local console_app = "kazeni-drop-down-agent-console"
+local mission_launcher = "/usr/local/bin/kazeni-mission"
+
+local function toggle_agent_console()
+    for _, window in ipairs(hl.get_windows()) do
+        if window.initial_class == console_app then
+            if not window.workspace or window.workspace.addressable_name ~= console_workspace then
+                local moved = hl.dispatch(hl.dsp.window.move({
+                    window = window, workspace = console_workspace, follow = false,
+                }))
+                if not moved.ok then
+                    return moved
+                end
+            end
+            return hl.dispatch(hl.dsp.workspace.toggle_special(agent_console))
+        end
+    end
+    hl.exec_cmd([[test -x ]] .. mission_launcher
+        .. [[ && exec flock --nonblock --close "$XDG_RUNTIME_DIR/kazeni-agent-console-$HYPRLAND_INSTANCE_SIGNATURE.lock" ]]
+        .. mission_launcher .. " --desktop-agent console")
+end
+
 bind("SUPER + F1", "Desktop: Keyboard shortcuts", call("shortcuts"))
 bind("SUPER + Space", "Desktop: Search and launch", call("launcher"))
 bind("SUPER + Tab", "Desktop: All windows and workspaces", call("overview"))
@@ -209,8 +233,21 @@ bind("SUPER + E", "Desktop: Files", hl.dsp.exec_cmd("thunar"))
 bind("SUPER + S", "Desktop: Control centre", call("settings"))
 bind("SUPER + N", "Desktop: Notifications", call("notifications"))
 if not agent_guest then
+    bind("SUPER + SHIFT + A", "Desktop: Drop-down agent console", toggle_agent_console)
     bind("SUPER + SHIFT + V", "Desktop: Clipboard history", call("clipboard"))
     bind("SUPER + SHIFT + N", "Desktop: Scratchpad", call("scratchpad"))
+
+    hl.window_rule({
+        match = { initial_class = "^" .. console_app .. "$" },
+        workspace = console_workspace,
+        float = true,
+        size = "monitor_w*0.84 monitor_h*0.78",
+        move = "monitor_w*0.08 48",
+    })
+    hl.window_rule({
+        match = { workspace = console_workspace, initial_class = "negative:^" .. console_app .. "$" },
+        workspace = "m+0 silent",
+    })
 end
 bind("SUPER + A", "Desktop: Agent commands", call("agents"))
 bind("SUPER + K", "Desktop: Kitsu", call("kitsu"))

@@ -4,7 +4,7 @@ import time
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from PySide6.QtCore import Qt
 
-from . import gpu, model_routing, peers, providers, shared_model, workers
+from . import device, gpu, model_install, model_routing, peers, providers, scheduler, shared_model, workers
 from .dispatch_panel import confirm
 from .mission_ui import Job, button, column, label, row
 
@@ -546,3 +546,249 @@ class ModelManager(W.QDialog):
             return
         self.selection = dict(provider="peer", model=model, endpoint=name, expected_peer=destination)
         super().accept()
+
+
+def _gib(mib):
+    return f"{mib / 1024:.1f} GiB"
+
+
+def model_headroom():
+    """Budget one new Linux guest while retaining desktop and live memory headroom."""
+    total = scheduler.total_mib()
+    available = scheduler.available_mib()
+    group = scheduler.cgroup()
+    limit = group["memory_mib"] if group else None
+    if limit is not None:
+        total = min(total, limit)
+    budget = min(total - scheduler.DESKTOP_MIB, available - scheduler.HEADROOM_MIB)
+    return available, max(0, budget - scheduler.VM_MIB)
+
+
+class LocalModelManager(W.QDialog):
+    """Review model setup and return launch defaults through selection."""
+
+    def __init__(self, parent, mission=None):
+        super().__init__(parent, windowTitle="Model setup")
+        self.mission, self.selection, self.job = mission, None, None
+        self.resize(760, 500)
+        layout = column(self, 22)
+        layout.addWidget(label("Model setup", "modelTitle"))
+        self.setStyleSheet(STYLE)
+        self.tabs = W.QTabWidget()
+        layout.addWidget(self.tabs, 1)
+        self._device_page()
+        self._api_page()
+        self._shared_page()
+        self.result = label("", "muted", True)
+        layout.addWidget(self.result)
+        layout.addLayout(row(None, button("Close", self.reject)))
+        for control in self.findChildren(W.QPushButton):
+            control.setAutoDefault(False)
+        self.refresh()
+
+    def _tab(self, title):
+        page = W.QWidget()
+        self.tabs.addTab(page, title)
+        return column(page, 14)
+
+    def _device_page(self):
+        layout = self._tab("On device")
+        self.resources = label("", "muted", True)
+        self.recommendation = label("", wrap=True)
+        layout.addWidget(self.resources)
+        layout.addWidget(self.recommendation)
+        layout.addWidget(label(f"{device.MODEL} Q8 · {_gib(model_install.DOWNLOAD_BYTES / 2**20)} download "
+                               f"· {_gib(scheduler.MODEL_MIB)} estimated RAM · Linux x86-64 CPU",
+                               "modelSection", True))
+        layout.addWidget(label("The bundled runtime uses the CPU and runs offline after installation. "
+                               "Choose Local API for a separately managed model or GPU runtime.", wrap=True))
+        self.state = label("", "muted", True)
+        layout.addWidget(self.state)
+        self.install_button = button("Install…", self.install_bundle)
+        self.verify_button = button("Verify…", self.verify_bundle)
+        self.remove_button = button("Remove…", self.remove_bundle)
+        self.device_button = button("Use on-device model", self.use_device, "primary")
+        self.refresh_button = button("Refresh estimates", self.refresh)
+        layout.addLayout(row(self.install_button, self.verify_button, self.remove_button, None))
+        layout.addStretch()
+        layout.addLayout(row(self.refresh_button, None, self.device_button))
+
+    def _api_page(self):
+        layout = self._tab("Local API")
+        layout.addWidget(label("Connect an OpenAI-compatible server on this computer. The server receives "
+                               "the task and guest output and can forward requests.", wrap=True))
+        layout.addWidget(label("Larger downloads are managed by your server. As a starting estimate, "
+                               "a 7–8B model at 4-bit quantization may need 4–6 GiB of download space "
+                               "and 6–10 GiB of RAM or VRAM. Check the server’s backend and context settings.",
+                               "muted", True))
+        self.endpoint = W.QLineEdit(providers.DEFAULT_ENDPOINT, maxLength=512)
+        self.models = W.QComboBox()
+        self.models.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.models.setMinimumContentsLength(18)
+        form = _form()
+        form.addRow("&Loopback URL", self.endpoint)
+        form.addRow("&Model", self.models)
+        layout.addLayout(form)
+        self.api_check = button("Find models", self.check_api)
+        self.api_button = button("Use local API model", self.use_api, "primary")
+        layout.addLayout(row(self.api_check, None, self.api_button))
+        layout.addStretch()
+        self.endpoint.textChanged.connect(self.clear_api)
+        self.models.currentIndexChanged.connect(self.update_controls)
+
+    def _shared_page(self):
+        layout = self._tab("Shared models")
+        layout.addWidget(label("Use an inference grant from an approved worker. The task VM stays on "
+                               "this computer and the worker receives prompts and tool output, which can include code.",
+                               wrap=True))
+        layout.addWidget(label("Dispatching the task to a worker moves the VM, checkout and execution to "
+                               "that worker.", "muted", True))
+        self.shared_button = button("Review approved workers…", self.open_shared)
+        layout.addWidget(self.shared_button, alignment=Qt.AlignLeft)
+        if self.mission is None:
+            layout.addWidget(label("Open model setup from a project in Mission Control to review grants.",
+                                   "muted", True))
+        layout.addStretch()
+
+    def refresh(self):
+        available, budget = model_headroom()
+        hardware = gpu.local()
+        vram = hardware["vram_mib"]
+        gpu_text = (f"{hardware['count']} accessible GPU(s), largest reported VRAM {_gib(vram)}"
+                    if vram else f"{hardware['count']} accessible GPU(s), dedicated VRAM unknown")
+        self.resources.setText(
+            f"{_gib(available)} RAM available now. Estimated model budget {_gib(budget)} after desktop "
+            f"headroom and a {_gib(scheduler.VM_MIB)} Linux VM. {gpu_text}.")
+        if not model_install.supported():
+            advice = "Use Local API or an approved shared model on this host."
+        elif budget >= scheduler.MODEL_MIB:
+            advice = "The compact CPU model fits the current memory estimate."
+        else:
+            advice = "Keep the available RAM for the desktop and VM. Consider an approved shared model."
+        if hardware["count"]:
+            if vram and vram >= 10 * 1024:
+                advice += " A 7–8B model is an option if your Local API server supports this GPU and has enough free VRAM."
+            else:
+                advice += " Check the Local API server’s GPU backend and free VRAM before choosing a larger model."
+        elif budget >= 10 * 1024:
+            advice += " A larger CPU model is an option through Local API."
+        self.recommendation.setText(advice)
+
+        self.managed, self.storage_ok = False, True
+        try:
+            model_install.installed()
+            self.managed = True
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            self.storage_ok = False
+            self.state.setText(workers.display_text(str(exc), 300))
+        self.ready = device.available()
+        if self.managed:
+            self.state.setText("Installed for your account." if self.ready else "Installed bundle needs repair.")
+        elif self.storage_ok:
+            self.state.setText("Existing checkout bundle found. Install to manage a per-user copy."
+                               if self.ready else "On-device model is available to install."
+                               if model_install.supported() else "Bundled runtime is unavailable on this platform.")
+        self.install_button.setText("Update or repair…" if self.managed else "Install…")
+        self.update_controls()
+
+    def update_controls(self):
+        idle = self.job is None
+        self.install_button.setEnabled(idle and self.storage_ok and model_install.supported())
+        self.verify_button.setEnabled(idle and (self.ready or self.managed))
+        self.remove_button.setEnabled(idle and self.managed)
+        self.device_button.setEnabled(idle and self.ready)
+        self.refresh_button.setEnabled(idle)
+        self.endpoint.setEnabled(idle)
+        self.models.setEnabled(idle)
+        self.api_check.setEnabled(idle and bool(self.endpoint.text().strip()))
+        self.api_button.setEnabled(idle and self.models.currentIndex() >= 0)
+        self.shared_button.setEnabled(idle and self.mission is not None)
+
+    def install_bundle(self):
+        action = "Update or repair" if self.managed else "Install"
+        description = (f"{action} {device.MODEL} Q8 and the pinned CPU runtime in\n"
+                       f"{model_install.directory()}\n\n"
+                       f"Verified files can be reused. Missing files require up to "
+                       f"{_gib(model_install.DOWNLOAD_BYTES / 2**20)} from GitHub and Hugging Face. "
+                       "Keep free disk space for the staged download and extracted runtime.")
+        if confirm(self, f"{action} on-device model", description, action):
+            self._start("install", lambda: model_install.install(legacy=device.DIRECTORY),
+                        "Preparing and verifying the pinned bundle…")
+
+    def verify_bundle(self):
+        if confirm(self, "Verify on-device model", "Read the local model and runtime files and verify their integrity.",
+                   "Verify"):
+            self._start("verify", device.verify, "Checking the local bundle…")
+
+    def remove_bundle(self):
+        if confirm(self, "Remove on-device model",
+                   f"Remove the Kazeni-managed bundle at\n{model_install.directory()}?\n\n"
+                   "A separate checkout bundle may still be available.", "Remove"):
+            self._start("remove", model_install.remove, "Removing the managed bundle…")
+
+    def clear_api(self):
+        self.models.clear()
+        self.result.clear()
+        self.update_controls()
+
+    def check_api(self):
+        self.models.clear()
+        endpoint = self.endpoint.text().strip()
+        self._start("api", lambda: providers.local_models(endpoint), "Checking the loopback model list…")
+
+    def _start(self, key, work, status):
+        if self.job is not None:
+            return
+        self.result.setText(status)
+        self.job = Job(key, work)
+        self.job.signals.done.connect(self._finished, Qt.QueuedConnection)
+        C.QThreadPool.globalInstance().start(self.job)
+        self.update_controls()
+
+    @C.Slot(object, object, object)
+    def _finished(self, key, result, error):
+        self.job = None
+        if error is not None:
+            message = workers.display_text(error, 300)
+        elif key == "api":
+            self.models.addItems(result)
+            message = f"Found {len(result)} models." if result else "The server reported an empty model list."
+        else:
+            message = {"install": "Pinned CPU bundle installed and verified.",
+                       "verify": "Local model and runtime verified.",
+                       "remove": "Managed bundle removed."}[key]
+        self.result.setText(message)
+        self.refresh()
+
+    def use_device(self):
+        self._choose(dict(provider="device", model=device.MODEL, endpoint=""))
+
+    def use_api(self):
+        endpoint = providers._local_url(self.endpoint.text().strip())
+        self._choose(dict(provider="local", model=self.models.currentText(), endpoint=endpoint))
+
+    def _choose(self, selection):
+        self.selection = selection
+        self.accept()
+
+    def open_shared(self):
+        dialog = ModelManager(self, self.mission)
+        dialog.tabs.setCurrentIndex(1)
+        dialog.remote_peers.setFocus()
+        accepted = dialog.exec()
+        selection = dialog.selection
+        dialog.deleteLater()
+        if accepted and selection:
+            self._choose(selection)
+
+    def reject(self):
+        if self.job is None:
+            super().reject()
+
+    def closeEvent(self, event):
+        if self.job is None:
+            super().closeEvent(event)
+        else:
+            event.ignore()

@@ -12,7 +12,7 @@ work=$(mktemp -d /var/tmp/kazeni-packages.XXXXXX)
 trap 'rm -rf --one-file-system "$work"' EXIT
 cd "$source"
 mkdir "$work/tree"
-cp -R --parents -t "$work/tree" LICENSE kazeni desktop design/assets packaging \
+cp -R --parents -t "$work/tree" LICENSE kazeni desktop design/assets packaging docs/*.md \
     scripts/{kazeni-mcp,windows-image.py,windows-tools.json,windows-js}
 if [[ " $* " == *" kazeni-live "* ]]; then
     # These files belong to the package. The rest of airootfs configures the live system.

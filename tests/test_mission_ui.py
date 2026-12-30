@@ -134,6 +134,48 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(active())
         self.mission.launch_agent.assert_not_called()
 
+    def test_agents_routes_to_existing_clients_and_sessions_without_launching(self):
+        window = self.window
+        window.select(self.active["id"])
+        window.interact.click()
+        window.open_command("agents")
+        hub = window.agents_hub
+        self.assertIs(window.pages.currentWidget(), hub)
+        self.assertFalse(window.screen.interactive)
+        self.assertEqual(list(hub._rows), [self.active["id"]])
+        self.mission.tasks.return_value = [dict(self.active, pending_package="tree", title="Updated")]
+        window.refresh()
+        self.assertEqual(window.sessions.currentRow(), -1)
+        self.assertIn("1 awaiting approval", hub._summary.text())
+        hub.command.emit("t3")
+        self.assertIs(window.pages.currentWidget(), window.clients_panel)
+        self.assertTrue(window.clients_panel.connect_buttons["t3"].isVisible())
+        window.agents_button.click()
+        hub._rows[self.active["id"]].button.click()
+        self.assertEqual(window.current, self.active["id"])
+        self.assertFalse(window.agents_button.isChecked())
+        self.mission.launch.assert_not_called()
+        self.mission.launch_agent.assert_not_called()
+
+    def test_agents_discards_stale_activity_on_read_error_and_project_change(self):
+        window = self.window
+        window.open_command("agents")
+        hub = window.agents_hub
+        self.mission.tasks.side_effect = OSError("unavailable")
+        window.refresh()
+        window.open_command("agents")
+        self.assertFalse(hub._rows)
+        self.assertIn("unavailable", hub._summary.text())
+        self.mission.tasks.side_effect = None
+        window.refresh()
+        self.assertIn(self.active["id"], hub._rows)
+        other = Mock(spec=Mission, repo=Path("/other"), state_dir=None)
+        other.tasks.return_value = other.ci_runs.return_value = []
+        window.set_mission(other)
+        window.open_command("agents")
+        self.assertFalse(hub._rows)
+        self.assertIn("0 active", hub._summary.text())
+
     def test_guide_hands_off_only_confirmed_settings(self):
         with patch("kazeni.first_agent.FirstAgent") as guide, patch.object(self.window, "launch") as launch, \
                 patch("kazeni.mission_ui.C.QSettings"):

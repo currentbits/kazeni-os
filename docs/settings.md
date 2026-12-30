@@ -6,6 +6,7 @@ On an installed Kazeni desktop, press **Super+Space** and open **System settings
 - **Bluetooth** shows the adapter’s power state. **Manage Bluetooth devices** opens Blueman for discovery, pairing and connecting. The controls need a supported Bluetooth adapter.
 - **Audio** controls default output volume and mute. **Audio devices and applications** opens the PipeWire audio mixer for device selection and per-application levels.
 - **Display** sets the mode and scale of each active output, and with several monitors where each one goes. See [Displays](#displays).
+- **Agents** opens the [Agents panel](mission.md#agents-panel), [Kazeni Connect](connect.md) or [Usage](usage.md) after you choose a project.
 
 The choices on the pages Shortcuts, Keyboard & pointer and Display, and the update check, are kept in [one readable file](#the-settings-file). Startup apps are kept in the [standard autostart folder](#startup-apps). Updates do not change either.
 

@@ -1,8 +1,24 @@
-# Mission Control 0.55.1
+# Mission Control
 
-Mission Control is a native Qt application for the Linux host. It manages the same repository-scoped sessions as the [command line and MCP server](coding.md). The guest still boots the [0.55.1 Arch image](live.md). The window runs outside the guest so the owner can make package decisions even when the agent controls the desktop.
+Mission Control is a native Qt application for the Linux host. It manages the same repository-scoped sessions as the [command line and MCP server](coding.md). The guest still boots the [0.56.0 Arch image](live.md). The window runs outside the guest so the owner can make package decisions even when the agent controls the desktop.
 
 New here? [Set up the host](#set-up-the-host) first, then follow the [first agent guide](first-agent.md). The sections before that are a tour of the window for people who already use it.
+
+## Agents panel
+
+Open **Agents** in the sidebar or choose **Super+A → Agents** on the owner desktop. From a source checkout, run `scripts/kazeni-mission --open agents` and choose a Git project. The installed desktop also has an Agents button in the bar on screens at least 700 logical pixels wide.
+
+**Project activity** shows active and queued sessions and counts individual approval requests. Open a session to see its desktop or choose **Review approvals** to inspect a request. **Open conversations** opens the [Agent Command Centre](agent-command-centre.md). An unavailable activity list means Kazeni could not read the project state and will retry.
+
+Choose how to start work.
+
+- **Built-in coding agent** opens the [setup guide](first-agent.md). Review where the model runs and what it receives before launching the VM.
+- **T3 Code**, **Solenta**, **Codex** and **Claude Code** open [Clients](clients.md) with the selected client. Sign in there, choose or create a VM and configure MCP. The client runs on the host. Its own shell and file tools retain their host access.
+- **Another MCP client** opens a manual coding session form. Use the [stdio command and arguments](coding.md#start-a-session) with your client.
+
+Below the setup choices, open [local models](local-models.md), shared models, [usage](usage.md), quotas, device permissions and workers. Opening the panel itself starts no model or VM.
+
+The [desktop indicators and console](agent-console.md) follow the most recently selected project. Press **Super+Shift+A** to toggle its conversation window.
 
 ## Agent Studio
 
@@ -48,7 +64,7 @@ For a local CI failure, **Review failure → Review agent task** offers [automat
 
 ## Set up the host
 
-Run `make doctor` in the source checkout. It says whether this computer can run agents and Mission Control, and what to install. You need a graphical session and the [built 0.55.1 ISO](live.md). The desktop itself can browse local history without KVM. For Qt, use the system PySide6 package (6.8 or later) or run the following from the Kazeni source checkout.
+Run `make doctor` in the source checkout. It says whether this computer can run agents and Mission Control, and what to install. You need a graphical session and the [built 0.56.0 ISO](live.md). The desktop itself can browse local history without KVM. For Qt, use the system PySide6 package (6.8 or later) or run the following from the Kazeni source checkout.
 
 ```sh
 make mission-setup
@@ -61,7 +77,7 @@ Open **Kazeni Mission Control** from the applications menu or run `scripts/kazen
 
 ## Devices and notifications
 
-Use [Kitsu notifications](notifications.md) to jump to a requested approval or a completed CI run. In **Connect agent**, choose [T3 Code or Solenta](clients.md) and review which optional tools you want the client to see. Copy the configuration into your trusted client. [Private Mission Control](remote.md) and [worker registration](peers.md) are separate, explicitly enabled services.
+Use [Kitsu notifications](notifications.md) to jump to a requested approval or a completed CI run. In **Connect agent**, choose [a coding client](clients.md) and review which optional tools you want the client to see. Copy the configuration into your trusted client. [Private Mission Control](remote.md) and [worker registration](peers.md) are separate, explicitly enabled services.
 
 In [Workers](workers.md), choose **Refresh workers** to see registered workers and their recent sessions. Select a worker to launch a VM at its displayed commit, cancel a session or [open a running coding desktop](remote.md#open-a-worker-desktop-in-mission-control). In [Studio](studio.md#forgejo-issues-and-pull-requests), press **Ctrl+3** to review Forgejo issues and pull requests.
 
@@ -125,7 +141,7 @@ Choose **Continuous integration** to review a committed workflow, start a run, i
 
 ## Quick navigation
 
-Press **Ctrl+K** for [agent commands](commands.md) in the current project. Filter by session name, ID, state or pending approval. Choose **Connect T3 Code** or **Connect Solenta** to open the corresponding client tab and check a scoped connection.
+Press **Ctrl+K** for [agent commands](commands.md) in the current project. Filter by session name, ID, state or pending approval. Choose **Connect T3 Code**, **Connect Solenta**, **Connect Codex** or **Connect Claude Code** to open the corresponding client tab and check a scoped connection.
 
 ## Watch live desktops
 

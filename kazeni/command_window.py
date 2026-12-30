@@ -1,10 +1,11 @@
 """One owner window for the local queue and explicitly selected worker sessions."""
 from functools import partial
+import hashlib
 
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from PySide6.QtCore import Qt
 
-from . import command_sources as sources, studio_api
+from . import agent_desktop, command_sources as sources, studio_api
 from .command_ci import CiPanel
 from .command_inbox import InboxPanel
 from .command_session import SessionPanel
@@ -66,24 +67,79 @@ def elided(text, name):
     return item
 
 
+class DesktopService(studio_api.Service):
+    def __init__(self, mission, record):
+        super().__init__(mission, allow_private=True, allow_write=True)
+        self.record = record
+
+    def call(self, name, arguments):
+        agent_desktop.require_current(self.record)
+        return super().call(name, arguments)
+
+
+class ConsoleSession(SessionPanel):
+    def _visible(self):
+        # Hyprland can hide a special workspace without unmapping Qt's window.
+        return super()._visible() and self.window().isActiveWindow()
+
+    def eventFilter(self, watched, event):
+        if watched is self.window() and event.type() == C.QEvent.ActivationChange:
+            C.QTimer.singleShot(0, self, self.sync_timers)
+        return super().eventFilter(watched, event)
+
+
+def desktop_page(service, view, offset, focus):
+    from .studio_ops import _page, _requests, _session
+
+    agent_desktop.require_current(service.record)
+    tasks = service.mission.tasks()
+    matching = [task for task in tasks if agent_desktop.task_matches(task, view)]
+    requests = _requests(tasks)
+    attention = {item["session"] for item in requests}
+    if focus:
+        pos = next((i for i, task in enumerate(matching) if task["id"] == focus), None)
+        if pos is not None:
+            offset = pos // sources.PAGE_SIZE * sources.PAGE_SIZE
+    if offset >= len(matching):
+        offset = 0
+    sessions = _page(matching, offset, sources.PAGE_SIZE)
+    sessions["items"] = [dict(_session(task), title=(task.get("title") or "")[:256],
+                              mode=task.get("mode"), paused=bool(task.get("paused")),
+                              attention=task["id"] in attention) for task in sessions["items"]]
+    return dict(sessions=sessions, active=sum(task["state"] == "running" for task in tasks),
+                requests={"total": len(requests), "items": []}, ci={"total": 0, "items": []}, workers=[])
+
+
 class CommandWindow(W.QDialog):
-    def __init__(self, parent, mission):
+    def __init__(self, parent, mission, *, desktop_view=None, desktop_record=None):
         super().__init__(parent, objectName="commandWindow")
-        self.setWindowTitle("Agent Command Centre")
+        heading = {"console": "Agent Console", "running": "Running tasks", "queued": "Queued tasks",
+                   "failed": "Failed work"}.get(desktop_view, "Agent Command Centre")
+        self.setWindowTitle(heading)
         self.setStyleSheet(STYLE)
-        self.resize(1170, 710)
+        self.desktop_view = desktop_view
+        self.console = desktop_view == "console"
+        self.filtered = desktop_view in ("console", "running", "queued", "failed")
+        self.resize(1060 if self.console else 1170, 620 if self.console else 710)
         self.route = None
         self.closed = False
         # The background reader owns its task history cache independently of Mission Control.
         self.mission = Mission(mission.repo, mission.image, mission.state_dir)
-        self.local = studio_api.Service(self.mission, allow_private=True, allow_write=True)
+        self.local = (DesktopService(self.mission, desktop_record) if desktop_record else
+                      studio_api.Service(self.mission, allow_private=True, allow_write=True))
         self.remote = self.device = None
         self.board = None
         self.jobs = {}
         self.rows = []
         self.devices = []
         self.offset = 0
+        self.preferences = None
         self.focus_id = None
+        if self.console:
+            self.preferences = C.QSettings("Kazeni", "Agent Console")
+            key = repr((desktop_record["repo"], desktop_record["identity"], desktop_record["state_dir"]))
+            self.selection_key = "selection/" + hashlib.sha256(key.encode(errors="surrogateescape")).hexdigest()
+            self.focus_id = self.preferences.value(self.selection_key, "", type=str) or None
         self.current = None
         self.pending_refresh = False
         layout = W.QVBoxLayout(self)
@@ -94,7 +150,7 @@ class CommandWindow(W.QDialog):
         mark = label()
         mark.setPixmap(icon("orchestration", MINT).pixmap(32, 32))
         header.addWidget(mark)
-        header.addWidget(label("Agent Command Centre", "commandTitle"))
+        header.addWidget(label(heading, "commandTitle"))
         header.addWidget(elided(display_text(mission.repo.name, 50), "muted"), 1)
         self.health = label("Loading project…", "commandState")
         header.addWidget(self.health)
@@ -103,9 +159,12 @@ class CommandWindow(W.QDialog):
         refresh.setAccessibleName("Refresh")
         refresh.setToolTip("Refresh  ·  Ctrl+R")
         header.addWidget(refresh)
-        launch = button("New agent", lambda: self.leave("command", "agent"), "primary")
-        launch.setIcon(icon("plus", "#271d19"))
-        header.addWidget(launch)
+        if desktop_view is None:
+            launch = button("New agent", lambda: self.leave("command", "agent"), "primary")
+            launch.setIcon(icon("plus", "#271d19"))
+            header.addWidget(launch)
+        if self.console:
+            header.addWidget(button("Close", self.reject))
         layout.addLayout(header)
         self.notice = label("", "commandError", True)
         self.notice.hide()
@@ -122,8 +181,15 @@ class CommandWindow(W.QDialog):
                                                       (self.workers, "link", "Workers"))):
             self.tabs.addTab(panel, icon(glyph, active=ACCENT), name)
             self.tabs.setTabToolTip(index, f"{name}  ·  Ctrl+{index + 1}")
-            G.QShortcut(G.QKeySequence(f"Ctrl+{index + 1}"), self,
-                        activated=partial(self.tabs.setCurrentIndex, index))
+            if desktop_view is None:
+                G.QShortcut(G.QKeySequence(f"Ctrl+{index + 1}"), self,
+                            activated=partial(self.tabs.setCurrentIndex, index))
+        if self.filtered:
+            self.tabs.tabBar().hide()
+        elif desktop_view == "approvals":
+            self.tabs.setCurrentWidget(self.inbox)
+            self.tabs.setTabEnabled(3, False)
+            self.switch.hide()
         self.inbox.open_session.connect(self.open_session)
         self.inbox.review_delegation.connect(partial(self.leave, "session"))
         self.inbox.changed.connect(self.refresh)
@@ -152,6 +218,7 @@ class CommandWindow(W.QDialog):
         heading = W.QHBoxLayout()
         heading.addWidget(self.source, 1)
         heading.addWidget(self.switch)
+        self.switch.setVisible(self.desktop_view is None)
         rail.addLayout(heading)
         self.sessions = listing("Sessions on the selected computer")
         self.sessions.currentItemChanged.connect(self._choose)
@@ -176,13 +243,15 @@ class CommandWindow(W.QDialog):
         self.session_name = elided("", "workerHeading")
         self.session_id = label("", "muted")
         self.session_id.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        self.inspect = button("Open session", self._inspect, "compact")
+        inspect_text = {"console": "Open desktop", "failed": "Review session", "running": "Open controls",
+                        "queued": "Open controls"}.get(self.desktop_view, "Open session")
+        self.inspect = button(inspect_text, self._inspect, "compact")
         head.addWidget(self.session_name, 1)
         head.addWidget(self.session_id)
         head.addWidget(self.inspect)
         detail.addLayout(head)
         self.stack = W.QStackedWidget()
-        self.session = SessionPanel(page)
+        self.session = ConsoleSession(page) if self.console else SessionPanel(page)
         self.session.changed.connect(self.refresh)
         self.blank = W.QWidget()
         empty = W.QVBoxLayout(self.blank)
@@ -294,7 +363,9 @@ class CommandWindow(W.QDialog):
     def _read_local(self):
         if "local" not in self.jobs:
             offset = 0 if self.device else self.offset
-            self._submit("local", partial(sources.local_page, self.local, offset, self.focus_id))
+            work = (partial(desktop_page, self.local, self.desktop_view, offset, self.focus_id)
+                    if self.filtered else partial(sources.local_page, self.local, offset, self.focus_id))
+            self._submit("local", work)
 
     def refresh(self):
         if self.closed:
@@ -409,13 +480,16 @@ class CommandWindow(W.QDialog):
         self.pager.hide()
         self.stack.setCurrentWidget(self.blank)
         self.message.setText(message)
-        self.start.setVisible(not self.device and self.board is not None)
+        self.start.setVisible(self.desktop_view is None and not self.device and self.board is not None)
 
     def _display_page(self, page, focus=None):
         rows = page["items"]
         self.offset = page["offset"]
         if not rows:
-            self._empty("No sessions on this worker." if self.device else "Start an agent to follow its work here.")
+            empty = {"console": "No agent conversations in this project.", "running": "No running tasks.",
+                     "queued": "No queued tasks.", "failed": "No failed work."}
+            self._empty(empty.get(self.desktop_view, "No sessions on this worker." if self.device else
+                                  "Start an agent to follow its work here."))
             if self.offset:
                 self.offset = 0
                 self.poll()
@@ -457,6 +531,9 @@ class CommandWindow(W.QDialog):
         self.inspect.setVisible(self.device is None)
         if self.current != row["id"]:
             self.current = row["id"]
+            if self.preferences is not None:
+                self.preferences.setValue(self.selection_key, self.current)
+                self.preferences.sync()
             self.stack.setCurrentWidget(self.session)
             self.session.set_session(self.remote if self.device else self.local, self.current,
                                      worker=self.device["name"] if self.device else None)

@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.55.1](#0551--hardware-and-stability) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
+**[0.56.0](#056--agents-on-the-desktop) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -122,14 +122,14 @@ The first is a desktop computer with an AMD graphics card. Laptop functions such
 
 ### 0.56 · Agents on the desktop
 
-**Proposed.** Bring the existing [setup guide](first-agent.md), [clients](clients.md) and [usage](usage.md) into one panel. The [Omarchy agents panel](https://omarchy.org/manual/ai/) is a reference for setup and model selection.
+**Published as source code.** The [Agents panel](mission.md#agents-panel) shows project activity, approvals and guided setup. The [client guide](clients.md) covers T3 Code, Solenta, Codex CLI and Claude Code. The owner installs each client from its publisher and signs in there. Kazeni can check the exported MCP servers locally. A starter prompt checks the connection from inside the client.
 
-- Offer one guided flow to install a supported tool, sign in, configure MCP and test a disposable VM. Show where Codex, Claude, T3 Code and other integrations run and what each can access.
-- Show running and queued tasks, approvals and available worker slots in the bar. Open the current project conversation in a drop-down console. Show observed usage, estimates, project budgets and provider limits and reset times when reported.
-- Recommend local models using available RAM, VRAM and GPU support. Reserve room for the desktop and guests. Offer large downloads separately. List [shared models](shared-model.md) on approved workers and distinguish remote inference from moving the whole task.
-- Give agents documentation for the installed version, including commands, settings and recovery procedures.
+- The [desktop bar and console](agent-console.md) show current work and local VM capacity. Press **Super+Shift+A** to toggle the conversation.
+- [Local models](local-models.md) recommends a setup based on memory and visible GPUs. Manage the pinned CPU bundle, connect a local API or review [shared model grants](shared-model.md). Larger models require an external inference server.
+- [Usage](usage.md) distinguishes observed tokens, estimated spending, budget reservations and reported provider limits. Missing subscription balances stay unknown.
+- [Installed help](coding.md#installed-help) exposes versioned guides and session permissions through MCP.
 
-**Trial.** Connect a client to a fresh VM, verify where its commands run, inspect an approval and review a patch. Try local inference offline and a shared model with its grant revoked. Check that usage the provider did not report stays unknown.
+**Trials.** The [0.56.0 trials](image-history.md#0560-development-image-30-december-2026) covered local client connections, approvals, patch review, cleanup, offline inference, desktop controls and recovery from an update. We tested shared access with local test identities. Signed-in client sessions, separate GPU workers and physical PCs remain untested.
 
 ### 0.57 · Workspaces and everyday controls
 

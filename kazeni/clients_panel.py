@@ -8,6 +8,15 @@ from PySide6.QtCore import Qt
 from . import clients
 
 
+def scroll_content(layout):
+    scroll = W.QScrollArea(widgetResizable=True, frameShape=W.QFrame.NoFrame)
+    content = W.QWidget(objectName="clientContent")
+    content.setStyleSheet("QWidget#clientContent { background: #131a1c }")
+    scroll.setWidget(content)
+    layout.addWidget(scroll, 1)
+    return W.QVBoxLayout(content)
+
+
 class ClientsPanel(W.QWidget):
     connect_requested = C.Signal(str, str)
     new_requested = C.Signal(str)
@@ -17,9 +26,11 @@ class ClientsPanel(W.QWidget):
     def __init__(self):
         super().__init__()
         layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(28, 28, 28, 28)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout = scroll_content(layout)
+        layout.setContentsMargins(12, 20, 12, 20)
         layout.setSpacing(14)
-        layout.addWidget(self.text("Clients", "heading"))
+        layout.addWidget(self.text("1. Connect a client", "heading"))
         self.launchers = {}
         self.portable = {}
         self.states = {}
@@ -33,57 +44,62 @@ class ClientsPanel(W.QWidget):
             content = W.QVBoxLayout(card)
             self.states[client] = self.text("", "muted")
             content.addWidget(self.states[client])
-            content.addWidget(self.text(clients.SETTINGS[client], "muted"))
-            buttons = W.QHBoxLayout()
-            for title, action in (
+            content.addWidget(self.text(
+                f"Sign in to your provider in {name}. If you install the client now, refresh detection.",
+                "muted"))
+            buttons = W.QGridLayout()
+            for index, (title, action) in enumerate((
                 ("Download page", lambda c=client: self.download(c)),
                 ("Open executable…", lambda c=client: self.open_executable(c)),
                 ("Launch", lambda c=client: self.launch_client(c)),
                 ("Refresh detection", self.detect),
-            ):
+            )):
                 widget = W.QPushButton(title)
                 widget.clicked.connect(lambda checked=False, run=action: run())
-                buttons.addWidget(widget)
+                buttons.addWidget(widget, index // 2, index % 2)
                 if title == "Launch":
                     self.launch_buttons[client] = widget
-            buttons.addStretch()
             content.addLayout(buttons)
             self.client_tabs.addTab(card, name)
         layout.addWidget(self.client_tabs)
-        layout.addWidget(self.text("Coding session", "heading"))
+        layout.addWidget(self.text("2. Choose a temporary VM", "heading"))
+        self.session_help = self.text("", "muted")
+        layout.addWidget(self.session_help)
         self.sessions = W.QComboBox()
         self.sessions.setAccessibleName("Coding session")
         self.sessions.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.sessions.setMinimumContentsLength(24)
         self.sessions.currentIndexChanged.connect(self.update_actions)
         layout.addWidget(self.sessions)
-        controls = W.QHBoxLayout()
-        for client in clients.CLIENTS:
+        controls = W.QGridLayout()
+        for client in clients.NAMES:
             configure = W.QPushButton("Configure MCP", objectName="primary")
             configure.clicked.connect(lambda checked=False, c=client:
                                       self.connect_requested.emit(self.sessions.currentData(), c))
             self.connect_buttons[client] = configure
-            controls.addWidget(configure)
+            controls.addWidget(configure, 0, 0)
             new = W.QPushButton("New coding session…")
             new.clicked.connect(lambda checked=False, c=client: self.new_requested.emit(c))
             self.new_buttons[client] = new
-            controls.addWidget(new)
+            controls.addWidget(new, 0, 1)
         self.manage = W.QPushButton("Manage session")
         self.manage.clicked.connect(lambda: self.session_requested.emit(self.sessions.currentData()))
-        controls.addWidget(self.manage)
+        controls.addWidget(self.manage, 1, 0)
         self.end = W.QPushButton("Cancel VM…")
         self.end.setToolTip("Stop the VM and end its guest access. Unexported changes will be lost.")
         self.end.clicked.connect(lambda: self.end_requested.emit(self.sessions.currentData()))
-        controls.addWidget(self.end)
-        controls.addStretch()
+        controls.addWidget(self.end, 1, 1)
         layout.addLayout(controls)
         layout.addWidget(self.text(
-            "The client runs on this host. Review its shell, file and worktree settings before "
-            "starting a thread. Remove the MCP entries in the client to disconnect.", "muted"))
+            "The client, provider sign-in and the MCP server run on this host. Kazeni’s guest "
+            "tools access the VM’s checkout and run commands inside the VM. The client’s own "
+            "shell, file and worktree tools keep their host access. Review those settings "
+            "before starting a thread.", "muted"))
         self.feedback = self.text("", "muted")
         layout.addWidget(self.feedback)
         layout.addStretch()
-        self.project = self.eligible = None
+        self.project = None
+        self.eligible = None
         self.client_tabs.currentChanged.connect(self.update_actions)
         self.set_tasks(None, [])
 
@@ -94,15 +110,18 @@ class ClientsPanel(W.QWidget):
         return widget
 
     def detect(self):
-        for client in clients.CLIENTS:
+        for client in clients.NAMES:
             portable = self.portable.get(client)
             if portable and portable.is_file() and os.access(portable, os.X_OK):
-                launcher = (str(portable), ())
+                launcher = (clients.terminal_launcher(portable) if client in clients.TERMINAL_CLIENTS
+                            else (str(portable), ()))
                 state = f"Portable executable selected · {portable.name}"
             else:
                 launcher = clients.launcher(client)
                 state = ("Local launcher detected" if launcher else
-                         "No launcher detected. You can open a portable executable.")
+                         "No launcher detected. Download the client or open a trusted portable executable.")
+            if client in clients.TERMINAL_CLIENTS and not launcher:
+                state = "Install the CLI and a terminal (foot), then refresh detection."
             self.launchers[client] = launcher
             self.launch_buttons[client].setEnabled(bool(launcher))
             self.states[client].setText(state)
@@ -132,17 +151,24 @@ class ClientsPanel(W.QWidget):
 
     def update_actions(self):
         available = self.sessions.currentData() is not None
+        if self.project is None:
+            help_text = "Open a project in Mission Control to choose or create a coding VM."
+        elif available:
+            help_text = "Select a manual coding session, then configure its MCP export."
+        else:
+            help_text = "Choose New coding session… to review and start a VM for this project."
+        self.session_help.setText(help_text)
         self.manage.setEnabled(available)
         self.end.setEnabled(available)
-        selected = clients.CLIENTS[self.client_tabs.currentIndex()]
-        for client in clients.CLIENTS:
+        selected = tuple(clients.NAMES)[self.client_tabs.currentIndex()]
+        for client in clients.NAMES:
             self.connect_buttons[client].setEnabled(available)
             self.connect_buttons[client].setVisible(client == selected)
             self.new_buttons[client].setEnabled(self.project is not None)
             self.new_buttons[client].setVisible(client == selected)
 
     def select_client(self, name):
-        self.client_tabs.setCurrentIndex(clients.CLIENTS.index(name))
+        self.client_tabs.setCurrentIndex(tuple(clients.NAMES).index(name))
         configure = self.connect_buttons[name]
         (configure if configure.isEnabled() else self.new_buttons[name]).setFocus()
 
@@ -187,13 +213,18 @@ class Connect(W.QDialog):
         self.checking = False
         self.setWindowTitle("Connect coding client")
         self.resize(690, 590)
-        layout = W.QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
+        outer = W.QVBoxLayout(self)
+        outer.setContentsMargins(8, 10, 8, 10)
+        layout = scroll_content(outer)
         text = ClientsPanel.text
-        layout.addWidget(text("Connect your MCP client", "heading"))
+        layout.addWidget(text("3. Export and verify MCP" if task_id else "Connect your MCP client", "heading"))
         if task_id:
-            layout.addWidget(text(f"{self.mission.repo.name}  ·  Session {task_id}", "muted"))
-        layout.addWidget(text("Kazeni's server can read the guest checkout and run commands in the VM.",
+            layout.addWidget(text(f"Repository {self.mission.repo}\nSession {task_id}", "muted"))
+            layout.addWidget(text(
+                "Guest tools are scoped to this repository and session for the VM’s existing lease. "
+                "The client and its own tools keep their host access. Use a fresh export for a new VM.",
+                "muted"))
+        layout.addWidget(text("Kazeni’s guest tools can read the guest checkout and run commands in the VM.",
                               "muted"))
         self.client = W.QComboBox()
         self.client.setAccessibleName("Coding client")
@@ -208,14 +239,19 @@ class Connect(W.QDialog):
         layout.addWidget(self.input)
         if task_id:
             layout.addWidget(self.ci)
+            layout.addWidget(text(
+                "Keyboard and mouse access and project-wide CI are optional. CI exposes a separate "
+                "read-only server for this repository’s runs, logs and artifacts. Remove its entry "
+                "in the client to disconnect it after the VM ends.", "muted"))
         self.code = W.QPlainTextEdit(objectName="code", readOnly=True)
         self.code.setAccessibleName("MCP configuration")
+        self.code.setMinimumHeight(100)
         layout.addWidget(self.code, 1)
         self.instructions = text("", "muted")
         if task_id:
             layout.addWidget(self.instructions)
         self.check_button = W.QPushButton("Test local MCP")
-        self.check_button.setToolTip("Verify the exported commands and permissions locally.")
+        self.check_button.setToolTip("Start the exported servers and check their MCP handshake and tool scope.")
         self.check_button.clicked.connect(self.check)
         self.handoff_button = W.QPushButton("Copy starter prompt")
         self.handoff_button.clicked.connect(self.copy_handoff)
@@ -224,12 +260,18 @@ class Connect(W.QDialog):
         self.status = text("", "muted")
         self.feedback = text("", "muted")
         if task_id:
-            actions = W.QHBoxLayout()
-            for widget in (self.check_button, self.handoff_button, self.launch_button):
-                actions.addWidget(widget)
-            actions.addStretch()
+            actions = W.QGridLayout()
+            actions.addWidget(self.check_button, 0, 0)
+            actions.addWidget(self.handoff_button, 0, 1)
+            actions.addWidget(self.launch_button, 1, 0, 1, 2)
             layout.addLayout(actions)
             layout.addWidget(self.status)
+            layout.addWidget(text(
+                "Verify in the client after importing the configuration. In a new agent session "
+                "or thread, paste the starter prompt and check that list_tasks returns only the "
+                "session above. When the VM is running, confirm guest_exec runs git status --short "
+                "in its checkout. Disable or remove the MCP entries in the client to disconnect.",
+                "muted"))
         layout.addWidget(self.feedback)
         self.copy_button = W.QPushButton("Copy configuration", objectName="primary")
         self.copy_button.clicked.connect(self.copy)
@@ -242,7 +284,7 @@ class Connect(W.QDialog):
         for widget in (close, self.save_button, self.copy_button):
             widget.setAutoDefault(False)
             actions.addWidget(widget)
-        layout.addLayout(actions)
+        outer.addLayout(actions)
         self.input.toggled.connect(self.update_export)
         self.client.currentIndexChanged.connect(self.update_export)
         self.ci.toggled.connect(self.update_export)
@@ -251,9 +293,11 @@ class Connect(W.QDialog):
     def update_export(self):
         self.revision += 1
         client = self.client.currentData()
+        self.format = "TOML" if client == "codex" else "JSON"
+        self.save_button.setText(f"Save {self.format}…")
         self.instructions.setText(clients.SETUP[client] if self.task_id else "")
         self.launch_button.setText(f"Launch {clients.NAMES[client]}")
-        self.status.setText("Run the starter prompt inside the client to confirm its connection.")
+        self.status.setText("Local MCP check pending. Verify the external client separately.")
         self.feedback.clear()
         try:
             value = (clients.config(self.mission, self.task_id, client, self.input.isChecked(),
@@ -276,7 +320,7 @@ class Connect(W.QDialog):
         allow_input, with_ci = self.input.isChecked(), self.ci.isChecked()
         self.checking = True
         self.check_button.setEnabled(False)
-        self.status.setText("Testing the exported MCP commands…")
+        self.status.setText("Checking the exported MCP commands locally…")
         result = _PreflightResult()
         result.done.connect(self.checked, Qt.QueuedConnection)
 
@@ -301,12 +345,12 @@ class Connect(W.QDialog):
         if error:
             self.status.setText(f"Local MCP check failed · {error}")
             return
-        status = f"Local MCP verified · VM {state}."
+        status = f"Local MCP handshake and tool scope verified · VM {state}."
         if self.ci.isChecked():
             status += " Read-only project CI verified."
         if state != "running":
             status += " Wait for the VM to run before using guest tools."
-        self.status.setText(status)
+        self.status.setText(f"{status} External client verification is a separate step.")
 
     def copy(self):
         W.QApplication.clipboard().setText(self.code.toPlainText())
@@ -323,8 +367,9 @@ class Connect(W.QDialog):
         self.feedback.setText(self.parent().clients_panel.launch_client(self.client.currentData()))
 
     def save(self):
+        ext = self.format.lower()
         path, _ = W.QFileDialog.getSaveFileName(
-            self, "Save MCP configuration", "kazeni-mcp.json", "JSON files (*.json)")
+            self, "Save MCP configuration", f"kazeni-mcp.{ext}", f"{self.format} files (*.{ext})")
         if not path:
             return
         target = C.QSaveFile(path)

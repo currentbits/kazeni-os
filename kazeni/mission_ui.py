@@ -9,7 +9,7 @@ import time
 from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
 from PySide6.QtCore import Qt
 
-from . import agent, device, fleet, hibernate, providers, vault
+from . import agent, clients, device, fleet, hibernate, providers, vault
 from .notifications import KitsuNotifications
 from .agent_panel import AgentPanel
 from .approvals_panel import ApprovalsPanel
@@ -815,9 +815,12 @@ class Window(W.QMainWindow):
         layout = W.QHBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
+        navigation_scroll = W.QScrollArea(widgetResizable=True, frameShape=W.QFrame.NoFrame)
+        navigation_scroll.setFixedWidth(264)
+        navigation_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         sidebar = W.QWidget(objectName="sidebar")
-        sidebar.setFixedWidth(264)
-        layout.addWidget(sidebar)
+        navigation_scroll.setWidget(sidebar)
+        layout.addWidget(navigation_scroll)
         side = column(sidebar, 18, 7)
         logo = label()
         mark = G.QPixmap()
@@ -840,6 +843,10 @@ class Window(W.QMainWindow):
                                         "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
         self.centre = None
         side.addWidget(self.centre_button)
+        self.agents_button = navigation("Agents", self.show_agents,
+                                        "M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4")
+        self.agents_hub = None
+        side.addWidget(self.agents_button)
         self.operations = navigation("Command Centre", self.show_command,
                                      "M3 12h4l3-8 4 16 3-8h4", checkable=False)
         side.addWidget(self.operations)
@@ -863,6 +870,8 @@ class Window(W.QMainWindow):
         self.clients_button = navigation("Clients", self.show_clients,
                                          "M9 8H6a4 4 0 0 0 0 8h3 M15 8h3a4 4 0 0 1 0 8h-3 M8 12h8")
         side.addWidget(self.clients_button)
+        self.page_buttons = (self.centre_button, self.agents_button, self.overview, self.workspace_button,
+                             self.inbox_button, self.workers_button, self.clients_button)
         side.addSpacing(4)
         self.count = label("SESSIONS", "caption")
         side.addWidget(self.count)
@@ -1030,10 +1039,16 @@ class Window(W.QMainWindow):
         self.clear_previews()
         self.workspaces.set_mission(None)
         self.tasks = {}
+        self.activity_available = False
+        if self.agents_hub is not None:
+            self.agents_hub.set_tasks(None)
+            self.agents_hub.scroll.verticalScrollBar().setValue(0)
         for task_id in tuple(self.inbox.busy):
             self.inbox.set_busy(task_id, False)
         self.inbox.set_tasks([])
         self.mission = mission
+        from .agent_desktop import activate
+        activate(mission)
         if self.centre is not None:
             self.centre.set_mission(None)
             self.centre.set_mission(mission)
@@ -1120,6 +1135,8 @@ class Window(W.QMainWindow):
             self.show_centre()
             self.centre.chat.input.setFocus()
             self.centre.scroll.ensureWidgetVisible(self.centre.chat.input)
+        elif command == "agents":
+            self.show_agents()
         elif command == "command":
             self.show_command()
         elif command == "operations":
@@ -1140,6 +1157,8 @@ class Window(W.QMainWindow):
             self.show_remote_workflow()
         elif command == "discover":
             self.show_discovery()
+        elif command == "local-models":
+            self.show_models(local=True)
         elif command == "models":
             self.show_models()
         elif command == "remote-fleet":
@@ -1148,7 +1167,7 @@ class Window(W.QMainWindow):
             self.first_agent()
         elif command == "schedules":
             self.show_schedules()
-        elif command in ("t3", "solenta"):
+        elif command in clients.NAMES:
             self.show_clients()
             self.clients_panel.select_client(command)
         elif command in ("agent", "fleet", "manual"):
@@ -1257,6 +1276,16 @@ class Window(W.QMainWindow):
         self.show_page(self.centre_button, self.centre)
         self.centre.set_tasks(list(self.tasks.values()))
 
+    def show_agents(self):
+        if self.agents_hub is None:
+            from .agents_hub import AgentsHub
+            self.agents_hub = AgentsHub(self.pages)
+            self.pages.addWidget(self.agents_hub)
+            self.agents_hub.command.connect(self.open_command)
+            self.agents_hub.open_task.connect(self.select)
+        self.show_page(self.agents_button, self.agents_hub)
+        self.agents_hub.set_tasks(self.tasks.values() if self.activity_available else None)
+
     def first_agent(self):
         from .first_agent import FirstAgent
         if not self.new.isEnabled():
@@ -1346,7 +1375,7 @@ class Window(W.QMainWindow):
             self.create(team=True, workspace_id=workspace_id, workflow=editor.workflow)
         editor.deleteLater()
 
-    def create(self, *, team=False, manual=False, client=None, workspace_id=None, workflow=None, shared=None):
+    def create(self, *, team=False, manual=False, client=None, workspace_id=None, workflow=None, shared=None, local=None):
         if not self.new.isEnabled():
             return
         mission = self.mission
@@ -1357,6 +1386,17 @@ class Window(W.QMainWindow):
         except (ValueError, LookupError, OSError) as exc:
             self.failure(str(exc))
             return
+        if local:
+            index = dialog.provider.findData(local["provider"])
+            if index < 0:
+                dialog.deleteLater()
+                self.failure("Model unavailable. Check the local model again.")
+                return
+            dialog.provider.setCurrentIndex(index)
+            if local["provider"] == "local":
+                dialog.endpoint.setText(local["endpoint"])
+            dialog.model.setCurrentText(local["model"])
+            dialog.prompt.setFocus()
         if shared:
             dialog.provider.setCurrentIndex(dialog.provider.findData("peer"))
             index = dialog.peer.findText(shared["endpoint"])
@@ -1385,7 +1425,7 @@ class Window(W.QMainWindow):
                 dialog.explanation.setText("Commands run in a new disposable VM. Only committed files are included.")
             if client:
                 dialog.mode.setEnabled(False)
-                dialog.setWindowTitle("New session for " + ("T3 Code" if client == "t3" else "Solenta"))
+                dialog.setWindowTitle("New session for " + clients.NAMES[client])
         if dialog.exec() and mission is self.mission:
             mode = "fleet" if team else dialog.mode.currentData()
             if shared and "route" in shared:
@@ -1819,8 +1859,7 @@ class Window(W.QMainWindow):
             self.failure(str(exc))
 
     def show_page(self, button, page):
-        for target in (self.centre_button, self.overview, self.workspace_button, self.inbox_button,
-                       self.workers_button, self.clients_button):
+        for target in self.page_buttons:
             target.setChecked(target is button)
         with C.QSignalBlocker(self.sessions):
             self.sessions.setCurrentRow(-1)
@@ -1902,10 +1941,11 @@ class Window(W.QMainWindow):
         dialog.exec()
         dialog.deleteLater()
 
-    def show_models(self):
-        from .model_manager import ModelManager
+    def show_models(self, *, local=False):
+        from .model_manager import LocalModelManager, ModelManager
         mission = self.mission
-        dialog = ModelManager(self, mission)
+        manager = LocalModelManager if local else ModelManager
+        dialog = manager(self, mission)
         accepted = dialog.exec()
         selection = dialog.selection
         dialog.deleteLater()
@@ -1913,7 +1953,10 @@ class Window(W.QMainWindow):
             if self.workers_button.isChecked():
                 self.workers.refresh()
             if accepted and selection:
-                self.create(shared=selection)
+                if selection["provider"] == "peer":
+                    self.create(shared=selection)
+                else:
+                    self.create(local=selection)
 
     def show_fleet_dashboard(self):
         from .fleet_dashboard import FleetDashboard
@@ -1970,12 +2013,8 @@ class Window(W.QMainWindow):
         self.show_page(self.clients_button, self.clients_panel)
 
     def select(self, task_id):
-        self.centre_button.setChecked(False)
-        self.workspace_button.setChecked(False)
-        self.inbox_button.setChecked(False)
-        self.clients_button.setChecked(False)
-        self.overview.setChecked(False)
-        self.workers_button.setChecked(False)
+        for target in self.page_buttons:
+            target.setChecked(False)
         self.current = task_id if task_id in self.tasks else None
         self.interact.setChecked(False)
         self.toggle_input()
@@ -2032,6 +2071,9 @@ class Window(W.QMainWindow):
         try:
             tasks = self.mission.tasks()
         except (ValueError, OSError, LookupError) as exc:
+            self.activity_available = False
+            if self.agents_hub is not None:
+                self.agents_hub.set_tasks(None)
             self.clear_previews()
             self.fleet.set_fleet([], {}, {})
             self.inbox.set_tasks([])
@@ -2051,6 +2093,7 @@ class Window(W.QMainWindow):
             return
         self.tabs.setEnabled(True)
         self.connect_agent.setDisabled(False)
+        self.activity_available = True
         self.tasks = {task["id"]: task for task in tasks}
         if self.studio is not None and self.studio.mission is self.mission:
             self.studio.update_tasks(tasks)
@@ -2074,15 +2117,14 @@ class Window(W.QMainWindow):
                 item.setData(Qt.UserRole, task)
                 item.setToolTip(escape(name(task)) + "\n" + task["id"])
                 self.sessions.addItem(item)
-            self.sessions.setCurrentRow(list(self.tasks).index(self.current)
-                                        if self.current in self.tasks and not self.overview.isChecked()
-                                        and not self.workers_button.isChecked()
-                                        and not self.inbox_button.isChecked()
-                                        and not self.workspace_button.isChecked()
-                                        and not self.centre_button.isChecked()
-                                        and not self.clients_button.isChecked() else -1)
+            in_session = self.current in self.tasks and not any(b.isChecked() for b in self.page_buttons)
+            self.sessions.setCurrentRow(list(self.tasks).index(self.current) if in_session else -1)
             self.sessions.blockSignals(False)
             self.count.setText(f"SESSIONS    {len(tasks)}")
+        if self.agents_button.isChecked():
+            self.agents_hub.set_tasks(tasks)
+            self.render()
+            return
         if self.centre_button.isChecked():
             self.centre.set_tasks(tasks)
             self.render()
@@ -2168,11 +2210,10 @@ class Window(W.QMainWindow):
         self.new.setDisabled(opening)
         self.welcome_new.setDisabled(opening)
         self.repo.setDisabled(opening or (self.mission, None, "schedule") in self.jobs)
-        if any(b.isChecked() for b in (self.centre_button, self.clients_button, self.workers_button,
-                                        self.inbox_button, self.workspace_button)):
-            return
         if self.overview.isChecked():
             self.render_previews()
+            return
+        if any(b.isChecked() for b in self.page_buttons):
             return
         task = self.tasks.get(self.current)
         self.pages.setCurrentIndex(int(bool(task)))

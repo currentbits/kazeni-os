@@ -7,18 +7,27 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 
 from . import mcp
 from .controller import ROOT
 from .mission import Mission
 
 
-NAMES = {"t3": "T3 Code", "solenta": "Solenta"}
-CLIENTS = tuple(NAMES)
-DOWNLOADS = {"t3": "https://t3.codes/download", "solenta": "https://solenta.app/#download"}
+# Only the desktop clients support persistent Studio connection profiles.
+CLIENTS = ("t3", "solenta")
+TERMINAL_CLIENTS = ("codex", "claude")
+NAMES = {"t3": "T3 Code", "solenta": "Solenta", "codex": "Codex", "claude": "Claude Code"}
+DOWNLOADS = {"t3": "https://t3.codes/download", "solenta": "https://solenta.app/#download",
+             "codex": "https://developers.openai.com/codex/cli/",
+             "claude": "https://code.claude.com/docs/en/setup"}
 SETTINGS = {"t3": "Settings → Tools → project MCP servers",
             "solenta": "Settings → Skills & MCP → MCP servers"}
 SETUP = {
+    "codex": "Merge the TOML tables into ~/.codex/config.toml without replacing other settings. "
+             "Restart Codex and check /mcp. Remove the tables when done. They apply across projects.",
+    "claude": "Save the JSON outside your checkout. From a trusted directory run "
+              "claude --strict-mcp-config --mcp-config /absolute/path/kazeni-mcp.json and check /mcp.",
     "t3": "In Settings → Tools, select this project and add a local command server for each "
           "MCP entry. Use its exported command and args. Start a new MCP-capable agent session.",
     "solenta": "In Settings → Skills & MCP, add a local command server for each MCP entry. "
@@ -36,8 +45,16 @@ class PreflightError(ValueError):
     """A local MCP check failed with a message suitable for Mission Control."""
 
 
+def terminal_launcher(executable):
+    terminal = shutil.which("foot") or shutil.which("x-terminal-emulator")
+    return (terminal, ("-e", str(Path(executable).absolute()))) if terminal else None
+
+
 def launcher(client):
     """Find a registered desktop application or a known local executable."""
+    if client in TERMINAL_CLIENTS:
+        executable = shutil.which(client)
+        return terminal_launcher(executable) if executable else None
     config_home = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
     system_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
     gio = shutil.which("gio")
@@ -60,7 +77,7 @@ def launcher(client):
 
 def config(mission, task_id, client, allow_input=False, *, with_ci=False):
     """Render a task-scoped coding connection and optional read-only CI access."""
-    if client not in CLIENTS:
+    if client not in NAMES:
         raise ValueError(f"Unknown coding client: {client}")
     servers = json.loads(mission.mcp_config(task_id, allow_input))["mcpServers"]
     if with_ci:
@@ -73,6 +90,13 @@ def config(mission, task_id, client, allow_input=False, *, with_ci=False):
             "args": ["-c", 'cd -- "$1" && shift && exec "$@"', "kazeni-ci",
                      str(ROOT), sys.executable, "-m", "kazeni", *ci_args],
         }
+    if client == "codex":
+        # JSON string/array literals also work in TOML with literal Unicode and escaped DEL.
+        def literal(value):
+            return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+        return "\n\n".join(f"[mcp_servers.{name}]\ncommand = {literal(server['command'])}\n"
+                            f"args = {literal(server['args'])}" for name, server in servers.items())
     if client == "solenta":
         return json.dumps([{"name": name, "transport": "stdio", **server}
                            for name, server in servers.items()], indent=2)
@@ -134,7 +158,7 @@ def _inspect_server(name, spec, task_id, timeout):
 
         try:
             send("initialize", 1, protocolVersion=mcp.PROTOCOL_VERSIONS[0], capabilities={},
-                 clientInfo={"name": "Kazeni Mission Control", "version": "0.55.1"})
+                 clientInfo={"name": "Kazeni Mission Control", "version": "0.56.0"})
             initialized = reply(1)
             info = initialized.get("serverInfo")
             if (initialized.get("protocolVersion") != mcp.PROTOCOL_VERSIONS[0]
@@ -165,8 +189,12 @@ def _inspect_server(name, spec, task_id, timeout):
 def preflight(mission, task_id, client, *, allow_input=False, with_ci=False, timeout=5):
     """Run the generated commands and verify the selected MCP task and tool grants."""
     rendered = config(mission, task_id, client, allow_input, with_ci=with_ci)
-    data = json.loads(rendered)
-    servers = data["mcpServers"] if client == "t3" else {item["name"]: item for item in data}
+    if client == "codex":
+        servers = tomllib.loads(rendered)["mcp_servers"]
+    elif client == "solenta":
+        servers = {item["name"]: item for item in json.loads(rendered)}
+    else:
+        servers = json.loads(rendered)["mcpServers"]
     expected = {"kazeni", "kazeni-ci"} if with_ci else {"kazeni"}
     if servers.keys() != expected:
         raise PreflightError("The export contains unexpected MCP servers.")
@@ -194,8 +222,8 @@ def preflight(mission, task_id, client, *, allow_input=False, with_ci=False, tim
 
 
 def configure(commands):
-    clients = commands.add_parser("clients", help="export T3 Code or Solenta MCP settings")
-    clients.add_argument("client", choices=CLIENTS)
+    clients = commands.add_parser("clients", help="export task-scoped MCP settings for coding clients")
+    clients.add_argument("client", choices=NAMES)
     clients.add_argument("task", help="existing coding task ID")
     clients.add_argument("--state-dir", type=Path)
     clients.add_argument("--allow-input", action="store_true", help="enable guest keyboard and mouse tools")

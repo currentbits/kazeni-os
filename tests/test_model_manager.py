@@ -173,3 +173,43 @@ class ModelManagerTests(ModelsFixture):
         self.assertTrue(dialog.isVisible())
         self.assertFalse(dialog.launch.isEnabled())
         self.assertIsNone(dialog.selection)
+
+
+@unittest.skipIf(ModelManager is None, "Install PySide6 to run the model manager tests")
+class LocalModelManagerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = application()
+
+    def test_install_and_api_lookup_require_owner_actions(self):
+        from kazeni.model_manager import LocalModelManager
+
+        with patch("kazeni.model_manager.model_install.install") as install, \
+                patch("kazeni.model_manager.providers.local_models", return_value=["test-model"]) as list_models, \
+                patch("kazeni.model_manager.device.available", return_value=False), \
+                patch("kazeni.model_manager.confirm", return_value=False) as confirm:
+            dialog = LocalModelManager(None)
+            self.addCleanup(dialog.deleteLater)
+            install.assert_not_called()
+            list_models.assert_not_called()
+            dialog.install_bundle()
+            confirm.assert_called_once()
+            install.assert_not_called()
+            dialog.endpoint.setText("http://localhost:11434/v1/")
+            dialog.api_check.click()
+            deadline = time.monotonic() + 3
+            while dialog.job is not None and time.monotonic() < deadline:
+                QTest.qWait(20)
+            list_models.assert_called_once_with("http://localhost:11434/v1/")
+            self.assertTrue(dialog.api_button.isEnabled())
+            dialog.api_button.click()
+            self.assertEqual(dialog.selection,
+                             dict(provider="local", endpoint="http://127.0.0.1:11434/v1", model="test-model"))
+
+    def test_recommendation_reserves_desktop_vm_and_live_headroom(self):
+        from kazeni.model_manager import model_headroom
+
+        with patch("kazeni.model_manager.scheduler.total_mib", return_value=16 * 1024), \
+                patch("kazeni.model_manager.scheduler.available_mib", return_value=6 * 1024), \
+                patch("kazeni.model_manager.scheduler.cgroup", return_value=None):
+            self.assertEqual(model_headroom(), (6 * 1024, 2 * 1024))

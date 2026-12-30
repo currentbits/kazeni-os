@@ -34,6 +34,8 @@ Item {
             "close": "m6 6 12 12M6 18 18 6",
             "check": "m4 12 5 5 11-11",
             "pause": "M8 5v14M16 5v14",
+            "clock": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2",
+            "alert": "M12 3 2 21h20L12 3z M12 9v5m0 3h.1",
             "play": "M7 5v14l12-7z",
             "app": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
             "logout": "M15 4h3q2 0 2 2v12q0 2-2 2h-3M10 8l-4 4 4 4M6 12h10",

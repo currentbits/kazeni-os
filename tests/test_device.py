@@ -48,7 +48,7 @@ class DeviceTests(unittest.TestCase):
 
     def test_model_stops_even_when_agent_raises(self):
         with patch("kazeni.device.subprocess.Popen") as start, patch("kazeni.device.ready", return_value=True), \
-                patch("kazeni.device.vm.stop") as stop:
+                patch("kazeni.device.model_install.verify"), patch("kazeni.device.vm.stop") as stop:
             with self.assertRaisesRegex(RuntimeError, "interrupted"):
                 with device.serve() as path:
                     self.assertTrue(path.parent.is_dir())

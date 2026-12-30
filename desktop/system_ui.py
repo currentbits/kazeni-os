@@ -56,6 +56,7 @@ QSlider::handle:horizontal { width: 16px; margin: -5px 0; border-radius: 8px; ba
 """
 ASSETS = Path("/usr/share/kazeni/assets")
 ICONS = {
+    "Agents": "M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4",
     "Printers": "M6 9V2h12v7 M6 18H3V9h18v9h-3 M6 15h12v7H6z M16 12h2",
     "Firewall": "M12 2l9 4v6q0 6-9 10-9-4-9-10V6z M8 12l3 3 5-6",
     "Wi-Fi": "M2 8q10-9 20 0 M5 12q7-6 14 0 M8 16q4-3 8 0 M12 20h.1",
@@ -225,6 +226,7 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         self.build_shortcuts()
         self.build_input()
         self.build_startup()
+        self.build_agents()
         self.build_firewall()
         self.build_printers()
         self.build_appearance()
@@ -308,6 +310,24 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
             refresh()
 
         self.query(args, completed)
+
+    def build_agents(self):
+        page = self.page("Agents", "Agents", "Choose a Git project when Mission Control opens. "
+                         "Opening a page does not start a virtual machine.", lambda: None)
+        for title, detail, action, command in (
+            ("Agent setup", "Connect a model or use a client such as T3 Code. Kazeni runs guest tools "
+             "in a temporary VM. Your client can also have its own tools on this computer.",
+             "Open Agents", "agents"),
+            ("Access", "Manage connected devices and review the permissions granted to each one.",
+             "Open Kazeni Connect", "connect"),
+            ("Usage", "Review VM time, reported tokens and estimated costs for the project.",
+             "View usage", "usage"),
+        ):
+            card = self.card(page, title)
+            card.addWidget(label(detail))
+            self.button(card, action, lambda checked=False, key=command:
+                        self.detached("/usr/local/bin/kazeni-mission", "--open", key))
+        page.addStretch()
 
     def build_wifi(self):
         page = self.page("Wi-Fi", "Wi-Fi", "Connect to a nearby network or manage saved profiles.",

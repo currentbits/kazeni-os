@@ -108,6 +108,8 @@ kind: inner
   <div class="wrap">
     <h2>Bring the agent you already use</h2>
     <p class="intro">Mission Control has a built-in coding agent. You can also connect another one, or write your own script. MCP, HTTP and the command line lead to the same sessions and the same CI runs.</p>
+    <p>Choose your project and open <strong>Agents</strong> in Mission Control. The <a href="{{file docs/clients.md}}">setup guide</a> walks you through connecting T3 Code, Solenta, Codex CLI or Claude Code to one virtual machine. You decide whether to allow keyboard and mouse control or access to project CI.</p>
+    <p>For the built-in agent, <a href="{{file docs/local-models.md}}">Local models</a> checks what your computer can run and helps you install an offline model. Open <a href="{{file docs/usage.md}}">Usage</a> to review token counts, estimated costs and project budgets.</p>
     <dl class="commands">
       <div><dt>MCP</dt><dd><p>Lend an agent a virtual machine for fifteen minutes.</p><pre tabindex="0"><code>python3 -m kazeni --repo ~/tides \
   mcp --allow-code --lease 900</code></pre></dd></div>

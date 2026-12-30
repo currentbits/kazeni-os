@@ -1,10 +1,12 @@
 from decimal import Decimal
+from email.message import Message
 import json
 import os
 from pathlib import Path
 import tempfile
 import time
 from types import SimpleNamespace
+from urllib.error import HTTPError
 import unittest
 from unittest.mock import patch
 
@@ -43,6 +45,38 @@ class UsageTests(unittest.TestCase):
         self.assertEqual(counts["input"], None)
         self.assertEqual(counts["output"], 0)
 
+    def test_hosted_response_headers_record_only_reported_rate_fields(self):
+        headers = Message()
+        headers["X-RateLimit-Limit-Requests"] = "60"
+        headers["X-RateLimit-Remaining-Requests"] = "0"
+        headers["X-RateLimit-Reset-Requests"] = "1m2.5s"
+        headers["X-RateLimit-Remaining-Tokens"] = "secret-value"
+        headers["Authorization"] = "secret-value"
+        headers["Retry-After"] = "8"
+        error = HTTPError(providers.OPENAI_URL, 429, "Rate limited", headers, None)
+        with (patch.object(providers, "build_opener") as opener,
+              patch.object(providers.time, "time", return_value=1000),
+              self.assertRaises(providers.TransientProviderError) as failed):
+            opener.return_value.open.side_effect = error
+            providers.complete("openai", "demo", [], [], key="test")
+        self.assertEqual(failed.exception.retry_after, 8)
+        self.assertEqual(failed.exception.rate_limits, {
+            "observed_at": 1000, "buckets": {"requests": {"limit": 60, "remaining": 0, "reset": 1062.5}},
+        })
+
+    def test_anthropic_reset_requires_an_explicit_time_zone(self):
+        limits = providers._rate_limits("anthropic", {
+            "anthropic-ratelimit-input-tokens-reset": "2026-01-01T10:00:00+02:00",
+            "anthropic-ratelimit-output-tokens-reset": "2026-01-01T10:00:00",
+            "anthropic-ratelimit-output-tokens-limit": "1000",
+            "anthropic-workspace-id": "private",
+        }, 1)
+        self.assertEqual(limits["buckets"], {
+            "input-tokens": {"reset": 1767254400},
+            "output-tokens": {"limit": 1000},
+        })
+        self.assertIsNone(providers._rate_limits("openai", {"Retry-After": "9"}, 1))
+
     def test_observed_attempt_recorded_even_when_vm_stops_after_provider_reply(self):
         run = {"provider": "openai", "model": "demo", "prompt": "Do work", "state": "waiting",
                "step": 0, "limit": 4, "events": []}
@@ -50,13 +84,14 @@ class UsageTests(unittest.TestCase):
         worker = agent.Agent(owner, "test", run, {})
         reply = {"text": "finished", "calls": [], "usage": {
             "input": 100, "output": 12, "pricing": {"input": 100, "output": 12, "cached": 0},
-        }}
+        }, "rate_limits": {"observed_at": 1000, "buckets": {"requests": {"remaining": 5}}}}
         with (patch.object(worker, "ready", side_effect=[{"expires_at": time.time() + 10},
                                                         agent.Stop("Owner stopped the VM.")]),
               patch.object(worker, "infer", return_value=reply)):
             worker.run()
         record = json.loads((self.root / "agent.json").read_text())
         self.assertEqual((record["state"], record["model_usage"]), ("stopped", [reply["usage"]]))
+        self.assertEqual(record["rate_limits"], reply["rate_limits"])
 
     def test_missing_and_complete_usage_exclude_unpriced_categories(self):
         counts = providers._token_usage("anthropic", {
@@ -81,6 +116,10 @@ class UsageTests(unittest.TestCase):
         self.assertEqual((totals["seconds"], totals["input"], totals["output"]), (160, 150, 50))
         self.assertEqual((totals["attempts"], totals["input_reported"], totals["priced"]), (6, 1, 0))
         self.assertEqual(totals["cost"], Decimal("0.002"))
+        self.assertEqual((totals["cached"], totals["cached_reported"]), (20, 1))
+        grouped = usage.by_provider(rows)
+        self.assertEqual((grouped["anthropic"]["cost"], grouped["anthropic"]["seconds"]), (Decimal("0.002"), 120))
+        self.assertIsNone(grouped["openai"]["cached"])
         usage.save_prices(self.mission, "anthropic", "demo", {})
         self.assertEqual(set(usage.load_prices(self.mission)), {("openai", "demo")})
         with self.assertRaises(ValueError):
@@ -133,6 +172,15 @@ class UsageDialogTests(unittest.TestCase):
         self.assertEqual(prices.result(), W.QDialog.Accepted)
         dialog.refresh()
         self.assertEqual(dialog.table.item(0, 6).text(), "$0.008 *")
+        self.assertEqual(dialog.table.item(0, 7).text(), "100 †")
+        self.assertEqual(dialog.providers.item(0, 5).text(), "$0.008 *")
+        self.assertEqual(dialog.rates.item(0, 2).text(), "Unknown")
+        run["rate_limits"] = {"observed_at": 1000, "buckets": {"requests": {"remaining": 0, "reset": 1001}}}
+        dialog.refresh()
+        self.assertEqual(dialog.rates.item(0, 2).text(), "Requests")
+        self.assertEqual(dialog.rates.item(0, 3).text(), "—")
+        self.assertEqual(dialog.rates.item(0, 4).text(), "0")
+        self.assertEqual(dialog.rates.item(0, 5).text(), "1970-01-01 00:16:41")
         dialog.close()
         self.assertFalse(dialog.timer.isActive())
 

@@ -1,4 +1,5 @@
 [
+  {"id":"agents", "title":"Agents", "sub":"Set up a model or client and follow project activity", "glyph":"fleet"},
   {"id":"agent-studio", "title":"Agent Studio", "sub":"Project conversations, parallel teams and live desktop control", "glyph":"agent"},
   {"id":"command", "title":"Agent Command Centre", "sub":"Conversations, desktops, approvals, CI and remote workers", "glyph":"fleet"},
   {"id":"centre", "title":"Project overview", "sub":"Ask Kitsu or check activity", "glyph":"pulse"},
@@ -9,6 +10,7 @@
   {"id":"worker-setup", "title":"Set up a worker", "sub":"Verify and connect a controller or worker", "glyph":"link"},
   {"id":"remote-workflow", "title":"Remote workflows", "sub":"Run a sequence across registered workers", "glyph":"branch"},
   {"id":"discover", "title":"Discover workers", "sub":"Find tagged devices on your tailnet", "glyph":"link"},
+  {"id":"local-models", "title":"Local models", "sub":"Check hardware, manage the offline model or connect a local API", "glyph":"settings"},
   {"id":"models", "title":"Shared models", "sub":"Review model access and launch an agent", "glyph":"settings"},
   {"id":"remote-fleet", "title":"New remote fleet", "sub":"Schedule assignments across workers", "glyph":"branch"},
   {"id":"quotas", "title":"Resource quotas", "sub":"Limit project VMs, CPU and memory", "glyph":"settings"},
@@ -26,6 +28,8 @@
   {"id":"fleet", "title":"New fleet", "sub":"Plan a team of agents", "glyph":"fleet"},
   {"id":"manual", "title":"New MCP session", "sub":"Prepare a temporary VM", "glyph":"terminal"},
   {"id":"t3", "title":"Connect T3 Code", "sub":"Set up a session", "glyph":"link"},
+  {"id":"codex", "title":"Connect Codex", "sub":"Set up a CLI session", "glyph":"link"},
+  {"id":"claude", "title":"Connect Claude Code", "sub":"Set up a CLI session", "glyph":"link"},
   {"id":"solenta", "title":"Connect Solenta", "sub":"Set up a session", "glyph":"link"},
   {"id":"ci", "title":"Continuous integration", "sub":"Plan and inspect runs", "glyph":"branch"},
   {"id":"editor", "title":"Edit workflows", "sub":"Design a CI pipeline", "glyph":"branch"},

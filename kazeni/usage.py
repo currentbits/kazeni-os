@@ -127,11 +127,12 @@ def _agent_usage(run, prices):
     attempts = run.get("model_usage")
     if attempts is None:
         attempts = [None] * run.get("step", 0)
-    inputs, outputs, costs = [], [], []
+    inputs, outputs, cached, costs = [], [], [], []
     complete = []
     for attempt in attempts:
         inputs.append(attempt["input"] if attempt else None)
         outputs.append(attempt["output"] if attempt else None)
+        cached.append(attempt.get("cached", attempt["pricing"].get("cached")) if attempt else None)
         cost, priced = _attempt_cost(attempt, prices)
         costs.append(cost)
         complete.append(priced)
@@ -139,6 +140,7 @@ def _agent_usage(run, prices):
         "attempts": len(attempts), "input": _sum_known(inputs), "output": _sum_known(outputs),
         "input_reported": sum(value is not None for value in inputs),
         "output_reported": sum(value is not None for value in outputs),
+        "cached": _sum_known(cached), "cached_reported": sum(value is not None for value in cached),
         "cost": _sum_known(costs), "priced": sum(complete),
     }
 
@@ -154,13 +156,26 @@ def summarize(tasks, prices, *, now=None):
         usage = _agent_usage(run, prices.get((provider, model), {})) if run else _agent_usage({}, {})
         sessions.append(dict(usage, id=task["id"], state=task["state"], agent_state=run["state"] if run else None,
                              outcome=task.get("outcome"), provider=provider, model=model,
+                             rate_limits=run.get("rate_limits") if run else None,
                              title=task.get("title") or ("Git report" if task.get("mode") == "report"
                                                          else "Coding session"),
                              seconds=session_seconds(task, now)))
+    return sessions, _totals(sessions)
+
+
+def _totals(sessions):
     totals = {field: _sum_known(item[field] for item in sessions)
-              for field in ("input", "output", "cost", "seconds")}
+              for field in ("input", "output", "cached", "cost", "seconds")}
     totals.update({field: sum(item[field] for item in sessions)
-                   for field in ("attempts", "input_reported", "output_reported", "priced")})
+                   for field in ("attempts", "input_reported", "output_reported", "cached_reported", "priced")})
     totals["timed"] = sum(item["seconds"] is not None for item in sessions)
     totals["queued"] = sum(item["state"] == "queued" for item in sessions)
-    return sessions, totals
+    return totals
+
+
+def by_provider(sessions):
+    groups = {}
+    for row in sessions:
+        if row["provider"] is not None:
+            groups.setdefault(row["provider"], []).append(row)
+    return {provider: _totals(rows) for provider, rows in groups.items()}

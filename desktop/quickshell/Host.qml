@@ -10,6 +10,15 @@ Singleton {
     id: root
 
     property bool agentGuest: true
+    readonly property bool ownerDesktop: !agentGuest && mission.available
+
+    Process {
+        id: mission
+        property bool available: false
+        running: !root.agentGuest
+        command: ["test", "-x", "/usr/local/bin/kazeni-mission"]
+        onExited: (code, status) => available = code === 0 && status === 0
+    }
 
     Process {
         running: true

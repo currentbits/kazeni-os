@@ -6,6 +6,7 @@ On the owner desktop, choose a local Git project when prompted. Cancel the picke
 
 | Command | What opens |
 | --- | --- |
+| Agents | [Project activity, approvals and guided setup](mission.md#agents-panel) |
 | Agent Studio | [Standalone Studio with project switching, live replies and split desktops](agent-studio.md) |
 | Agent Command Centre | [Conversations, desktops, local approvals, CI and registered workers](agent-command-centre.md) |
 | Project overview | [Project activity and Kitsu chat](command-centre.md) |
@@ -18,6 +19,7 @@ On the owner desktop, choose a local Git project when prompted. Cancel the picke
 | Sync workspaces | [Publish and compare selected workspace notes](workspace-sync.md) |
 | Remote workflows | [Review, launch and track sequential tasks on different workers](remote-workflow.md) |
 | Discover workers | [Tagged candidates from the local Tailscale inventory](discovery.md) |
+| Local models | [Check memory, manage the offline model or connect an API](local-models.md) |
 | Shared models | [Manage inference grants and use a worker model](shared-model.md) |
 | New remote fleet | [Review assignments and schedule them across workers](remote-fleet.md) |
 | Dispatch agent | [Remote worker selection, review and results](agent-dispatch.md) |
@@ -33,7 +35,7 @@ On the owner desktop, choose a local Git project when prompted. Cancel the picke
 | Approvals | [Package and follow-up requests](approvals.md) |
 | New fleet | Parallel or sequential assignments and a lead review |
 | New MCP session | A manual desktop setup form |
-| Connect T3 Code or Connect Solenta | The selected [client tab](clients.md) and its session controls |
+| Connect T3 Code, Solenta, Codex or Claude Code | The selected [client tab](clients.md) and its session controls |
 | Continuous integration | Pipeline plans, runs and artifacts |
 | Edit workflows | [Visual CI pipeline editor](editor.md) |
 | Usage | [Spending limits, VM time, tokens, prices and host capacity](usage.md) |

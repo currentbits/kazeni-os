@@ -314,6 +314,7 @@ class Agent:
         options = {"on_text": stream} if stream else {}
 
         def request():
+            rate_limits = None
             try:
                 tools = TOOLS
                 if (self.info.get("can_delegate") and not self.info.get("delegation")
@@ -337,11 +338,15 @@ class Agent:
                             reply = providers.complete(provider, self.info["model"], messages, tools,
                                                        timeout=timeout, **connection, **options)
                     except providers.ProviderError as exc:
+                        rate_limits = getattr(exc, "rate_limits", None)
                         charge.report(getattr(exc, "usage", None), rejected=getattr(exc, "rejected", False))
                         raise
+                    rate_limits = reply.get("rate_limits")
                     charge.report(reply.get("usage"))
                 result.set_result(reply)
             except Exception as exc:
+                if isinstance(exc, budget.BudgetBlocked) and rate_limits is not None:
+                    exc.rate_limits = rate_limits
                 result.set_exception(exc)
 
         threading.Thread(target=request, daemon=True).start()
@@ -434,12 +439,16 @@ class Agent:
             try:
                 reply = self.infer(provider, connection, min(timeout, remaining))
             except providers.TransientProviderError as exc:
+                if getattr(exc, "rate_limits", None) is not None:
+                    self.info["rate_limits"] = exc.rate_limits
                 if interactive:
                     conversation.receive(self)
                 self.wait_for_retry(exc, retries)
                 retries += 1
                 continue
             except budget.BudgetBlocked as exc:
+                if getattr(exc, "rate_limits", None) is not None:
+                    self.info["rate_limits"] = exc.rate_limits
                 if hasattr(exc, "usage"):
                     attempts[-1] = exc.usage
                 else:
@@ -448,9 +457,14 @@ class Agent:
                 raise
             except providers.ProviderError as exc:
                 attempts[-1] = getattr(exc, "usage", None)
+                if getattr(exc, "rate_limits", None) is not None:
+                    self.info["rate_limits"] = exc.rate_limits
                 raise
             if reply.get("usage") is not None:
                 attempts[-1] = reply["usage"]
+            if reply.get("rate_limits") is not None:
+                self.info["rate_limits"] = reply["rate_limits"]
+            if attempts[-1] is not None or reply.get("rate_limits") is not None:
                 self.update(self.info["state"])
             self.ready()  # A stop, pause or expiry during inference takes priority over the reply.
             if retries:

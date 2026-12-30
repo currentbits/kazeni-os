@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Kazeni Agents
+Comment=Set up an agent and follow project activity
+Exec=kazeni-mission --open agents
+Icon=/usr/share/kazeni/assets/kazeni.svg
+Categories=Development;

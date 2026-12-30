@@ -53,8 +53,8 @@ def main():
     mission.add_argument("--image", type=Path, default=IMAGE)
     mission.add_argument("--state-dir", type=Path)
     mission.add_argument("--choose-project", action="store_true", help="ask for a Git project before opening")
-    mission.add_argument("--open", choices=("centre", "command", "operations", "dispatch", "dashboard", "connect", "worker-setup", "workspace-sync", "remote-workflow", "discover", "models", "remote-fleet", "quotas", "setup", "schedules", "agent", "desktops", "compare", "graph", "approvals", "fleet",
-                                            "workspaces", "workflows", "manual", "t3", "solenta", "ci", "editor", "usage", "studio", "agent-studio", "orchestrate", "workers"),
+    mission.add_argument("--open", choices=("centre", "agents", "command", "operations", "dispatch", "dashboard", "connect", "worker-setup", "workspace-sync", "remote-workflow", "discover", "models", "remote-fleet", "quotas", "setup", "schedules", "agent", "desktops", "compare", "graph", "approvals", "fleet",
+                                            "workspaces", "workflows", "manual", "t3", "solenta", "codex", "claude", "local-models", "ci", "editor", "usage", "studio", "agent-studio", "orchestrate", "workers"),
                          help="open a view or session setup form")
     for action in ("status", "cancel", "wait", "screenshot", "patch", "suspend", "resume"):
         commands.add_parser(action).add_argument("id")

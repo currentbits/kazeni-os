@@ -17,7 +17,8 @@ A few pages describe plans and not finished features. They are listed under [Des
 
 - [First agent guide](first-agent.md): from the host check to a launched agent
 - [Mission Control](mission.md): the main window, sessions, teams and approvals
-- [Connect your own agent over MCP](coding.md), or [T3 Code and Solenta](clients.md)
+- [Connect your own agent over MCP](coding.md) or [set up T3 Code, Solenta, Codex or Claude Code](clients.md)
+- [Local models](local-models.md), [desktop indicators and the drop-down console](agent-console.md), [usage and project spending](usage.md)
 - [Report task](tasks.md): the smallest example, without a model
 - [Suspend and resume](suspend.md), [recover an interrupted session](session-snapshots.md), [recover a managed agent](recovery-agents.md)
 

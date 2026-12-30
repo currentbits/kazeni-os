@@ -63,6 +63,7 @@ const PAGES = [
     { page: "Shortcuts", title: "Change shortcuts", glyph: "keyboard", keywords: "keys bindings hotkeys own command" },
     { page: "Keyboard & pointer", glyph: "keyboard", keywords: "and mouse touchpad repeat caps lock num lock speed scrolling" },
     { page: "Startup apps", glyph: "app", keywords: "autostart login sign in start" },
+    { page: "Agents", glyph: "fleet", keywords: "mission control model client mcp permissions usage" },
     { page: "Firewall", glyph: "settings", keywords: "firewall ports network incoming ssh tailscale" },
     { page: "Printers", glyph: "settings", keywords: "printer printing queue print usb ipp airprint driver" },
     { page: "Appearance", glyph: "palette", keywords: "theme wallpaper motion" },

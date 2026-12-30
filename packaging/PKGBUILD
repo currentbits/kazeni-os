@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.55.1
+pkgver=0.56.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'
@@ -20,7 +20,7 @@ package_kazeni() {
     arch=(any)
     pkgdesc='Kazeni tools for agents, Mission Control, the updater and the identity of the system'
     # Name every program here that a new version starts to use. An update installs only what is named.
-    depends=(age bash btrfs-progs bubblewrap cryptsetup edk2-ovmf espeak-ng git gnupg less libisoburn libnotify
+    depends=(age bash btrfs-progs bubblewrap cryptsetup curl edk2-ovmf espeak-ng git gnupg less libisoburn libnotify
              openssl pacman podman pyside6 python python-yaml qemu-hw-display-virtio-gpu
              qemu-hw-display-virtio-gpu-pci qemu-hw-display-virtio-vga qemu-img qemu-system-x86 qemu-ui-gtk
              sudo systemd tailscale whisper-cpp)
@@ -42,6 +42,7 @@ package_kazeni() {
     # The installer adds the image for virtual machines to out/.
     install -d "$app"/{desktop,design/assets,scripts/windows-js,out}
     cp -R "$tree/kazeni" "$app/"
+    install -Dm644 -t "$app/docs" "$tree"/docs/{commands,settings,recovery,mission,clients,agent-console,local-models,usage,ci,coding}.md
     cp -R "$tree"/desktop/{windows,Manrope.ttf,native.qss} "$app/desktop/"
     install -m644 -t "$app/design/assets" "$tree"/design/assets/{kazeni.svg,fox.webp,manrope.woff2}
     install -m755 -t "$app/scripts" "$tree/scripts/kazeni-mcp"

@@ -10,6 +10,7 @@ if any(c in str(root) for c in '\n\r"\\$`%'):
     raise SystemExit("Use a checkout path without desktop entry escape characters")
 for key, title, comment, args in (
     ("Mission", "Mission Control", "Launch and review isolated agent desktops", ""),
+    ("Agents", "Agents", "Set up an agent and follow project activity", " --open agents"),
     ("AgentStudio", "Agent Studio", "Project conversations, teams and live desktops", " --open agent-studio"),
     ("Command", "Agent Command Centre", "Follow agents, desktops, approvals, CI and workers", " --open command"),
     ("Connect", "Connect", "Manage workers and client profiles", " --open connect"),

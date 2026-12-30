@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ "${1-}" = --desktop-agent ]; then
+    shift
+    exec /usr/bin/python -I -c 'import sys,runpy; sys.path.insert(0,"/opt/kazeni"); runpy.run_module("kazeni.agent_desktop",run_name="__main__",alter_sys=True)' "$@"
+fi
 case "$#" in
     0) exec /usr/local/bin/kazeni mission --choose-project ;;
     1) exec /usr/local/bin/kazeni --repo="$1" mission ;;
@@ -7,5 +11,5 @@ case "$#" in
            exec /usr/local/bin/kazeni mission --choose-project --open "$2"
        fi ;;
 esac
-echo 'Usage: kazeni-mission [DIRECTORY | --open ACTION]' >&2
+echo 'Usage: kazeni-mission [DIRECTORY | --open ACTION | --desktop-agent ACTION [TOKEN]]' >&2
 exit 2

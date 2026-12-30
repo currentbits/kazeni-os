@@ -26,7 +26,7 @@ Start the listener with the Linux runner image that dispatched jobs should use. 
 
 ```sh
 python3 -m kazeni --repo /path/to/worker/project peers serve --port 9457 \
-  --image /path/to/kazeni-0.55.1-x86_64.iso
+  --image /path/to/kazeni-0.56.0-x86_64.iso
 ```
 
 ## Send a whole workflow to one worker

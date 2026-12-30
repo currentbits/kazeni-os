@@ -166,6 +166,19 @@ class SettingsTests(unittest.TestCase):
             self.assertIn("The check failed", window.feedback.text())
             self.assertEqual(query.call_args.args[0], [system_ui.UPDATE, "status", "--json"])
 
+    def test_agents_page_opens_only_the_chosen_project_picker(self):
+        with patch.object(system_ui.Settings, "query"), patch.object(system_ui.Settings, "detached") as open_view:
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+            window.nav.setCurrentRow(window.page_index("Agents"))
+            open_view.assert_not_called()
+            buttons = window.pages.currentWidget().findChildren(system_ui.QPushButton)
+            self.assertEqual(len(buttons), 3)
+            for button, command in zip(buttons, ("agents", "connect", "usage")):
+                button.click()
+                open_view.assert_called_once_with("/usr/local/bin/kazeni-mission", "--open", command)
+                open_view.reset_mock()
+
     def test_the_launcher_and_the_bar_open_a_page(self):
         with patch.object(system_ui.Settings, "query"):
             window = system_ui.Settings()

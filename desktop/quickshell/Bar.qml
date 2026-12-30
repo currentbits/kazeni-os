@@ -136,6 +136,51 @@ PanelWindow {
         spacing: bar.compact ? 1 : 4
         readonly property int buttonPadding: bar.width < 400 ? 4 : 7
 
+        BarButton {
+            visible: Host.ownerDesktop
+            padding: rightSide.buttonPadding
+            label: AgentDesktop.unavailable ? "Open Agents · status unavailable" : "Open Agents"
+            Layout.alignment: Qt.AlignVCenter
+            onClicked: AgentDesktop.open("agents")
+
+            Icon {
+                name: "fleet"
+                color: AgentDesktop.unavailable ? Theme.muted : Theme.mint
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            KText {
+                visible: bar.detailed && !AgentDesktop.ready
+                text: AgentDesktop.unavailable ? "Agents · —" : "Agents"
+                font.pixelSize: 12
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+
+        Repeater {
+            model: AgentDesktop.ready && bar.width >= 620 ? AgentDesktop.indicators : []
+            BarButton {
+                required property var modelData
+                readonly property int count: Math.min(AgentDesktop.sample?.[modelData.key] ?? 0, 2147483647)
+                label: modelData.label + ": " + count
+                padding: 4
+                Layout.alignment: Qt.AlignVCenter
+                onClicked: AgentDesktop.open(modelData.key)
+
+                Icon {
+                    name: modelData.icon
+                    size: 14
+                    color: count > 0 ? modelData.color : Theme.muted
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                KText {
+                    text: count > 99 ? "99+" : String(count)
+                    color: count > 0 ? Theme.text : Theme.muted
+                    font.pixelSize: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+
         // Kitsu stays reachable here even when windows cover the desktop fox.
         BarButton {
             padding: rightSide.buttonPadding

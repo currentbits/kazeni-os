@@ -8,6 +8,20 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.56.0 development image, 30 December 2026
+
+The x86-64 image and signed test packages came from commit `c004e4c`. The image is 2,137,788,416 bytes. Its SHA-256 is `1902a8884f85272e13a4749163008f697aa7e513769693a4e18cd2beb18eaca3`. Both checksums, the temporary signature and the source, history and ISO release checks passed. The 655-package list differs from 0.55.1 only in the three Kazeni package versions. The Adaptec download returned HTTP 429 and the builder verified the fallback archive and firmware.
+
+The UEFI smoke test in QEMU reached the desktop, opened applications, changed themes and exercised the overview and command menu. We also loaded the MCP server from the unpacked package in a separate project and read the index and all ten help topics. Codex CLI listed both exported servers offline. Claude Code identified both and requested approval. These checks used private trial directories and no signed-in model sessions.
+
+On the new ISO, Mission Control checked the exports for all four clients against a running coding VM and a separate read-only CI server. The trial exercised keyboard input, package approval and refusal, a guest edit and test, patch review, and cleanup. The uncommitted host edit survived. The first attempt timed out in the memory queue. The successful retry used temporary host swap.
+
+The cached Qwen bundle answered an offline request. A separate offline trial installed it into a private directory, verified the files, blocked removal while in use, reinstalled the pinned version and removed the test copy. The shared-model revocation tests used local identities and a test backend. Provider limit tests used simulated responses. Physical machines remain untested.
+
+Ten consecutive agent desktops passed the isolation, input, screenshot, patch and cleanup checks. The local Qwen model created and checked a file in a disposable VM and returned a patch that applied cleanly. The installed project console opened and closed with **Super+Shift+A**.
+
+An encrypted 0.55.1 installation accepted the signed 0.56.0 test update and kept the desktop preferences. Restoring the checkpoint brought back the original package list, preserved an edited document and left no failed services. On a fresh encrypted installation, Files opened five times, the recorder saved H.264 video and Chromium followed a shared window through three sizes. With Hypridle running, the guest resumed from suspend to the lock screen and accepted only the correct password.
+
 ## 0.55.1 combined image, 30 December 2026
 
 The x86-64 ISO and the signed test package source came from `def5634`. The image is 2,137,726,976 bytes, 9.30 MiB below the 2 GiB limit. Its SHA-256 is `5cb97eb3fbd8d3481a948f582297003b70c4b8afbf31359ceb5069094e094cd3`. Both checksums, the temporary signature, the 655-package manifest, the release check and the UEFI desktop boot passed.

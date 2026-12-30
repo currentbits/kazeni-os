@@ -67,6 +67,7 @@ class SearchTests(unittest.TestCase):
         for query, title in (("keyboard & pointer", "Keyboard & pointer"), ("keyboard and pointer", "Keyboard & pointer"),
                              ("touchpad", "Keyboard & pointer"), ("startup apps", "Startup apps"), ("display", "Display"),
                              ("monitor", "Display"), ("wifi", "Wi-Fi"), ("shortcuts", "Keyboard shortcuts"),
+                             ("agents", "Agents"), ("mcp", "Agents"),
                              ("change shortcuts", "Change shortcuts"), ("updates", "Updates & recovery"),
                              ("system settings", "System settings")):
             scores = self.run_js(f"{json.dumps(entries)}.map(entry => score(entry, {json.dumps(query)}))")
@@ -233,6 +234,21 @@ class ShellSourceTests(unittest.TestCase):
         self.assertIn("Desktop: Drop-down terminal", actions)
         registered = re.findall(r'bind\("[^"]+", "([^"]+)"', config)
         self.assertLessEqual(set(actions), set(registered))
+
+    def test_agents_button_requires_the_owner_desktop(self):
+        host = (SHELL / "Host.qml").read_text()
+        self.assertIn("property bool agentGuest: true", host)
+        self.assertIn("ownerDesktop: !agentGuest && mission.available", host)
+        self.assertIn('["test", "-x", "/usr/local/bin/kazeni-mission"]', host)
+        bar = (SHELL / "Bar.qml").read_text()
+        self.assertIn("visible: Host.ownerDesktop", bar)
+        self.assertIn('onClicked: AgentDesktop.open("agents")', bar)
+        status = (SHELL / "AgentDesktop.qml").read_text()
+        self.assertIn('running: Host.ownerDesktop', status)
+        self.assertRegex(status, r'function open\(view\) \{\s+if \(!Host.ownerDesktop\)\s+return;')
+        self.assertIn('[launcher, "--desktop-agent", view, sample.token]', status)
+        launcher = (SHELL / "Launcher.qml").read_text()
+        self.assertRegex(launcher, r'if \(!Host.ownerDesktop\)\s+skip.push\("org.kazeni.Agents"\)')
 
     def test_calendar_from_keyboard_and_clock_reaches_the_same_panel(self):
         launcher = (SHELL / "Launcher.qml").read_text()

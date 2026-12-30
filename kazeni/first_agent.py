@@ -247,6 +247,8 @@ class FirstAgent(W.QDialog):
 
         self.discover = _button("&Find models", self._discover)
         layout.addWidget(self.discover, alignment=Qt.AlignLeft)
+        self.manage_models = _button("Model &setup…", self._manage_models)
+        layout.addWidget(self.manage_models, alignment=Qt.AlignLeft)
         self.connection_help = _label(name="muted")
         layout.addWidget(self.connection_help)
         self.connection_status = _label(name="firstAgentGood")
@@ -384,7 +386,7 @@ class FirstAgent(W.QDialog):
             self.model.lineEdit().setPlaceholderText("Enter the API model ID")
         if provider == "device":
             text = ("Kazeni starts the model when the agent runs." if device.available() else
-                    "Install the optional on-device model with make model-setup, or choose another provider.")
+                    "Install the optional bundle through Model setup, or choose another provider.")
         elif local:
             text = "Start a tool-capable OpenAI-compatible server on this computer, then find or enter its model ID."
         else:
@@ -393,6 +395,21 @@ class FirstAgent(W.QDialog):
             self.key.setPlaceholderText("Use environment or vault if empty")
         self.connection_help.setText(text)
         self._reset_discovery()
+
+    def _manage_models(self):
+        from .model_manager import LocalModelManager
+
+        dialog = LocalModelManager(self)
+        accepted = dialog.exec()
+        selection = dialog.selection
+        dialog.deleteLater()
+        if accepted and selection:
+            self.provider.setCurrentIndex(self.provider.findData(selection["provider"]))
+            if selection["provider"] == "local":
+                self.endpoint.setText(selection["endpoint"])
+                self.model.setEditText(selection["model"])
+        if self.provider.currentData() == "device":
+            self._configure_model()
 
     def _invalidate_key(self):
         self._lookup += 1

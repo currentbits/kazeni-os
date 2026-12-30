@@ -15,6 +15,7 @@ import base64
 import contextlib
 import json
 import logging
+from pathlib import Path
 import re
 import sys
 from typing import Any, BinaryIO, Callable
@@ -26,7 +27,7 @@ __all__ = ["serve", "Server", "ToolError", "PROTOCOL_VERSIONS", "MAX_MESSAGE_BYT
 log = logging.getLogger("kazeni.mcp")
 
 SERVER_NAME = "kazeni"
-SERVER_VERSION = "0.55.1"
+SERVER_VERSION = "0.56.0"
 
 # Newest first. The first entry is offered when a client asks for a version we
 # do not know, as the specification's version negotiation describes.
@@ -78,6 +79,13 @@ def _schema(**properties: Any) -> dict:
     }
 
 
+HELP_DIR = Path(__file__).resolve().parents[1] / "docs"
+HELP_TOPICS = {
+    "commands": "commands.md", "settings": "settings.md", "recovery": "recovery.md",
+    "agents": "mission.md", "clients": "clients.md", "console": "agent-console.md",
+    "models": "local-models.md", "usage": "usage.md", "ci": "ci.md", "coding": "coding.md",
+}
+
 TOOLS = (
     {
         "name": "list_tasks",
@@ -125,6 +133,13 @@ TOOLS = (
         "title": "Task screenshot",
         "description": "Capture the current desktop of a task as a PNG image. View only.",
         "inputSchema": _schema(task_id=_TASK_ID_SCHEMA),
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "kazeni_help",
+        "title": "Installed Kazeni help",
+        "description": "Read the bundled guide for this version or use index for topics and current permissions.",
+        "inputSchema": _schema(topic={"type": "string", "enum": ["index", *HELP_TOPICS]}),
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
 )
@@ -307,6 +322,27 @@ class Server:
         if self._structured():
             result["structuredContent"] = value
         return result
+
+    def _tool_kazeni_help(self, arguments: dict) -> dict:
+        topic = arguments.get("topic")
+        if not isinstance(topic, str) or topic not in ("index", *HELP_TOPICS):
+            raise _Invalid("Choose a listed help topic or index")
+        controller = self.controller
+        bound = bool(getattr(controller, "task_id", None))
+        run = bool(getattr(controller, "allow_run", False))
+        result = dict(version=SERVER_VERSION, topic=topic, topics=list(HELP_TOPICS), tools=list(self.tools),
+                      permissions=dict(task_bound=bound, submit=run and not bound, cancel=run,
+                                       coding="guest_exec" in self.tools, input="desktop_key" in self.tools))
+        if topic != "index":
+            try:
+                with (HELP_DIR / HELP_TOPICS[topic]).open("rb") as source:
+                    data = source.read(65537)
+                if len(data) > 65536:
+                    raise ToolError("Installed guide exceeds the size limit")
+                result["markdown"] = data.decode("utf-8")
+            except (OSError, UnicodeError) as exc:
+                raise ToolError("Installed guide is unavailable") from exc
+        return self._object_result(result)
 
     def _tool_list_tasks(self, arguments: dict) -> dict:
         tasks = self.controller.list_tasks()

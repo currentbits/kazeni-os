@@ -6,9 +6,13 @@ For a graphical workflow, use [Mission Control](mission.md) on the host. It gene
 
 Coding sessions automatically [checkpoint checkout changes](session-snapshots.md) on the host. This includes new and ignored files. Keep secrets outside the guest checkout.
 
+## Installed help
+
+Call the read-only MCP tool **kazeni_help** with the topic **index** for the server version, available guides, tool names and effective task, input, submission and cancellation permissions. Choose a listed topic such as **commands**, **settings** or **recovery** to read that version's bundled guide. The server reads only those guides. A guide may describe owner actions beyond the current session’s permissions.
+
 ## Start a session
 
-Follow the [build guide](live.md) for the 0.55.1 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
+Follow the [build guide](live.md) for the 0.56.0 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
 
 ```sh
 python3 -m kazeni --repo /path/to/project code --window --lease 900

@@ -418,6 +418,8 @@ Rectangle {
         if (!appList)
             return [];
         const skip = ["foot", "footclient", "foot-server", "thunar", "Thunar", "org.xfce.thunar"];
+        if (!Host.ownerDesktop)
+            skip.push("org.kazeni.Agents");
         const out = [];
         const entries = DesktopEntries.applications.values;
         for (let i = 0; i < entries.length; i++) {
