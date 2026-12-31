@@ -20,6 +20,8 @@ Choose a session to read its conversation or select **Watch** to view the read-o
 
 Press **Super+Shift+A** on the owner desktop to open the console. It occupies a Hyprland special workspace, like the drop-down terminal. Press the shortcut again to hide it while the agent continues. You can change the shortcut in System Settings.
 
+With the console open, focus another display and press **Super+Shift+A** to bring the same console there. If the console is too large for the new display, Kazeni resizes it. [Presentation mode](daily-use.md#presentation-mode) hides the agent counts on the bars. Close the console before presenting if you want to hide the conversation.
+
 Select a local agent on the left. The conversation follows new messages when you are at the bottom. Scroll up to read earlier messages and return to the bottom to follow new ones. When the conversation accepts a reply, write it and use **Send**. **Open desktop** opens that session in Mission Control, where the normal desktop and review controls are available.
 
 The console remembers the selected agent for each project. When you change projects, the old console closes. Press the shortcut to open the newly selected project's console. The owner desktop indicators and console are unavailable inside disposable agent desktops.

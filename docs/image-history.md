@@ -8,6 +8,52 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.57.0 development image, 31 December 2026
+
+The x86-64 image and signed test packages came from `3dcfa57`. The image is 2,139,009,024 bytes. Its SHA-256 is `85f87aec57593eb6d70ba1f847e04fc467cbb72e28452a17bd0acaba3853f501`. Both checksums, the temporary signature, the 657-package manifest and the release checks passed. The only installed file that changed since the previous build was `OverviewWorkspaceTools.qml`. It releases keyboard focus when renaming ends.
+
+UEFI boot, Mission Control and a fresh encrypted installation passed in QEMU. Files opened five times. The recorder saved H.264 video. Chromium followed a shared window through three sizes and stopped sharing when the window closed. The guest resumed from suspend to the lock screen and unlocked successfully.
+
+We renamed workspace 4 to **studio**, switched between scrolling, floating and dwindle with windows open, then used the keyboard to put it before workspace 3. We moved a terminal to workspace 3 and back. Locking cleared both the text and the image from clipboard history. The notification test passed in a separate D-Bus session on the installed system.
+
+Two virtual displays at 100% and 200% scale each had a bar and dock. We moved Mission Control to the second screen and brought the same drop-down console across and back. An unconfirmed mirror reverted after 15 seconds. We then confirmed mirroring and extending in System Settings. Each choice persisted past the deadline. Removing the second display moved its windows to the first. We connected and removed another virtual display successfully.
+
+Ten consecutive [disposable desktops](reliability.md) passed under a 16 GiB memory limit with temporary swap on the host. Each returned an applicable patch and kept the owner’s clipboard history and dock unavailable. The slowest cleanup took 5.54 seconds.
+
+The [encrypted upgrade and recovery trial](#0570-first-image-30-december-2026) used the first 0.57.0 packages. Testing on a physical computer, including external brightness control and touchpad gestures, remains open.
+
+## 0.57.0 workspace order trial, 31 December 2026
+
+The x86-64 image came from `375afdd`. Its size is 2,139,009,024 bytes and its SHA-256 is `b768fe0ba8db1245b488db846c07a460a8a594b507f34bdcc91a70bec55583ea`. Both checksums, the temporary signature, the [657-package manifest](../iso/manifest.x86_64) and the release checks passed. The only installed file that changed since the previous build was `OverviewModel.qml`.
+
+The first boot check sampled a theme change before the wallpaper settled. The unchanged retry passed. Mission Control, a fresh encrypted installation and ten disposable desktops also passed. System Settings saved both mirroring and extending, and the settings persisted beyond the 15-second deadline. Workspace cards opened in numerical order, but the hidden name editor still handled some shortcuts. A separate notification check ran before quiet hours had loaded. We reproduced both failures and tested the corrections in the running guest before rebuilding.
+
+## 0.57.0 desktop fixes, 31 December 2026
+
+The rebuilt x86-64 image came from `d6fe2e4`. Its size is 2,139,009,024 bytes and its SHA-256 is `904762715b52f95a5a4a4c03fe51885013469fa11b2d2c189dae0ac7d36ece19`. The two checksums, test signature, 657-package manifest and release checks passed. We repeated the UEFI boot and Mission Control trials successfully.
+
+Ten disposable desktops passed. On a fresh encrypted installation, Files, recording, window sharing and suspend passed. Saving a workspace name kept the overview open. Qt displayed unsorted cards in a different order from the bar. We reproduced the problem in Qt's JavaScript engine and fixed it in the next build. The display test stopped because it requested another preview before saving the previous one.
+
+The [upgrade and recovery trial](#0570-first-image-30-december-2026) used the first 0.57.0 packages. We compared the installed files in both sets of signed packages. Only four Quickshell files changed, covering dock settings, notification focus, workspace renaming and label sizing.
+
+## 0.57.0 first image, 30 December 2026
+
+The x86-64 image and signed test packages came from commit `f3190cc`. The image is 2,139,009,024 bytes. Its SHA-256 is `840b7ef92958749b742b8e7a7acff584df7508cce25fa8ec1bf2a0d7a3773838`. Both checksums, the temporary build signature and the source, Git history and ISO release checks passed. The [657-package manifest](../iso/manifest.x86_64) adds `ddcutil` and `i2c-tools` and updates the three Kazeni packages. The primary Adaptec download returned HTTP 429 and the builder verified the fallback copy.
+
+The UEFI image booted in QEMU. The smoke test exercised the launcher, theme changes, tiling, workspace switching, the overview and the command menu.
+
+Mission Control verified all four client configurations against a running coding VM and a separate read-only CI server. We refused one package request and granted another, used keyboard input, edited and tested a file, and checked that the review patch applied while the host edit stayed intact.
+
+Ten consecutive [disposable desktops](reliability.md) passed in a 16 GiB systemd scope. Each guest refused to open clipboard history, had no clipboard watcher or dock and returned an applicable patch. The slowest cleanup took 5.77 seconds. These trials used temporary swap on the shared host.
+
+An encrypted 0.56.0 installation accepted the signed update. All 656 installed packages matched the test source. On the next sign-in, the named workspace reopened with its scrolling layout and saved order. The dock, Orbit theme, reduced motion and custom shortcuts persisted. Booting and restoring the checkpoint returned the original 0.56 package list and kept the document edited after the upgrade. The restored system had no failed services.
+
+On virtual displays at 100% and 200% scale, each screen showed its own bar and dock. We moved Mission Control to the second screen and brought the same drop-down console across and back. Previewing a mirror moved the windows to the source display. The unconfirmed setting reverted after 15 seconds. We switched three open windows between scrolling, floating and dwindle. Text and an image disappeared from clipboard history after locking.
+
+Files opened five times. The recorder saved an H.264 video. Chromium received a shared window at 370 × 250, 540 × 364 and 290 × 190. Closing the window ended the stream. With Hypridle running, the VM resumed to the lock screen and unlocked successfully.
+
+No physical PC was available. External brightness control through DDC/CI, physical monitor connections and touchpad gestures still need hardware testing.
+
 ## 0.56.0 development image, 30 December 2026
 
 The x86-64 image and signed test packages came from commit `c004e4c`. The image is 2,137,788,416 bytes. Its SHA-256 is `1902a8884f85272e13a4749163008f697aa7e513769693a4e18cd2beb18eaca3`. Both checksums, the temporary signature and the source, history and ISO release checks passed. The 655-package list differs from 0.55.1 only in the three Kazeni package versions. The Adaptec download returned HTTP 429 and the builder verified the fallback archive and firmware.

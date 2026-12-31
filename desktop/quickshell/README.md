@@ -8,12 +8,12 @@ qs -p /usr/share/kazeni/quickshell/shell.qml
 
 ## What works
 
-- **Top bar on every monitor.** The K mark opens the launcher. The workspace strip shows workspaces 1–4 and higher numbers when they are in use. Click a number to switch or scroll to the next or previous workspace. The active workspace has an accent tint and underline. The bar also shows the focused window title when space permits. The fox opens Kitsu even when windows cover the desktop. During a coding session it adds a status light and, on wide bars, the agent state.
+- **Top bar on every monitor.** The K mark opens the launcher. The workspace strip shows workspaces 1–4 and higher numbers when they are in use. Click a number to switch or scroll between occupied workspaces on that monitor. The bar and overview share [the numbering](../../docs/overview.md#workspace-numbers-on-several-monitors) in WorkspaceMap.qml. The active workspace has an accent tint and underline. The bar also shows the focused window title when space permits. The fox opens Kitsu even when windows cover the desktop. During a coding session it adds a status light and, on wide bars, the agent state.
 - **[Bar controls](../../docs/daily-use.md#bar-controls).** The clock opens a monthly calendar. Network, Audio and Bluetooth have their own panels on wider bars. Super+S offers the same controls on small screens. Scroll on the speaker or control-centre button to change the volume.
 - **Command menu.** Super+Space opens the launcher on the focused monitor. Browse All, Applications, Settings, Tools or System by clicking a category or cycling with Ctrl+Tab and Ctrl+Shift+Tab. Typing filters the selected category. Each word must match the title, subtitle or keywords, in any order. All starts with common actions and installed applications. Search All or open a category for more actions, including individual Settings pages. Use ↑/↓, Tab or PgUp/PgDn to move, Enter to run, and Esc or an outside click to close. Actions such as Log out and Remove a USB drive safely require selecting the row with the keyboard or clicking it.
 - **[Scratchpad](../../docs/daily-use.md#scratchpad).** Super+Shift+N opens one local note. A shared store continues pending saves after the panel closes. The note stays out of disposable agent desktops.
 - **[Web apps](../../docs/daily-use.md#web-apps).** The Applications category opens the web app manager. Saved shortcuts appear with other desktop entries.
-- **Shortcut list and clipboard history.** Super+F1 and Super+Shift+V open the same search list with [other content](../../docs/daily-use.md). `Clipboard.qml` keeps the copied text in memory only. Shortcuts come from `hyprctl -j binds`.
+- **Shortcut list and clipboard history.** Super+F1 and Super+Shift+V open the same search list with [other content](../../docs/daily-use.md). `Clipboard.qml` keeps [text and optional images](../../docs/clipboard.md) in memory only. Shortcuts come from `hyprctl -j binds`.
 - **Indicator.** The volume, brightness and media keys arrive as Hyprland global shortcuts. `Osd.qml` shows the result at the bottom of the focused monitor and takes no input.
 - **Agent commands.** Super+A searches [project commands](../../docs/commands.md) and local guest actions.
 - **Desktop overview.** Super+Tab opens a [workspace map](../../docs/overview.md). Use Tab to select a window, Enter to focus it, or drag it to another workspace.
@@ -52,8 +52,8 @@ qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni theme Orbit
 | `toggleFox` | Show or hide the desktop fox |
 | `theme <Wind\|Orbit\|Porcelain>` | Set the theme. Returns the active theme |
 | `nextTheme` | Switch to the next theme. Returns the active theme |
-| `terminal` | Start `foot` |
-| `files` | Start `thunar` |
+| `terminal` | Start the default terminal |
+| `files` | Start the default file manager |
 | `agent` | Return the coding agent state, or `none` without a session |
 | `pauseAgent` | Ask the coding agent to pause before its next command |
 | `resumeAgent` | Let a paused coding agent continue |

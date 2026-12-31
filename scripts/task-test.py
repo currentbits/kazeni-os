@@ -56,6 +56,16 @@ def coding_actions(repo, task_id):
 
     shell('test "$(id -u)" = 1000 && test "$(id -un)" = live')
     shell('test ! -e private.txt && grep -qx committed source.txt && ! command -v tree')
+    # A disposable desktop must not start owner services, even when asked
+    # to open clipboard history over the same IPC path as the launcher.
+    shell("""set -eu
+qs -p /usr/share/kazeni/quickshell/shell.qml ipc call kazeni clipboard
+sleep 1
+hyprctl -j layers | jq -e '
+  [.. | objects | .namespace? | strings] |
+  index("kazeni-bar") != null and index("kazeni-popup") == null and index("kazeni-dock") == null'
+if pgrep -x wl-paste; then exit 1; fi
+""")
     decide("deny", "ripgrep")
     decide("approve", "tree")
     shell('test -x /usr/bin/tree && ! command -v rg && printf "guest\\n" > result.txt')

@@ -70,6 +70,58 @@ if console then
 end
 hl.config({ input = input })
 
+-- Group gestures by finger count and axis so one physical swipe has one owner.
+function kazeni_swipe(fingers, direction, action)
+    local axis = direction == "horizontal" and "x" or "y"
+    local total = 0
+    hl.gesture({
+        fingers = fingers,
+        direction = direction,
+        action = {
+            start = function() total = 0 end,
+            update = function(event) total = total + event.delta[axis] end,
+            finish = function(event)
+                if event.cancelled or math.abs(total) < 40 then
+                    return
+                end
+                local description
+                if action == "workspaces" then
+                    description = total < 0 and "Workspaces: Next workspace" or "Workspaces: Previous workspace"
+                elseif action == "overview" then
+                    description = "Desktop: All windows and workspaces"
+                else
+                    description = "Desktop: Search and launch"
+                end
+                -- Call the action directly. Rebinding or turning off its keys leaves the swipe usable.
+                hl.dispatch(kazeni_shortcut(description))
+            end,
+        },
+    })
+end
+
+-- These terminal emulators use Ctrl+Shift+C/V for the clipboard.
+local terminal_clipboard = {
+    foot = true, footclient = true, ["kazeni-drop-down-terminal"] = true,
+    alacritty = true, kitty = true, ["org.kde.konsole"] = true, konsole = true,
+    ["org.gnome.console"] = true, ["org.gnome.terminal"] = true, ["org.wezfurlong.wezterm"] = true,
+}
+
+local function clipboard_key(copy)
+    return function()
+        local window = hl.get_active_window()
+        if not window then
+            return
+        end
+        local terminal = terminal_clipboard[(window.initial_class or ""):lower()]
+        -- Ctrl+Insert copies without ever sending the terminal's interrupt key.
+        local mods = terminal and "CTRL SHIFT" or "CTRL"
+        local key = copy and (terminal and "c" or "Insert") or "v"
+        for _, state in ipairs({ "down", "up" }) do
+            hl.dispatch(hl.dsp.send_key_state({ mods = mods, key = key, state = state }))
+        end
+    end
+end
+
 hl.config({
     general = {
         layout = "dwindle",
@@ -130,6 +182,9 @@ local function bind(keys, description, dispatcher, options)
         object = hl.bind(keys, dispatcher, options) }
 end
 
+bind("SUPER + ALT + C", "Desktop: Copy", clipboard_key(true))
+bind("SUPER + ALT + V", "Desktop: Paste", clipboard_key(false))
+
 function kazeni_shortcut(description)
     return actions[description] or hl.dsp.no_op()
 end
@@ -159,7 +214,7 @@ hl.window_rule({
 
 -- Window rules only place the first window. A hidden terminal can outgrow its
 -- monitor after a scale or output change. Keep the user's placement if it fits.
-local function fit_terminal(window)
+local function fit_drop_down(window, height)
     local monitor = window.monitor
     if not monitor or not window.floating or not window.workspace.active then
         return
@@ -171,7 +226,7 @@ local function fit_terminal(window)
         return
     end
     hl.dispatch(hl.dsp.window.resize({
-        window = window, x = math.floor(mode.width * 0.8), y = math.floor(mode.height * 0.45),
+        window = window, x = math.floor(mode.width * 0.8), y = math.floor(mode.height * height),
     }))
     hl.dispatch(hl.dsp.window.move({
         window = window, x = origin.x + math.floor(mode.width * 0.1), y = origin.y + 48,
@@ -190,7 +245,7 @@ local function toggle_terminal()
                 end
             end
             local result = hl.dispatch(hl.dsp.workspace.toggle_special(scratchpad))
-            fit_terminal(window)
+            fit_drop_down(window, 0.45)
             return result
         end
     end
@@ -216,7 +271,10 @@ local function toggle_agent_console()
                     return moved
                 end
             end
-            return hl.dispatch(hl.dsp.workspace.toggle_special(agent_console))
+            -- toggle_special moves an open console to the focused output.
+            local result = hl.dispatch(hl.dsp.workspace.toggle_special(agent_console))
+            fit_drop_down(window, 0.78)
+            return result
         end
     end
     hl.exec_cmd([[test -x ]] .. mission_launcher
@@ -227,9 +285,11 @@ end
 bind("SUPER + F1", "Desktop: Keyboard shortcuts", call("shortcuts"))
 bind("SUPER + Space", "Desktop: Search and launch", call("launcher"))
 bind("SUPER + Tab", "Desktop: All windows and workspaces", call("overview"))
-bind("SUPER + Return", "Desktop: Terminal", hl.dsp.exec_cmd("foot"))
+bind("SUPER + Return", "Desktop: Terminal", hl.dsp.exec_cmd(agent_guest and "foot"
+    or "python3 /usr/share/kazeni/default_apps.py terminal"))
 bind("SUPER + T", "Desktop: Drop-down terminal", toggle_terminal)
-bind("SUPER + E", "Desktop: Files", hl.dsp.exec_cmd("thunar"))
+bind("SUPER + E", "Desktop: Files", hl.dsp.exec_cmd(agent_guest and "thunar"
+    or "python3 /usr/share/kazeni/default_apps.py files"))
 bind("SUPER + S", "Desktop: Control centre", call("settings"))
 bind("SUPER + N", "Desktop: Notifications", call("notifications"))
 if not agent_guest then
@@ -271,7 +331,9 @@ bind("ALT + F4", "Windows: Close", hl.dsp.window.close())
 bind("SUPER + F", "Windows: Maximise or restore", hl.dsp.window.fullscreen({ mode = "maximized", action = "toggle" }))
 bind("SUPER + SHIFT + F", "Windows: Full screen", hl.dsp.window.fullscreen({ mode = "fullscreen", action = "toggle" }))
 bind("SUPER + V", "Windows: Float or tile", hl.dsp.window.float({ action = "toggle" }))
-bind("SUPER + J", "Windows: Change the split direction", hl.dsp.layout("togglesplit"))
+local workspace_features = require("/usr/share/kazeni/hypr/workspaces")
+workspace_features.install(agent_guest)
+bind("SUPER + J", "Windows: Change the split direction", workspace_features.toggle_split)
 
 local directions = { "left", "right", "up", "down" }
 for _, direction in ipairs(directions) do
@@ -287,16 +349,52 @@ end
 bind("SUPER + mouse:272", "Windows: Move with the mouse", hl.dsp.window.drag(), { mouse = true })
 bind("SUPER + mouse:273", "Windows: Resize with the mouse", hl.dsp.window.resize(), { mouse = true })
 
+-- Quickshell gives each output its own numbers. Resolve monitor and workspace
+-- again in the compositor so a stale click after unplug cannot steal a workspace.
+function kazeni_workspace(output, id, move)
+    return function()
+        local monitor = hl.get_monitor(output)
+        local ws = hl.get_workspace(id)
+        if not monitor or monitor.id ~= output or (ws and ws.monitor ~= monitor) then
+            return
+        end
+        if move then
+            local window = hl.get_active_window()
+            if monitor ~= hl.get_active_monitor() or not window or window.monitor ~= monitor
+                or not window.workspace or not window.workspace.id then
+                return
+            end
+            return hl.dispatch(hl.dsp.window.move({ window = window, workspace = id }))
+        end
+        if monitor ~= hl.get_active_monitor() then
+            monitor:set_workspace(id)
+            return
+        end
+        return hl.dispatch(hl.dsp.focus({ workspace = id }))
+    end
+end
+
+-- Keep single-screen shortcuts native even when the shell is restarting.
+local function on_multiple(name, native)
+    local mapped = call(name)
+    return function()
+        return hl.dispatch(#hl.get_monitors() > 1 and mapped or native)
+    end
+end
+
 -- Key codes 10 to 18 are the number row in every keyboard layout.
 for workspace = 1, 9 do
-    bind("SUPER + code:" .. (9 + workspace), "Workspaces: Go to a workspace", hl.dsp.focus({ workspace = workspace }))
+    bind("SUPER + code:" .. (9 + workspace), "Workspaces: Go to a workspace",
+        on_multiple("goTo" .. workspace, hl.dsp.focus({ workspace = workspace })))
 end
 for workspace = 1, 9 do
     bind("SUPER + SHIFT + code:" .. (9 + workspace), "Workspaces: Move the window to a workspace",
-        hl.dsp.window.move({ workspace = workspace }))
+        on_multiple("moveTo" .. workspace, hl.dsp.window.move({ workspace = workspace })))
 end
-bind("SUPER + CTRL + right", "Workspaces: Next workspace", hl.dsp.focus({ workspace = "r+1" }))
-bind("SUPER + CTRL + left", "Workspaces: Previous workspace", hl.dsp.focus({ workspace = "r-1" }))
+bind("SUPER + CTRL + right", "Workspaces: Next workspace",
+    on_multiple("nextWorkspace", hl.dsp.focus({ workspace = "r+1" })))
+bind("SUPER + CTRL + left", "Workspaces: Previous workspace",
+    on_multiple("previousWorkspace", hl.dsp.focus({ workspace = "r-1" })))
 
 -- The shell changes the setting and shows it on the screen. These keys also work while it is locked.
 for _, key in ipairs({

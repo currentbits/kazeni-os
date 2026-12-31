@@ -12,6 +12,8 @@ The choices on the pages Shortcuts, Keyboard & pointer and Display, and the upda
 
 ## Displays
 
+Use the [display diagram](displays.md) to arrange outputs, mirror a monitor or save a layout as a profile. Open **Control centre** with **Super+S** to enable [presentation mode](daily-use.md#presentation-mode).
+
 Choose a monitor, then its mode and scale, and choose **Apply display settings**. Choose **Yes** within 15 seconds to keep the new settings, or they go back. Kazeni keeps what you confirm. It knows the monitor by its make, model and serial number, so the settings stay when you plug it into another port. A monitor that does not report these is known by its port, such as `HDMI-A-1`.
 
 With several monitors, **Position** places the chosen monitor left of, right of, above or below the others. Hyprland works out the exact place.
@@ -23,9 +25,19 @@ With several monitors, **Position** places the chosen monitor left of, right of,
 - A rule in your own `hyprland.lua` for a monitor wins over the settings from this page. So does a rule that you set while the desktop runs, for example with `hyprctl eval`. Kazeni then leaves that monitor alone, and the page says so when you try to change it. A reload forgets the rules that you set while the desktop runs.
 - Kazeni does not use a scale that leaves a desktop smaller than 640 by 360. It uses the automatic scale instead.
 - **Use the monitor's own settings** forgets the saved settings of the chosen monitor.
-- The page cannot turn a monitor off or mirror one, so it cannot leave you without a screen. Your own `hyprland.lua` can do both, with the [protection described there](daily-use.md#your-own-shortcuts-and-monitor-settings).
+- The page cannot turn a monitor off. Your own `hyprland.lua` can do both, with the [protection described there](daily-use.md#your-own-shortcuts-and-monitor-settings).
 
 [Hyprland display configuration](https://wiki.hypr.land/configuring/core/monitors/modes/)
+
+### External brightness
+
+Select one connected external monitor, enable DDC/CI in the monitor’s own menu, then choose **Check selected display**. For a supported monitor, move the slider and choose **Set brightness**. Kazeni reads the result back from the monitor. Brightness changes take effect immediately and persist on the monitor itself.
+
+This uses `ddcutil` as your signed-in account. It needs a DisplayPort, DVI or HDMI connector with a readable display identity and an accessible I²C bus. Some cables and docks do not pass through these commands. If identification fails or two graphics cards have the same connected port name, use the monitor buttons. The keyboard brightness controls still target the built-in panel.
+
+## Default apps and input
+
+Choose your [default apps](default-apps.md) for links and files and for the regular terminal. **Keyboard & pointer** includes [three- and four-finger swipes](gestures.md). Under **Appearance**, choose whether [clipboard history](clipboard.md) includes images or clears at lock.
 
 ## Shortcuts
 

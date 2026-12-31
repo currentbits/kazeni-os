@@ -41,7 +41,7 @@ SHOTS = {
     "tiles": ("tiles.png", None, (900, 1720, 2560), LOSSLESS),
     "tiles-tall": ("tiles.png", (0, 0, 1284, 1600), (720, 1284), LOSSLESS),
     "launcher": ("launcher.png", None, (900, 1280), 94),
-    "overview": ("overview.png", None, (900, 1720, 2560), 92),
+    "overview": ("overview-order.png", None, (900, 1280), 92),
     "theme-wind": ("theme-wind.png", None, (900, 1720, 2560), 90),
     "theme-orbit": ("theme-orbit.png", None, (900, 1720, 2560), 92),
     "theme-porcelain": ("theme-porcelain.png", None, (900, 1720, 2560), 94),

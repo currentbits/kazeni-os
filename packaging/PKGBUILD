@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.56.0
+pkgver=0.57.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'
@@ -57,7 +57,7 @@ package_kazeni-desktop() {
     pkgdesc='Kazeni desktop with Hyprland and Quickshell'
     license+=('custom:Adaptec')
     depends=("kazeni=$pkgver-$pkgrel" accountsservice adwaita-icon-theme adwaita-icon-theme-legacy avahi blueman bluez bluez-utils
-             brightnessctl cage cups fastfetch ffmpeg ffmpegthumbnailer fish foot gdk-pixbuf2 glib2 glibc glycin greetd grim gsettings-desktop-schemas
+             brightnessctl cage cups ddcutil fastfetch ffmpeg ffmpegthumbnailer fish foot gdk-pixbuf2 glib2 glibc glycin greetd grim gsettings-desktop-schemas
              gtk-update-icon-cache hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
              hyprsunset ipp-usb iproute2 jq kbd kazeni-portal-hyprland libglvnd libnotify libxkbcommon linux-firmware-qlogic mesa mkinitcpio networkmanager
              nftables nm-connection-editor nss-mdns pavucontrol pipewire-audio pipewire-pulse python-gobject qt6-imageformats qt6-svg quickshell
@@ -84,7 +84,7 @@ package_kazeni-desktop() {
     grep -qx 'Exec=/usr/lib/kazeni/glycin-svg' "$share/files/$svg"
     install -d "$share/assets"
     install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree/desktop/check.svg" "$tree"/desktop/setup_*.py \
-        "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart,appearance}.py "$share/"
+        "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart,appearance,default_apps,display_settings,external_brightness}.py "$share/"
     install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart,drives,share-picker,record}
     install -m644 "$tree/desktop/kazeni-window-capture.py" "$pkgdir/usr/local/bin/kazeni-window-capture.py"
     install -m755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-web-apps"

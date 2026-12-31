@@ -129,6 +129,16 @@ def lock(runtime):
     return subprocess.call([*command, SHARE / 'session/hyprlock.conf'])
 
 
+def notify_shell(state):
+    # Do not let a missing or unresponsive shell prevent locking the session.
+    try:
+        subprocess.run(['/usr/bin/qs', '-p', str(SHARE / 'quickshell/shell.qml'),
+                        'ipc', 'call', 'kazeni', 'sessionLock', state],
+                       timeout=0.75, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def main(args):
     if len(args) == 2 and args[0] == 'apply' and args[1] in PALETTES:
         theme = args[1]
@@ -139,7 +149,11 @@ def main(args):
                 print(f'Kazeni appearance: {error}', file=sys.stderr)
         return 0
     if args == ['lock']:
-        return lock(os.environ['XDG_RUNTIME_DIR'])
+        notify_shell('lock')
+        try:
+            return lock(os.environ['XDG_RUNTIME_DIR'])
+        finally:
+            notify_shell('unlock')
     return 2
 
 

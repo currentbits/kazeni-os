@@ -24,13 +24,15 @@ ShellRoot {
 
         function state(): string {
             return JSON.stringify({
+                ready: NotificationState.ready,
+                error: NotificationState.error,
                 history: Notifications.history,
                 unread: Notifications.unread,
                 banner: Notifications.bannerId,
                 active: Notifications.live.length
             });
         }
-        function quiet(): void { Notifications.quiet = true; }
+        function quiet(): void { Notifications.setQuiet(true); }
         function read(): void { Notifications.markRead(); }
         function clear(): void { Notifications.clear(); }
     }
@@ -50,8 +52,13 @@ class NotificationShellTests(unittest.TestCase):
             config = root / "shell.qml"
             config.write_text(TEST_SHELL)
             for name in ("Kazeni.qml", "Notifications.qml", "NotificationCentre.qml", "Theme.qml",
+                         "Host.qml", "notificationRules.js",
                          "KToggle.qml", "KButton.qml", "KText.qml", "Icon.qml", "Settings.qml"):
                 shutil.copyfile(SHELL / name, root / name)
+            # Use this checkout's helper, even on a machine without Kazeni installed.
+            state = (SHELL / "NotificationState.qml").read_text().replace(
+                '"/usr/share/kazeni/quickshell/notification_state.py"', json.dumps(str(SHELL / "notification_state.py")))
+            (root / "NotificationState.qml").write_text(state)
             with subprocess.Popen(
                 ["dbus-daemon", "--session", "--nofork", "--print-address"],
                 stdout=subprocess.PIPE, text=True,
@@ -95,6 +102,14 @@ class NotificationShellTests(unittest.TestCase):
                     time.sleep(0.1)
                 self.assertIn("quickshell", server.stdout, server.stderr)
 
+                # The bus can be ready before the owner's quiet hours and
+                # muted apps load. Banners are suppressed during that interval.
+                for _ in range(50):
+                    state = json.loads(ipc("state"))
+                    if state["ready"] or state["error"]:
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(state["ready"], state["error"] or "Notification preferences did not load")
                 result = notify("First")
                 notification_id = int(result.split()[1].rstrip(",)"))
                 state = json.loads(ipc("state"))

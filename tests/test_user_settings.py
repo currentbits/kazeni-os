@@ -953,6 +953,35 @@ class LuaTests(unittest.TestCase):
         self.assertEqual(binds["SUPER + S"], "Desktop: Files")
         self.assertNotIn("Desktop: Control centre", binds.values())
 
+    def test_numbered_workspaces_recheck_live_output_ownership(self):
+        output = self.desktop(OWN="""
+local left, right = { id = 0 }, { id = 1 }
+local win = { monitor = left, workspace = { id = 1 } }
+hl.get_monitor = function(id) return ({ [0] = left, [1] = right })[id] end
+hl.get_workspace = function(id) if id == 2 then return { monitor = right } end end
+hl.get_active_monitor = function() return left end
+hl.get_active_window = function() return win end
+hl.dsp.focus = function(opts) return "focus " .. opts.workspace end
+hl.dsp.window = { move = function(opts)
+    assert(opts.window == win)
+    return "move " .. opts.workspace
+end }
+hl.dispatch = function(action) print("WORKSPACE " .. action) end
+function right:set_workspace(id) print("WORKSPACE right " .. id) end
+kazeni_workspace(0, 3, false)()
+kazeni_workspace(1, 2, false)()
+kazeni_workspace(0, 4, true)()
+-- The screen vanished, the destination moved, or focus changed.
+kazeni_workspace(7, 3, false)()
+kazeni_workspace(0, 2, false)()
+kazeni_workspace(0, 2, true)()
+kazeni_workspace(1, 3, true)()
+win.workspace = {addressable_name = "special:kazeni-agent-console"}
+kazeni_workspace(0, 3, true)()
+""")
+        self.assertEqual([line for line in output.splitlines() if line.startswith("WORKSPACE ")],
+                         ["WORKSPACE focus 3", "WORKSPACE right 2", "WORKSPACE move 4"])
+
     def test_drop_down_terminal_uses_one_workspace_and_reuses_its_window(self):
         action = 'kazeni_shortcut("Desktop: Drop-down terminal")()'
         output = self.desktop({"shortcuts": {"drop-down-terminal": "SUPER + Y"}}, SCRATCHPAD=True, OWN="""

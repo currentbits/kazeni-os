@@ -10,10 +10,10 @@ PanelWindow {
     readonly property var entry: Notifications.history.find(entry => entry.id === Notifications.bannerId) || null
     // Only programs that ask for it with x-kazeni-banner show their text and buttons here.
     readonly property bool open: entry !== null && entry.open
-    readonly property var notification: open ? Notifications.find(entry.id) : null
+    readonly property var bannerActions: open ? Notifications.actionsFor(entry).slice(0, 2) : []
 
     screen: modelData
-    visible: Notifications.bannerId !== 0 && !Notifications.quiet
+    visible: entry !== null && !Notifications.quiet && !Notifications.presenting
         && Kazeni.panel === "" && Kazeni.focusedScreenName() === modelData.name
     anchors.top: true
     anchors.right: true
@@ -71,14 +71,14 @@ PanelWindow {
 
             Repeater {
                 id: actions
-                model: root.notification ? Array.from(root.notification.actions).slice(0, 2) : []
+                model: root.bannerActions.map(action => ({ entry: root.entry, action: action, label: action.text }))
 
                 KButton {
                     required property var modelData
-                    text: (modelData.text || "Open").replace(/\s+/g, " ").slice(0, 28)
+                    text: (modelData.label || "Open").replace(/\s+/g, " ").slice(0, 28)
                     onClicked: {
-                        Notifications.bannerId = 0;
-                        modelData.invoke();
+                        if (root.visible && Notifications.invoke(modelData.entry, modelData.action, modelData.label))
+                            Notifications.bannerId = 0;
                     }
                 }
             }

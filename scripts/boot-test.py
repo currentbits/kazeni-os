@@ -49,6 +49,26 @@ def check_transition(before, after):
         raise RuntimeError(f"No substantial visible change from {before.name} to {after.name}")
 
 
+def wait_for_transition(snapshot, name, *previous):
+    """Require two changed frames, including one after the animation settles."""
+    deadline = time.monotonic() + 20
+    while True:
+        # A closing launcher can look different from both the old wallpaper
+        # and the full launcher before the new wallpaper has loaded.
+        for delay in (1, 1.5):
+            time.sleep(delay)
+            frame = snapshot(name)
+            try:
+                for other in previous:
+                    check_transition(other, frame)
+            except RuntimeError:
+                if time.monotonic() >= deadline:
+                    raise
+                break
+        else:
+            return frame
+
+
 def capture(qmp_socket, output, *, launcher):
     with socket.socket(socket.AF_UNIX) as connection:
         connection.settimeout(5)
@@ -70,24 +90,7 @@ def capture(qmp_socket, output, *, launcher):
                 time.sleep(0.15)
 
             def changed_frame(name, *previous):
-                # Cold app launches and software rendering can take several seconds.
-                deadline = time.monotonic() + 20
-                while True:
-                    time.sleep(1)
-                    frame = snapshot(name)
-                    try:
-                        for other in previous:
-                            check_transition(other, frame)
-                    except RuntimeError:
-                        if time.monotonic() >= deadline:
-                            raise
-                        continue
-                    # Let window and wallpaper animations finish before saving.
-                    time.sleep(1.5)
-                    frame = snapshot(name)
-                    for other in previous:
-                        check_transition(other, frame)
-                    return frame
+                return wait_for_transition(snapshot, name, *previous)
 
             def unchanged_frame(name, previous):
                 # Until a panel has closed, its dimmed desktop also differs from the plain one.

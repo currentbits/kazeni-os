@@ -106,7 +106,7 @@ Rectangle {
             {
                 category: "Applications",
                 title: "Terminal",
-                sub: "foot",
+                sub: "Default terminal",
                 glyph: "terminal",
                 keywords: "shell console command foot",
                 run: () => Kazeni.terminal()
@@ -114,7 +114,7 @@ Rectangle {
             {
                 category: "Applications",
                 title: "Files",
-                sub: "Thunar file manager",
+                sub: "Default file manager",
                 glyph: "files",
                 keywords: "folder directory browse thunar",
                 run: () => Kazeni.files()
@@ -122,7 +122,7 @@ Rectangle {
             {
                 category: "Settings",
                 title: "Control centre",
-                sub: "Theme, volume and Kitsu",
+                sub: "Theme, volume, dock and presentation mode",
                 glyph: "settings",
                 keywords: "settings preferences appearance sound",
                 run: () => Kazeni.reopen("settings")
@@ -441,19 +441,41 @@ Rectangle {
         return out;
     }
 
-    // Recently copied text, newest first. Enter copies it again.
-    readonly property var clips: view !== "clipboard" ? [] : Clipboard.history.map(entry => {
-        const lines = entry.text.trim().split("\n");
-        const text = entry.text;
-        return {
-            title: lines[0].trim().slice(0, 300),
-            sub: "",
-            detail: (lines.length > 1 ? lines.length + " lines  " : "") + Qt.formatDateTime(entry.time, "HH:mm"),
-            glyph: "clipboard",
-            keywords: text,
-            run: () => Clipboard.copy(text)
-        };
-    })
+    readonly property var clips: view !== "clipboard" ? [] : Clipboard.history.slice()
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+        .map(entry => {
+            const isText = entry.mime === Clipboard.textMime;
+            const lines = isText ? entry.data.trim().split("\n") : [];
+            const format = entry.mime === "image/png" ? "PNG" : "JPEG";
+            const size = Math.ceil(entry.bytes / 1024) + " KiB";
+            return {
+                title: isText ? lines[0].trim().slice(0, 300) : format + " image",
+                sub: entry.pinned ? "Pinned" : "",
+                detail: (isText ? (lines.length > 1 ? lines.length + " lines  " : "") : size + "  ")
+                    + Qt.formatDateTime(entry.time, "HH:mm"),
+                glyph: "clipboard",
+                keywords: isText ? entry.data : format + " image picture " + size,
+                clipId: entry.id,
+                pinned: entry.pinned,
+                run: () => Clipboard.copy(entry.id)
+            };
+        })
+
+    readonly property var selectedClip: view === "clipboard" ? results[current] : null
+
+    function editClip(pin) {
+        if (!selectedClip)
+            return;
+        const id = selectedClip.clipId;
+        if (pin) {
+            Clipboard.togglePin(id);
+            current = results.findIndex(entry => entry.clipId === id);
+        } else {
+            Clipboard.remove(id);
+            current = Math.min(current, results.length - 1);
+        }
+        input.forceActiveFocus();
+    }
 
     // The bindings that Hyprland uses now, including the user's own.
     property var bindings: []
@@ -546,6 +568,8 @@ Rectangle {
     onResultsChanged: {
         if (appList)
             current = Search.defaultIndex(results);
+        else if (view === "clipboard")
+            current = Math.max(0, Math.min(current, results.length - 1));
     }
     onViewChanged: {
         input.clear();
@@ -640,6 +664,13 @@ Rectangle {
                             event.accepted = true;
                             return;
                         }
+                        if (root.view === "clipboard" && event.modifiers === Qt.ControlModifier
+                                && (event.key === Qt.Key_P || event.key === Qt.Key_Delete)) {
+                            if (!event.isAutoRepeat)
+                                root.editClip(event.key === Qt.Key_P);
+                            event.accepted = true;
+                            return;
+                        }
                         switch (event.key) {
                         case Qt.Key_Down:
                             root.move(1);
@@ -677,7 +708,7 @@ Rectangle {
                 KText {
                     anchors.fill: parent
                     visible: input.text.length === 0
-                    text: root.agentsOnly ? "Find a command" : root.view === "clipboard" ? "Search copied text"
+                    text: root.agentsOnly ? "Find a command" : root.view === "clipboard" ? "Search clipboard history"
                         : root.view === "shortcuts" ? "Search shortcuts, for example window" : "Search apps, settings and actions"
                     color: Theme.muted
                     font.pixelSize: 16
@@ -890,7 +921,9 @@ Rectangle {
             KText {
                 anchors.centerIn: parent
                 visible: root.results.length === 0
-                text: root.view === "clipboard" && Clipboard.history.length === 0 ? "Text that you copy appears here"
+                text: root.view === "clipboard" && Clipboard.history.length === 0
+                    ? (!Clipboard.available ? "Clipboard history is unavailable" : Clipboard.paused ? "Clipboard history is paused"
+                       : Clipboard.imagesEnabled ? "Copied text and images appear here" : "Copied text appears here")
                     : !root.appList && root.view !== "clipboard" && root.checking ? "Loading…" : "No matches"
                 color: Theme.muted
             }
@@ -932,7 +965,7 @@ Rectangle {
             spacing: 14
             KText {
                 Layout.fillWidth: true
-                text: root.view === "clipboard" ? "Kept in memory until you sign out"
+                text: root.view === "clipboard" ? (Clipboard.paused ? "History paused" : "History is kept in memory")
                     : root.view === "shortcuts" ? root.systemSettingsAvailable
                         ? "Change them in System settings" : "Your own shortcuts: ~/.config/kazeni/hyprland.lua"
                     : root.commands.length ? "Choose a project when prompted" : "Local desktop controls"
@@ -947,13 +980,43 @@ Rectangle {
                 color: Theme.muted
                 font.pixelSize: 12
             }
+        }
+
+        RowLayout {
+            visible: root.view === "clipboard"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.bottomMargin: 14
+
             KButton {
-                visible: root.view === "clipboard"
-                enabled: Clipboard.history.length > 0
-                opacity: enabled ? 1 : 0.45
-                text: "Clear"
+                text: Clipboard.paused ? "Resume" : "Pause"
+                enabled: Clipboard.available
                 onClicked: {
-                    Clipboard.clear();
+                    Clipboard.paused = !Clipboard.paused;
+                    input.forceActiveFocus();
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            KButton {
+                text: root.selectedClip?.pinned ? "Unpin" : "Pin"
+                enabled: !!root.selectedClip
+                onClicked: root.editClip(true)
+            }
+
+            KButton {
+                text: "Delete"
+                enabled: !!root.selectedClip
+                onClicked: root.editClip(false)
+            }
+
+            KButton {
+                text: "Clear all"
+                enabled: Clipboard.history.length > 0
+                onClicked: {
+                    Clipboard.clearAll();
                     input.forceActiveFocus();
                 }
             }

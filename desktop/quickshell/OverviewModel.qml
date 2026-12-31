@@ -48,7 +48,7 @@ QtObject {
             const placed = at.length === 2 && size.length === 2 && size[0] > 0 && size[1] > 0;
             out.push({
                 address: address,
-                title: String(t.title || ipc.title || ""),
+                title: Kazeni.presenting ? "" : String(t.title || ipc.title || ""),
                 appId: appId,
                 icon: iconFor(appId),
                 workspace: wsId,
@@ -58,6 +58,7 @@ QtObject {
                 h: placed ? size[1] : 0,
                 placed: placed,
                 floating: ipc.floating === true,
+                pinned: ipc.pinned === true,
                 fullscreen: !!ipc.fullscreen,
                 focused: address === focusedAddress,
                 recency: typeof ipc.focusHistoryID === "number" ? ipc.focusHistoryID : 1000 + i
@@ -66,30 +67,59 @@ QtObject {
         return out;
     }
 
-    // [{ id, name, monitor, box: {x, y, w, h}, active, count }] sorted by id,
-    // always including 1, the focused workspace and the next free id.
+    readonly property var monitorNames: {
+        revision;
+        const list = Hyprland.monitors ? Hyprland.monitors.values : [];
+        return list.map(m => String(m.name || "")).filter(name => name !== "");
+    }
+    readonly property bool multipleMonitors: monitorNames.length > 1
+
+    // The strip and keyboard navigation share this order.
     readonly property var workspaces: {
         revision;
-        const known = {};
+        const known = [];
         const list = Hyprland.workspaces ? Hyprland.workspaces.values : [];
         for (let i = 0; i < list.length; i++) {
             const ws = list[i];
             if (!validWorkspace(ws.id))
                 continue;
-            known[ws.id] = {
+            const monitor = ws.monitor;
+            known.push({
                 id: ws.id,
                 name: String(ws.name || ws.id),
-                monitor: ws.monitor ? String(ws.monitor.name) : "",
-                box: monitorBox(ws.monitor),
-                active: !!(ws.monitor && ws.monitor.activeWorkspace && ws.monitor.activeWorkspace.id === ws.id)
-            };
+                nativeLayout: ws.lastIpcObject?.tiledLayout,
+                monitor: monitor ? String(monitor.name || "") : "",
+                box: monitorBox(monitor),
+                active: !!(monitor && monitor.activeWorkspace && monitor.activeWorkspace.id === ws.id)
+            });
         }
-        const ids = workspaceIds(Object.keys(known).map(Number), windows.map(w => w.workspace), focusedWorkspace);
-        const fallback = monitorBox(Hyprland.focusedMonitor);
-        return ids.map(id => {
-            const ws = known[id] || { id: id, name: String(id), monitor: "", box: fallback, active: false };
-            ws.count = windows.filter(w => w.workspace === id).length;
-            return ws;
+        const focused = Hyprland.focusedMonitor;
+        const preferences = WorkspacePreferences.record;
+        // A named or configured workspace remains reachable when its last
+        // window closes. On several outputs use the slot map for ownership.
+        const existing = new Set(known.map(ws => ws.id));
+        const used = windows.map(w => w.workspace);
+        const unknown = new Set(used.filter(id => !existing.has(id)));
+        for (const key of Object.keys(preferences.details)) {
+            const id = Number(key);
+            if (existing.has(id) || unknown.has(id))
+                continue;
+            const row = WorkspaceMap.rows.find(r => r.ids.includes(id));
+            if (multipleMonitors && (!row || row.name !== focused?.name))
+                continue;
+            const monitor = row ? Hyprland.monitors.values.find(m => m.name === row.name) : focused;
+            known.push({ id: id, name: String(id), monitor: monitor ? monitor.name : "",
+                         box: monitorBox(monitor), active: false });
+        }
+        const cards = workspaceCards(known, used, focusedWorkspace, monitorNames,
+                              focused ? String(focused.name || "") : "", monitorBox(focused), WorkspaceMap.rows);
+        const knownById = new Map(known.map(ws => [ws.id, ws]));
+        return orderedCards(cards, preferences.order).map(ws => {
+            const detail = preferences.details[ws.id];
+            const ids = WorkspaceMap.idsFor(ws.monitor);
+            return Object.assign(ws, { name: detail?.name || ws.name,
+                number: multipleMonitors ? ids.indexOf(ws.id) + 1 : ws.id,
+                layout: detail?.layout || (knownById.get(ws.id)?.nativeLayout === "scrolling" ? "scrolling" : "dwindle") });
         });
     }
 
@@ -165,11 +195,37 @@ QtObject {
 
     function moveWindow(address, id) {
         const hex = normaliseAddress(address);
-        if (hex === "" || !validWorkspace(id))
+        if (hex === "" || !validWorkspace(id) || !windows.some(w => w.address === hex && w.workspace !== id))
             return false;
         Hyprland.dispatch(`hl.dsp.window.move({ workspace = ${id}, window = "address:0x${hex}", follow = false })`);
         refresh();
         return true;
+    }
+
+    function closeWindow(address) {
+        const hex = normaliseAddress(address);
+        if (!hex || !windows.some(w => w.address === hex))
+            return;
+        Hyprland.dispatch(`kazeni_overview_close("${hex}")`);
+    }
+
+    function canSwap(a, b) {
+        return a && b && a.address !== b.address && a.workspace === b.workspace
+            && a.floating === b.floating && !a.fullscreen && !b.fullscreen && !a.pinned && !b.pinned;
+    }
+
+    function swapWindows(address, target) {
+        const a = normaliseAddress(address);
+        const b = normaliseAddress(target);
+        if (!a || !b || !canSwap(windows.find(w => w.address === a), windows.find(w => w.address === b)))
+            return;
+        Hyprland.dispatch(`kazeni_overview_swap("${a}", "${b}")`);
+        debounce.restart();
+    }
+
+    property Connections preferencesChanged: Connections {
+        target: WorkspacePreferences
+        function onRecordChanged() { root.debounce.restart(); }
     }
 
     property Timer settle: Timer {
@@ -218,24 +274,89 @@ QtObject {
         let next = 1;
         while (set[next])
             next++;
-        ids.push(next);
+        if (validWorkspace(next))
+            ids.push(next);
         return ids.sort((a, b) => a - b);
+    }
+
+    function orderedCards(cards, saved) {
+        // Qt can reorder equal sort keys. Give every unsaved card a distinct
+        // rank in the original slot order, after the user's saved positions.
+        if (!saved.length)
+            return cards;
+        const order = new Map(saved.map((id, i) => [id, i]));
+        const groups = [...new Set(cards.map(ws => ws.monitor))];
+        cards.forEach((card, i) => {
+            if (!order.has(card.id))
+                order.set(card.id, saved.length + i);
+        });
+        return cards.sort((a, b) => groups.indexOf(a.monitor) - groups.indexOf(b.monitor)
+                    || order.get(a.id) - order.get(b.id));
+    }
+
+    function workspaceCards(known, used, focusedId, monitors, focusedMonitor, focusedBox, rows) {
+        const byId = new Map(known.map(ws => [ws.id, ws]));
+        const counts = new Map();
+        used.forEach(id => counts.set(id, (counts.get(id) || 0) + 1));
+        let ids = workspaceIds(known.map(ws => ws.id), used, focusedId);
+        const slots = new Map((rows || []).map(row => [row.name, row.ids]));
+        const local = monitors.length > 1 && slots.get(focusedMonitor);
+        if (local) {
+            // The empty preview must agree with the focused bar even when
+            // another display has reserved a smaller global ID.
+            ids = ids.filter(id => byId.has(id) || counts.has(id) || id === focusedId);
+            const next = local.find(id => validWorkspace(id) && !ids.includes(id));
+            if (next)
+                ids.push(next);
+        }
+        const focus = monitors.includes(focusedMonitor) ? focusedMonitor : "";
+        const cards = ids.map(id => {
+            const ws = byId.get(id);
+            const count = counts.get(id) || 0;
+            const attached = ws && monitors.includes(ws.monitor);
+            // Empty synthetic slots are offered on the focused display. An
+            // occupied workspace with missing IPC data has unknown ownership.
+            const onFocus = focus !== "" && (id === focusedId || (!ws && count === 0));
+            const monitor = attached ? ws.monitor : (onFocus ? focus : "");
+            const number = local && slots.has(monitor) ? slots.get(monitor).indexOf(id) + 1 : 0;
+            return {
+                id: id,
+                name: ws && ws.name !== String(id) ? ws.name : String(number || id),
+                monitor: monitor,
+                box: attached ? ws.box : (onFocus ? focusedBox : null),
+                active: (attached && ws.active) || id === focusedId,
+                count: count
+            };
+        });
+        if (monitors.length <= 1)
+            return cards;
+        const order = monitors.filter(name => name !== focus).sort();
+        if (focus !== "")
+            order.unshift(focus);
+        order.push("");
+        function rank(card) {
+            const ids = local && slots.get(card.monitor);
+            const index = ids ? ids.indexOf(card.id) : -1;
+            return index < 0 ? 10000 + card.id : index;
+        }
+        return cards.sort((a, b) => order.indexOf(a.monitor) - order.indexOf(b.monitor) || rank(a) - rank(b));
     }
 
     // Place windows into an area of width x height. With a known monitor box
     // the real arrangement is kept (uniformly scaled and centred); windows
     // without geometry are arranged in a grid. Returns rects in input order.
-    function layout(wins, box, width, height, minSize) {
+    function layout(wins, box, width, height, minSize, fitAll) {
         const min = minSize || 56;
         if (wins.length === 0 || width <= 0 || height <= 0)
             return [];
         const placed = wins.filter(w => w.placed);
         let frame = box;
-        if (!frame && placed.length > 0) {
-            const x0 = Math.min(...placed.map(w => w.x));
-            const y0 = Math.min(...placed.map(w => w.y));
-            const x1 = Math.max(...placed.map(w => w.x + w.w));
-            const y1 = Math.max(...placed.map(w => w.y + w.h));
+        if ((!frame || fitAll) && placed.length > 0) {
+            const bounds = frame ? placed.concat([frame]) : placed;
+            const x0 = Math.min(...bounds.map(w => w.x));
+            const y0 = Math.min(...bounds.map(w => w.y));
+            const x1 = Math.max(...bounds.map(w => w.x + w.w));
+            const y1 = Math.max(...bounds.map(w => w.y + w.h));
             frame = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
         }
         if (frame && placed.length === wins.length) {
@@ -243,8 +364,8 @@ QtObject {
             const ox = (width - frame.w * s) / 2;
             const oy = (height - frame.h * s) / 2;
             return wins.map(w => {
-                const rw = Math.max(min, w.w * s);
-                const rh = Math.max(min * 0.75, w.h * s);
+                const rw = Math.min(width, Math.max(fitAll ? Math.min(min, 24) : min, w.w * s));
+                const rh = Math.min(height, Math.max(fitAll ? Math.min(min * 0.75, 24) : min * 0.75, w.h * s));
                 const rx = Math.min(Math.max(0, ox + (w.x - frame.x) * s), width - rw);
                 const ry = Math.min(Math.max(0, oy + (w.y - frame.y) * s), height - rh);
                 return { x: Math.round(rx), y: Math.round(ry), w: Math.round(rw), h: Math.round(rh) };

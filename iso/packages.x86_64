@@ -24,6 +24,7 @@ slurp
 wl-clipboard
 hyprsunset
 brightnessctl
+ddcutil
 xdg-user-dirs
 tumbler
 ffmpegthumbnailer

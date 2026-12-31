@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.56.0](#056--agents-on-the-desktop) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
+**[0.57.0](#057--workspaces-and-everyday-controls) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -133,13 +133,17 @@ The first is a desktop computer with an AMD graphics card. Laptop functions such
 
 ### 0.57 · Workspaces and everyday controls
 
-**Proposed.** Keep tiling as the default. Add independent numbered workspaces per monitor, tiling, scrolling and floating layouts per workspace, and an optional dock. Extend [dragging windows between workspaces](overview.md) to rearranging windows and reordering workspaces.
+**Published as source code.** Each monitor has its own workspace numbers in the bar, shortcuts and [overview](overview.md). Save workspace names, ordering and layout choices across sign-ins. Dwindle remains the default. Scrolling and floating are available per workspace.
 
-- Extend [display settings](settings.md#displays) with external brightness where supported, mirroring and presentation mode. Add configurable touchpad gestures and a page for default apps.
-- Offer consistent copy and paste shortcuts across terminals and apps. Add optional image history with privacy controls, keeping clipboard history out of agent desktops.
-- Group notifications, expose actions by keyboard and add reminders and timers. World clocks and weather can follow.
+- Use the overview to rearrange windows and workspaces, move windows between displays or close a window. The optional [dock](dock.md) shows pinned and running apps.
+- [Arrange or mirror displays](displays.md), keep profiles, adjust [external brightness](settings.md#external-brightness) on supported monitors and turn on [presentation mode](daily-use.md#presentation-mode).
+- Choose [default apps](default-apps.md), set [touchpad gestures](gestures.md) and use common copy and paste keys without losing the terminal interrupt.
+- [Clipboard history](clipboard.md) has optional images, pins, pause and clear-on-lock controls. Agent desktops have no history.
+- [Notifications](notifications.md) group by application and offer keyboard actions and quiet hours. The clock includes timers and reminders. World clocks and weather remain proposals.
 
-**Trial.** Use two displays at different scales, switch layouts, move a window, mirror a presentation and unplug a display. Check that windows remain reachable and saved preferences and custom shortcuts survive sign-in.
+**First trial, 30 December 2026.** We loaded the development shell and workspace shortcuts in a disposable 0.56.0 guest with two virtual displays at 100% and 200% scale. Quickshell sometimes announced a new workspace before identifying its display. We fixed a numbering change this caused and retested the shortcuts, the grouped overview and moving a terminal. After disconnecting and reconnecting the second display we could still reach that terminal on the first display.
+
+**Installed 0.57 trial.** On an encrypted system upgraded from 0.56, we switched all three layouts with applications open. Workspace settings, the dock, theme and custom shortcuts survived sign-in. We moved Mission Control and the console between virtual displays at 100% and 200% scale and checked automatic mirror rollback. See the [image history](image-history.md#0570-development-image-31-december-2026) for the builds and remaining hardware checks.
 
 ### 0.58 · Capture and voice
 
@@ -147,7 +151,7 @@ The first is a desktop computer with an AMD graphics card. Laptop functions such
 
 - Annotate with arrows, text and numbered markers. Permanently remove redacted pixels from exports. Add scrolling captures, local text recognition and a colour picker.
 - Preview, trim and compress recordings. Offer a webcam overlay and audio from just the selected application. Explain the scope before recording and keep unrelated sound out when application capture is unavailable.
-- Silence notification banners during presentations and restore the previous preference afterwards. Extend [local dictation](command-centre.md) to text fields across the desktop.
+- Extend [local dictation](command-centre.md) to text fields across the desktop.
 
 **Trial.** Record one covered window with two apps playing different sounds. Check the exported video and audio, inspect a redacted export for private content, and extract and dictate text without a network.
 

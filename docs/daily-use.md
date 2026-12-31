@@ -55,7 +55,7 @@ Select an entry and choose **Remove** to delete its launcher shortcut. Removing 
 | Super+L | [Lock the screen](session.md) |
 | Print Screen | [Screenshot](#screenshots) |
 
-Hold Super and drag with the left mouse button to move a window, or with the right button to resize it. The number keys work in every keyboard layout. The bar shows workspaces 1 to 4, and higher ones when you use them.
+Hold Super and drag with the left mouse button to move a window, or with the right button to resize it. The number keys work in every keyboard layout. The bar shows workspaces 1 to 4, and higher ones when you use them. The numbers are [local to each monitor](overview.md#workspace-numbers-on-several-monitors).
 
 ## Bar controls
 
@@ -105,11 +105,17 @@ Choose **Draw an area** or **Record the whole monitor** to include everything th
 
 The volume, mute, microphone, brightness and media keys show a small indicator at the bottom of the screen. They also work while the screen is locked, but the lock screen hides the indicator. The volume stops at 100%. The brightness keys control the built-in display. The lowest step is about 1% of its light, so the picture stays visible. The media keys control the player that is playing, or else the one that you used last.
 
-The **Control centre** has the same controls. It shows brightness, the microphone and the media player only when the computer has them. Brightness of external monitors is not supported.
+The **Control centre** has the same controls. It shows brightness, the microphone and the media player only when the computer has them. For a supported external monitor use [Display → External brightness](settings.md#external-brightness).
+
+## Presentation mode
+
+Press **Super+S** and turn on **Presentation mode**. While the shell is running, the bar asks Hyprland to prevent idle lock and sleep. Banners, agent counts and window titles on the bar and overview disappear. Switch it off to resume the usual quiet schedule. The switch resets at sign-out. You can still press **Super+L** to lock manually on an installed desktop.
+
+Visible windows, workspace names and anything you open yourself, including the notification centre and agent console, can still appear on a shared display. Close private windows before mirroring. To show a launcher strip on each monitor, turn on the optional [dock](dock.md) in the same control centre.
 
 ## Clipboard history
 
-Press **Super+Shift+V** to see the last 50 texts that you copied. Type to search, press **Enter** to copy an entry again, then paste it. Pictures and texts above 64 KiB are left out.
+Use [Super+Alt+C and Super+Alt+V](gestures.md) to copy and paste in supported applications. Press **Super+Shift+V** to search up to 50 entries, pin a copy or pause collection. Press **Enter** to copy an entry again, then paste it. [Image history](clipboard.md) is optional. The history clears on lock by default.
 
 - The history is kept in memory only. It ends when you sign out or when the desktop shell restarts.
 - Passwords are left out when the password manager marks them with `x-kde-passwordManagerHint`. Not every password manager does this. A password that you copy from another place, such as a web page, does appear.

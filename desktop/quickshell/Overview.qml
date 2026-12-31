@@ -19,20 +19,31 @@ FocusScope {
 
     focus: true
 
-    readonly property OverviewModel model: OverviewModel {}
+    readonly property OverviewModel model: OverviewModel {
+        onWorkspacesChanged: {
+            if (!workspaces.some(ws => ws.id === root.selectedWs))
+                root.selectFocusedWorkspace();
+        }
+    }
 
     property int selectedWs: 1
     property string selectedAddress: ""
+    property string arrivingAddress: ""
 
     readonly property var current: {
         const list = model.workspaces;
         for (let i = 0; i < list.length; i++)
             if (list[i].id === selectedWs)
                 return list[i];
-        return { id: selectedWs, name: String(selectedWs), monitor: "", box: null, count: 0 };
+        return { id: selectedWs, name: String(selectedWs), monitor: "", box: null, count: 0, layout: "dwindle" };
     }
     readonly property var stageWindows: model.windows.filter(w => w.workspace === selectedWs)
-    readonly property var stageRects: model.layout(stageWindows, current.box, stageArea.width, stageArea.height, 72)
+    readonly property var stageRects: model.layout(stageWindows, current.box, stageArea.width,
+        stageArea.height, 72, current.layout === "scrolling")
+    readonly property string stageAddresses: stageWindows.map(w => w.address).join(",")
+    readonly property var workspaceGroup: model.workspaces.filter(ws => ws.monitor === current.monitor).map(ws => ws.id)
+    readonly property int workspaceIndex: workspaceGroup.indexOf(selectedWs)
+    readonly property var layouts: ["dwindle", "scrolling", "floating"]
     readonly property int selectedIndex: {
         for (let i = 0; i < stageWindows.length; i++)
             if (stageWindows[i].address === selectedAddress)
@@ -42,15 +53,18 @@ FocusScope {
     readonly property string wallpaper: Settings.asset(Settings.wallpaper === "Theme" ? Theme.wallpaper : Theme.wallpaperOf(Settings.wallpaper))
 
     Component.onCompleted: {
-        selectedWs = model.focusedWorkspace;
-        selectedAddress = model.focusedAddress;
+        selectFocusedWorkspace();
         forceActiveFocus();
     }
 
     // Keep a valid window selected as windows open and close.
     onStageWindowsChanged: {
-        if (selectedIndex < 0 && stageWindows.length > 0)
+        if (arrivingAddress && stageWindows.some(w => w.address === arrivingAddress)) {
+            selectedAddress = arrivingAddress;
+            arrivingAddress = "";
+        } else if (selectedIndex < 0) {
             selectedAddress = preferredAddress(stageWindows, false);
+        }
     }
 
     function windowsOf(id) {
@@ -72,8 +86,14 @@ FocusScope {
     }
 
     function selectWorkspace(id, last) {
+        arrivingAddress = "";
         selectedWs = id;
         selectedAddress = preferredAddress(windowsOf(id), last);
+    }
+
+    function selectFocusedWorkspace() {
+        const ws = model.workspaces.find(ws => ws.id === model.focusedWorkspace);
+        selectWorkspace(ws ? ws.id : 1, false);
     }
 
     function stepWorkspace(step, last) {
@@ -86,6 +106,40 @@ FocusScope {
             return false;
         selectWorkspace(list[next].id, last);
         return true;
+    }
+
+    function moveTo(address, id) {
+        if (id === selectedWs || !model.moveWindow(address, id))
+            return;
+        arrivingAddress = address;
+        selectedWs = id;
+    }
+
+    function moveToNeighbour(step) {
+        const index = model.workspaces.findIndex(ws => ws.id === selectedWs);
+        const ws = model.workspaces[index + step];
+        if (ws && index >= 0 && selectedIndex >= 0)
+            moveTo(selectedAddress, ws.id);
+    }
+
+    function reorderWorkspace(step) {
+        if (current.monitor !== "")
+            WorkspacePreferences.reorder(workspaceGroup, selectedWs, step);
+    }
+
+    function cycleLayout() {
+        WorkspacePreferences.setLayout(selectedWs, layouts[(layouts.indexOf(current.layout) + 1) % layouts.length]);
+    }
+
+    function swapSelection(direction) {
+        if (selectedIndex < 0)
+            return;
+        const source = stageWindows[selectedIndex];
+        const indices = stageWindows.map((_, i) => i)
+            .filter(i => i === selectedIndex || model.canSwap(source, stageWindows[i]));
+        const target = model.neighbour(indices.map(i => stageRects[i]), indices.indexOf(selectedIndex), direction);
+        if (target >= 0)
+            model.swapWindows(source.address, stageWindows[indices[target]].address);
     }
 
     function moveSelection(direction) {
@@ -105,7 +159,7 @@ FocusScope {
             stepWorkspace(1, false);
     }
 
-    // Tab order: workspaces by id, windows in reading order within each.
+    // Tab follows the strip, with windows in reading order within each workspace.
     function cycle(step) {
         const order = [];
         model.workspaces.forEach(ws => {
@@ -116,6 +170,7 @@ FocusScope {
             return;
         let i = order.findIndex(w => w.address === selectedAddress);
         i = i < 0 ? (step > 0 ? 0 : order.length - 1) : (i + step + order.length) % order.length;
+        arrivingAddress = "";
         selectedWs = order[i].workspace;
         selectedAddress = order[i].address;
     }
@@ -142,12 +197,25 @@ FocusScope {
 
     Keys.onPressed: event => {
         const ctrl = event.modifiers & Qt.ControlModifier;
+        const shift = event.modifiers & Qt.ShiftModifier;
         const k = event.key;
         if (k === Qt.Key_Escape) {
             if (ghost.dragging)
                 ghost.cancel();
             else
                 Kazeni.close();
+        } else if (k === Qt.Key_F2 && WorkspacePreferences.writable) {
+            workspaceTools.beginRename();
+        } else if (k === Qt.Key_F3 && WorkspacePreferences.writable && !event.isAutoRepeat) {
+            cycleLayout();
+        } else if (k === Qt.Key_Delete && !event.isAutoRepeat) {
+            model.closeWindow(selectedAddress);
+        } else if (ctrl && shift && (k === Qt.Key_Left || k === Qt.Key_Right)) {
+            reorderWorkspace(k === Qt.Key_Left ? -1 : 1);
+        } else if (shift && (k === Qt.Key_PageUp || k === Qt.Key_PageDown)) {
+            moveToNeighbour(k === Qt.Key_PageUp ? -1 : 1);
+        } else if (shift && k >= Qt.Key_Left && k <= Qt.Key_Down) {
+            swapSelection(["left", "up", "right", "down"][k - Qt.Key_Left]);
         } else if (k === Qt.Key_Left) {
             ctrl ? stepWorkspace(-1, false) : moveSelection("left");
         } else if (k === Qt.Key_Right) {
@@ -171,9 +239,9 @@ FocusScope {
         } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
             activate();
         } else if (k >= Qt.Key_1 && k <= Qt.Key_9) {
-            goToWorkspace(k - Qt.Key_0);
+            goToWorkspace(WorkspaceMap.target(k - Qt.Key_0));
         } else if (k === Qt.Key_0) {
-            goToWorkspace(10);
+            goToWorkspace(WorkspaceMap.target(10));
         } else {
             return;
         }
@@ -300,7 +368,7 @@ FocusScope {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.width > 900
-                text: "←↑↓→ move · Tab cycle · PgUp/PgDn workspace · 1–9 jump · Enter open · drag to move · Esc close"
+                text: "Arrows select · Shift+arrows swap · Shift+PgUp/PgDn move · Del close window · Esc exit"
                 color: Theme.muted
                 font.pixelSize: 11
                 font.weight: Font.Medium
@@ -312,12 +380,34 @@ FocusScope {
         Flickable {
             id: strip
             width: parent.width
-            height: 128
+            height: 128 + (root.model.multipleMonitors ? 22 : 0)
             contentWidth: cards.width
             contentHeight: height
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
             clip: true
+
+            readonly property string cardOrder: JSON.stringify(root.model.workspaces.map(ws => [ws.id, ws.monitor]))
+
+            onCardOrderChanged: Qt.callLater(revealSelection)
+            onWidthChanged: Qt.callLater(revealSelection)
+            Component.onCompleted: Qt.callLater(revealSelection)
+
+            function revealSelection() {
+                const index = root.model.workspaces.findIndex(ws => ws.id === root.selectedWs);
+                const item = workspaceCards.itemAt(index);
+                if (!item)
+                    return;
+                cards.forceLayout();
+                contentX = Math.max(0, Math.min(contentWidth - width, cards.x + item.x + (item.width - width) / 2));
+            }
+
+            Connections {
+                target: root
+                function onSelectedWsChanged() {
+                    Qt.callLater(strip.revealSelection);
+                }
+            }
 
             Row {
                 id: cards
@@ -325,24 +415,44 @@ FocusScope {
                 spacing: 12
 
                 Repeater {
+                    id: workspaceCards
                     model: root.model.workspaces
 
-                    delegate: OverviewWorkspace {
+                    delegate: Item {
+                        id: slot
+                        required property int index
                         required property var modelData
-                        ws: modelData
-                        windows: root.model.windows.filter(w => w.workspace === modelData.id)
-                        overview: root.model
-                        selected: modelData.id === root.selectedWs
-                        current: modelData.id === root.model.focusedWorkspace
-                        onPicked: root.selectWorkspace(modelData.id, false)
-                        onOpened: root.goToWorkspace(modelData.id)
-                        onWindowDropped: address => {
-                            root.model.moveWindow(address, modelData.id);
-                            root.selectedWs = modelData.id;
-                            root.selectedAddress = address;
+                        readonly property bool groupStart: root.model.multipleMonitors
+                            && (index === 0 || root.model.workspaces[index - 1]?.monitor !== modelData.monitor)
+                        readonly property int groupGap: groupStart && index > 0 ? 16 : 0
+
+                        width: workspace.implicitWidth + groupGap
+                        height: strip.height
+
+                        KText {
+                            x: slot.groupGap
+                            width: workspace.width
+                            visible: slot.groupStart
+                            text: slot.modelData.monitor || "Unknown display"
+                            textFormat: Text.PlainText
+                            color: Theme.muted
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
                         }
-                        onSelectedChanged: if (selected)
-                            strip.contentX = Math.max(0, Math.min(strip.contentWidth - strip.width, x - (strip.width - width) / 2))
+
+                        OverviewWorkspace {
+                            id: workspace
+                            anchors.bottom: parent.bottom
+                            x: slot.groupGap
+                            ws: slot.modelData
+                            windows: root.windowsOf(ws.id)
+                            overview: root.model
+                            selected: ws.id === root.selectedWs
+                            current: root.model.multipleMonitors ? ws.active : ws.id === root.model.focusedWorkspace
+                            onPicked: root.selectWorkspace(ws.id, false)
+                            onOpened: root.goToWorkspace(ws.id)
+                            onWindowDropped: address => root.moveTo(address, ws.id)
+                        }
                     }
                 }
             }
@@ -394,44 +504,52 @@ FocusScope {
                 }
             }
 
-            Item {
+            Column {
                 id: stageHeader
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.margins: 16
-                height: 32
+                spacing: 6
 
-                Row {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 10
+                Item {
+                    width: parent.width
+                    height: 32
 
                     KText {
+                        anchors.left: parent.left
+                        anchors.right: goButton.left
+                        anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Workspace " + root.current.name
+                        text: "Workspace " + root.current.name +
+                              (root.model.multipleMonitors ? " · " + (root.current.monitor || "Unknown display") : "")
                         textFormat: Text.PlainText
                         font.pixelSize: 15
                         font.weight: Font.Bold
                     }
-                    KText {
+
+                    KButton {
+                        id: goButton
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: text !== ""
-                        text: [root.current.monitor, root.current.id === root.model.focusedWorkspace ? "current" : ""].filter(s => s !== "").join(" · ")
-                        textFormat: Text.PlainText
-                        color: Theme.muted
-                        font.family: Theme.mono
-                        font.pixelSize: 11
+                        text: root.current.id === root.model.focusedWorkspace ? "Stay here" : "Go to workspace"
+                        iconName: "desktop"
+                        activeFocusOnTab: false
+                        onClicked: root.goToWorkspace(root.selectedWs)
                     }
                 }
 
-                KButton {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.current.id === root.model.focusedWorkspace ? "Stay here" : "Go to workspace " + root.current.name
-                    iconName: "desktop"
-                    activeFocusOnTab: false
-                    onClicked: root.goToWorkspace(root.selectedWs)
+                OverviewWorkspaceTools {
+                    id: workspaceTools
+                    width: parent.width
+                    workspaceId: root.selectedWs
+                    layout: root.current.layout
+                    canReorderEarlier: root.current.monitor !== "" && root.workspaceIndex > 0
+                    canReorderLater: root.current.monitor !== "" && root.workspaceIndex >= 0
+                                     && root.workspaceIndex + 1 < root.workspaceGroup.length
+                    onCycleLayout: root.cycleLayout()
+                    onReorder: step => root.reorderWorkspace(step)
+                    onEditingDone: root.forceActiveFocus()
                 }
             }
 
@@ -445,15 +563,16 @@ FocusScope {
                 anchors.topMargin: 12
 
                 Repeater {
-                    model: root.stageWindows
+                    model: root.stageAddresses ? root.stageAddresses.split(",") : []
 
                     delegate: OverviewWindow {
-                        required property var modelData
+                        required property string modelData
                         required property int index
+                        readonly property var entry: root.stageWindows[index] || {}
                         readonly property var r: root.stageRects[index] || { x: 0, y: 0, w: 0, h: 0 }
 
-                        win: modelData
-                        appName: root.model.appName(modelData.appId)
+                        win: entry
+                        appName: root.model.appName(entry.appId || "")
                         selected: index === root.selectedIndex
                         x: r.x
                         y: r.y
@@ -474,12 +593,15 @@ FocusScope {
                         }
 
                         onHovered: if (!ghost.dragging)
-                            root.selectedAddress = modelData.address
+                            root.selectedAddress = modelData
                         onActivated: {
-                            root.selectedAddress = modelData.address;
+                            root.selectedAddress = modelData;
                             root.activate();
                         }
-                        onDragStarted: (px, py) => ghost.begin(modelData, px, py)
+                        onCloseRequested: root.model.closeWindow(modelData)
+                        onSwapRequested: address => root.model.swapWindows(address, modelData)
+                        canSwap: ghost.dragging && root.model.canSwap(ghost.win, entry)
+                        onDragStarted: (px, py) => ghost.begin(entry, px, py)
                         onDragMoved: (px, py) => ghost.follow(px, py)
                         onDragFinished: dropped => dropped ? ghost.finish() : ghost.cancel()
                     }

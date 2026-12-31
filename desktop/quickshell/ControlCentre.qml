@@ -84,6 +84,31 @@ Rectangle {
             }
         }
 
+        KToggle {
+            Layout.fillWidth: true
+            visible: !Host.agentGuest
+            text: "Presentation mode"
+            checked: Kazeni.presenting
+            onToggled: Kazeni.presenting = !Kazeni.presenting
+        }
+
+        KText {
+            Layout.fillWidth: true
+            visible: Kazeni.presenting
+            text: "Keep awake and hide banners, window titles and task counts. You can still lock with Super+L."
+            wrapMode: Text.WordWrap
+            color: Theme.muted
+            font.pixelSize: 12
+        }
+
+        KToggle {
+            Layout.fillWidth: true
+            visible: Host.ownerDesktop
+            text: "Show dock"
+            checked: DockSettings.enabled
+            onToggled: DockSettings.setEnabled(!DockSettings.enabled)
+        }
+
         KText {
             text: "Theme"
             color: Theme.muted

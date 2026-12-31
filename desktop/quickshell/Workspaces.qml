@@ -1,6 +1,6 @@
 import QtQuick
-import Quickshell
 import Quickshell.Hyprland
+import "workspaceSlots.js" as Slots
 
 // Numbered Hyprland workspaces for one monitor. The active one gets the
 // theme accent and an underline. Always shows 1-4, more when they exist.
@@ -10,28 +10,26 @@ Item {
     property var monitor: null
     property int cellWidth: 30
 
-    readonly property int activeId: (monitor && monitor.activeWorkspace) ? monitor.activeWorkspace.id : (Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 1)
-    readonly property var occupied: {
-        const ids = [];
-        const all = Hyprland.workspaces.values;
-        for (let i = 0; i < all.length; i++) {
-            const ws = all[i];
-            if (ws.id <= 0)
-                continue;
-            const windows = ws.toplevels ? ws.toplevels.values.length : 1;
-            if (windows > 0)
-                ids.push(ws.id);
-        }
-        return ids;
+    readonly property int activeId: monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : 0
+    readonly property var localIds: WorkspaceMap.idsFor(monitor ? monitor.name : "")
+    readonly property var occupied: Hyprland.workspaces.values
+        .filter(ws => monitor && ws.monitor === monitor && Slots.valid(ws.id)
+                && (!ws.toplevels || ws.toplevels.values.length > 0))
+        .map(ws => ws.id)
+    readonly property var numberedIds: {
+        const configured = Object.keys(WorkspacePreferences.record.details).map(Number);
+        if (WorkspaceMap.multiple)
+            return Slots.visible(localIds, activeId, occupied.concat(configured));
+        const ids = [...new Set([...occupied, ...configured, activeId].filter(Slots.valid))];
+        const count = Math.min(10, Math.max(4, ...ids));
+        return Array.from({ length: count }, (_, i) => i + 1).concat(ids.filter(id => id > 10).sort((a,b) => a-b));
     }
-    readonly property int count: Math.min(10, Math.max(4, activeId, ...occupied))
-    readonly property var workspaceIds: {
-        const ids = Array.from({ length: count }, (_, index) => index + 1);
-        for (const id of [...occupied, activeId]) {
-            if (id > 10 && !ids.includes(id))
-                ids.push(id);
-        }
-        return ids.sort((a, b) => a - b);
+
+    readonly property var workspaceIds: WorkspaceMap.ordered(numberedIds)
+
+    function choose(id) {
+        if (workspaceIds.includes(id))
+            WorkspaceMap.activate(monitor, id, false);
     }
 
     implicitWidth: row.implicitWidth
@@ -49,9 +47,13 @@ Item {
             const index = root.workspaceIds.indexOf(root.activeId);
             if (index < 0)
                 return;
-            const x = index * root.cellWidth;
+            row.forceLayout();
+            const item = cells.itemAt(index);
+            if (!item)
+                return;
+            const x = item.x;
             contentX = Math.max(0, Math.min(contentWidth - width,
-                Math.max(x + root.cellWidth - width, Math.min(contentX, x))));
+                Math.max(x + item.width - width, Math.min(contentX, x))));
         }
 
         onWidthChanged: revealActive()
@@ -68,6 +70,7 @@ Item {
             height: viewport.height
 
             Repeater {
+                id: cells
                 model: root.workspaceIds
 
                 delegate: Item {
@@ -75,15 +78,18 @@ Item {
 
                     required property int modelData
                     readonly property int wsId: modelData
+                    readonly property int number: WorkspaceMap.multiple ? root.localIds.indexOf(wsId) + 1 : wsId
                     readonly property bool active: wsId === root.activeId
                     readonly property bool used: root.occupied.indexOf(wsId) >= 0
 
-                    width: root.cellWidth
+                    readonly property string name: WorkspaceMap.nameFor(wsId)
+
+                    width: name ? Math.max(root.cellWidth, Math.min(120, Math.ceil(labelMetrics.advanceWidth) + 14)) : root.cellWidth
                     height: row.height
 
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Workspace " + wsId + (active ? ", active" : "")
-                    Accessible.onPressAction: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+                    Accessible.name: "Workspace " + number + (name ? ", " + name : "") + (active ? ", active" : "")
+                    Accessible.onPressAction: root.choose(cell.wsId)
 
                     Rectangle {
                         anchors.fill: parent
@@ -95,9 +101,21 @@ Item {
                         }
                     }
 
+                    // Measure the full label independently of the elided caption's width.
+                    TextMetrics {
+                        id: labelMetrics
+                        font: caption.font
+                        text: caption.text
+                    }
+
                     Text {
+                        id: caption
                         anchors.centerIn: parent
-                        text: cell.wsId
+                        width: parent.width - 12
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: cell.name ? cell.number + " " + cell.name : cell.number
                         font.family: Theme.mono
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
@@ -124,7 +142,7 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: Hyprland.dispatch(`hl.dsp.focus({ workspace = ${cell.wsId} })`)
+                        onClicked: root.choose(cell.wsId)
                     }
                 }
             }
@@ -134,7 +152,9 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.NoButton
-        onWheel: wheel => Hyprland.dispatch(wheel.angleDelta.y > 0
-            ? 'hl.dsp.focus({ workspace = "e-1" })' : 'hl.dsp.focus({ workspace = "e+1" })')
+        onWheel: wheel => {
+            const ids = root.workspaceIds.filter(id => id === root.activeId || root.occupied.includes(id));
+            root.choose(Slots.cycle(ids, root.activeId, wheel.angleDelta.y));
+        }
     }
 }

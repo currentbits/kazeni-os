@@ -198,6 +198,71 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(period(2027, 0, 1, 20, 0), "2027-1-1 night")
 
 
+@unittest.skipUnless(shutil.which("node"), "Node.js is needed to run the workspace map")
+class WorkspaceTests(unittest.TestCase):
+    def slots(self, body):
+        return run_js("workspaceSlots.js", "(() => {" + body + "})()")
+
+    def test_outputs_reserve_distinct_slots_and_keep_them_across_switches(self):
+        rows = self.slots("""
+            const names = ["eDP", "HDMI"];
+            const start = [{name: names[0], ids: [1,2,3,4,5,6,7,8,9,10]}];
+            const live = [{id:1,monitor:"eDP"}, {id:2,monitor:"HDMI"}, {id:7,monitor:"eDP"}];
+            const first = assign(start, names, live);
+            const change = [live[0], live[2], {id:first[1].ids[6],monitor:"HDMI"}];
+            const second = assign(first, names.slice().reverse(), change);
+            const third = assign(second, names, live);
+            return [first, second.reverse(), third];
+        """)
+        first, second, third = rows
+        self.assertEqual(first, second)
+        self.assertEqual(first, third)
+        a, b = [row['ids'] for row in first]
+        self.assertEqual([a[0], b[0], a[6]], [1, 2, 7])
+        self.assertEqual(len(set(a + b)), 20)
+
+    def test_workspace_created_before_its_monitor_keeps_the_requested_number(self):
+        before, pending, after = self.slots("""
+            const names = ["A","B"];
+            const start = [{id:1,monitor:"A"}, {id:2,monitor:"B"}];
+            const before = assign([], names, start);
+            const id = before[1].ids[3];
+            const pending = assign(before, names, [start[0], {id,monitor:""}]);
+            const after = assign(pending, names, [start[0], {id,monitor:"B"}]);
+            return [before, pending, after];
+        """)
+        self.assertEqual(pending, before)
+        self.assertEqual(after, before)
+
+    def test_unplug_migrates_workspaces_and_does_not_claim_unknown_or_special_ids(self):
+        result = self.slots("""
+            const old = [{name:"A", ids:[1,3]}, {name:"B", ids:[2,4]}, {name:"C", ids:[5]}];
+            const live = [1,2,3,4,5,-9,10001].map(id => ({id,monitor:id===5 ? "C" : "A"}));
+            live.push({id:6,monitor:""});
+            return assign(old, ["A","C"], live).map(r => r.ids);
+        """)
+        a, c = result
+        self.assertEqual(a[:4], [1, 3, 2, 4])
+        self.assertEqual(c[0], 5)
+        self.assertTrue(set(a + c).isdisjoint({-9, 6, 10001}))
+        self.assertEqual(len(set(a + c)), 20)
+
+    def test_wheel_and_bar_use_only_local_active_and_occupied_slots(self):
+        self.assertEqual(self.slots("""
+            const ids = [8,2,5,9,3,4];
+            return [visible(ids, 2, [8,9,75]), visible(ids, 4, []),
+                    cycle([8,2,9], 8, 120), cycle([8,2,9], 9, -120),
+                    cycle([8], 8, 120), cycle([8,2], 7, 120), cycle([8,2], 8, 0)];
+        """), [[8, 2, 5, 9], [8, 2, 5, 9, 3, 4], 9, 8, 0, 0, 0])
+
+    def test_more_than_ten_workspaces_stay_reachable(self):
+        self.assertEqual(self.slots("""
+            const live = Array.from({length:13}, (_, i) => ({monitor:"A",id:i+1}));
+            const row = assign([], ["A","B"], live)[0];
+            return visible(row.ids, 1, [13]);
+        """), list(range(1,14)))
+
+
 class ShellSourceTests(unittest.TestCase):
     def test_every_key_has_a_description_and_a_target(self):
         config = (HYPR / "hyprland.lua").read_text()

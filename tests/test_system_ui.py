@@ -76,6 +76,44 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(query.call_args.args[0][-3:],
                              ["setDesktopPreference", "reduceMotion", "false"])
 
+    def test_clipboard_switches_wait_for_a_shell_that_supports_them(self):
+        with patch.object(system_ui.Settings, "query") as query:
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+            window.nav.setCurrentRow(window.page_index("Appearance"))
+            prefs = dict(theme="Orbit", wallpaper="Wind", showKitsu=False, reduceMotion=True)
+            query.call_args.args[1](True, json.dumps(prefs))
+            self.assertFalse(window.clipboard_images.isEnabled())
+            self.assertFalse(window.clear_on_lock.isEnabled())
+            window.refresh_appearance()
+            query.call_args.args[1](True, json.dumps(dict(prefs, clipboardImages=False, clearOnLock=True)))
+            self.assertTrue(window.clear_on_lock.isChecked())
+            window.clipboard_images.click()
+            self.assertEqual(query.call_args.args[0][-3:], ["setDesktopPreference", "clipboardImages", "true"])
+
+    def test_late_brightness_response_cannot_target_another_monitor(self):
+        with patch.object(system_ui.Settings, "query") as query:
+            window = system_ui.Settings()
+            self.addCleanup(window.close)
+            window.display.blockSignals(True)
+            window.display.addItems(["DP-1", "DP-2"])
+            window.display.blockSignals(False)
+            window.reset_brightness()
+            window.brightness_scan.click()
+            self.assertEqual(query.call_args.args[0][-1], "DP-1")
+            first = query.call_args.args[1]
+            window.display.blockSignals(True)
+            window.display.setCurrentIndex(1)
+            window.display.blockSignals(False)
+            window.reset_brightness()
+            window.brightness_scan.click()
+            query.call_args.args[1](True, json.dumps(dict(percent=70, identity="second")))
+            first(True, json.dumps(dict(percent=30, identity="first")))
+            self.assertEqual(window.brightness_level.value(), 70)
+            window.brightness_level.setValue(45)
+            window.brightness_apply.click()
+            self.assertEqual(query.call_args.args[0][-3:], ["DP-2", "second", "45"])
+
     def test_wallpaper_tiles_follow_the_theme_and_set_only_wallpaper(self):
         assets = Path(__file__).resolve().parents[1] / "design" / "assets"
         with patch.object(system_ui, "ASSETS", assets), patch.object(system_ui.Settings, "query") as query:

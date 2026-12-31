@@ -15,6 +15,16 @@ Singleton {
     property string panel: ""
     // Connector name (e.g. DP-1) of the screen that shows the panel.
     property string screenName: ""
+    // Presentation lasts only for this session. Keep the saved quiet hours intact.
+    property bool presenting: false
+
+    Connections {
+        target: Quickshell
+        function onScreensChanged() {
+            if (root.panel && !root.screenExists(root.screenName))
+                root.close();
+        }
+    }
 
     function screenExists(name) {
         const screens = Quickshell.screens;
@@ -59,11 +69,15 @@ Singleton {
     }
 
     function terminal() {
-        run(["foot"]);
+        if (Host.agentGuest)
+            return run(["foot"]);
+        run(["/usr/bin/python3", "/usr/share/kazeni/default_apps.py", "terminal"]);
     }
 
     function files() {
-        run(["thunar"]);
+        if (Host.agentGuest)
+            return run(["thunar"]);
+        run(["/usr/bin/python3", "/usr/share/kazeni/default_apps.py", "files"]);
     }
 
     // Waits until the panel has left the screen.

@@ -871,6 +871,20 @@ class UserPages:
                     lambda v: f"{v / 100:g}×", scale=100)
         self.touchpad_card.parentWidget().hide()
 
+        gestures = self.card(page, "Touchpad gestures")
+        for name in user_settings.GESTURE_DEFAULTS:
+            fingers, axis = name.split("_")
+            title = f"{fingers.capitalize()} fingers, {axis} swipe"
+            gestures.addWidget(QLabel(title))
+            choice = QComboBox()
+            choice.setAccessibleName(title)
+            for value, label in user_settings.GESTURE_ACTIONS.items():
+                choice.addItem(label, value)
+            path = ("pointer", "touchpad", name)
+            choice.activated.connect(lambda _, key=path, box=choice: self.queue_input(key, box.currentData(), 0))
+            gestures.addWidget(choice)
+            self.input_controls[path] = choice
+
         self.input_try = QLineEdit()
         self.input_try.setAccessibleName("Try your keyboard and pointer here")
         self.input_try.setPlaceholderText("Try your keyboard and pointer here")
@@ -953,6 +967,9 @@ class UserPages:
             self.refresh_input()
 
     def reset_input(self):
+        self.input_timer.stop()
+        self.input_pending.clear()
+
         def update(file):
             file.pop("keyboard", None)
             file.pop("pointer", None)
@@ -1093,20 +1110,28 @@ class UserPages:
         return isinstance(entry, dict) and user_settings.display_entry(
             [entry], description, connector, twin) is entry
 
-    def save_display(self, monitor, mode, scale, position):
+    def display_preferences(self, monitor, mode, scale, position, source=None):
         description, connector = self.monitor_identity(monitor)
         entry = {"connector": connector, "mode": mode.removesuffix("Hz"), "scale": scale}
         if description:
             entry = {"description": description, **entry}
         if position != "auto":
             entry["position"] = position
+        if source:
+            description, connector = self.monitor_identity(source)
+            entry["mirror"] = connector
+            if description:
+                entry["mirror_description"] = description
+        return entry
 
+    def save_displays(self, changes):
         def update(file):
             displays = file.get("displays")
             if not isinstance(displays, list):
                 displays = file["displays"] = []
-            displays[:] = [d for d in displays if not self.same_display(d, monitor)]
-            displays.append(entry)
+            displays[:] = [entry for entry in displays
+                           if not any(self.same_display(entry, monitor) for monitor, _ in changes)]
+            displays.extend(entry for _, entry in changes)
         return self.user_change(update)
 
     def forget_display(self, monitor=None, connected=None):

@@ -10,6 +10,7 @@ A few pages describe plans and not finished features. They are listed under [Des
 
 - [Live image](live.md): build it, start it, keyboard shortcuts
 - [Everyday keys and tools](daily-use.md): shortcuts, screenshots, clipboard history, night light and your own settings
+- [Display arrangements](displays.md), [dock](dock.md), [default apps](default-apps.md), [touchpad gestures](gestures.md) and [clipboard privacy](clipboard.md)
 - [Install](install.md), [sign in and lock](session.md), [system settings](settings.md), [updates and recovery](recovery.md), [package source](package-source.md)
 - [Kazeni Store](store.md), [notifications](notifications.md), [window overview](overview.md), [agent commands](commands.md), [Kitsu, the desktop fox](kitsu.md)
 

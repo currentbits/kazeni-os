@@ -5,12 +5,15 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
+import uuid
 
 from PySide6.QtCore import QIODevice, QProcess, QProcessEnvironment, QSaveFile, QSize, QTimer, Qt
 from PySide6.QtGui import QFontDatabase, QIcon, QPainter, QPixmap
+from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
     QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -22,6 +25,8 @@ from setup_region import (  # noqa: E402 - an isolated interpreter does not sear
 from settings_pages import POSITION_CHOICES, UserPages  # noqa: E402
 from firewall_settings import FirewallPage  # noqa: E402
 from printing_settings import PrintersPage  # noqa: E402
+from default_apps import DefaultAppsPage  # noqa: E402
+from display_settings import DisplayArrangement, match_profile, mirror_sources  # noqa: E402
 import user_settings  # noqa: E402
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
@@ -66,6 +71,7 @@ ICONS = {
     "Shortcuts": "M3 6h18v12H3z M6 9h2 M10 9h2 M14 9h2 M18 9h.1 M6 12h.1 M9 12h6 M18 12h.1 M7 15h10",
     "Keyboard & pointer": "M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6 M12 3v7 M6 10h12",
     "Startup apps": "M5 3l14 9-14 9z",
+    "Default apps": "M3 4h18v16H3z M3 9h18 M8 14l3 3 5-6",
     "Appearance": "M2 4h20v16H2z M3 18l6-7 4 5 3-3 5 5 M16 8h.1",
     "Keyboard & region": "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M3 12h18 M12 3q-5 9 0 18 M12 3q5 9 0 18",
     "Hardware": "M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3 M9 19v3m6-3v3 M2 9h3m-3 6h3 M19 9h3m-3 6h3",
@@ -159,18 +165,32 @@ def networks(raw):
             yield f"{ssid} · {strength}%{' · Connected' if active == '*' else ''}", bssid
 
 
-def monitor_command(output, mode, position, scale):
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", output):
+def monitor_rule(output, mode, position, scale, mirror=None, monitor_id=None):
+    if not user_settings.CONNECTOR.fullmatch(output):
         raise ValueError("Invalid monitor output")
     mode = mode.removesuffix("Hz")
-    if not re.fullmatch(r"\d+x\d+@\d+(?:\.\d+)?", mode):
+    if mode != "preferred" and not user_settings.MODE.fullmatch(mode):
         raise ValueError("Invalid monitor mode")
-    if not re.fullmatch(r"-?\d+x-?\d+|auto(?:-(?:left|right|up|down))?", position) or not 0.1 <= scale <= 8:
+    if (position not in user_settings.POSITIONS and not user_settings.DISPLAY_COORDINATES.fullmatch(position)
+            or not 0.5 <= scale <= 4):
         raise ValueError("Invalid monitor position or scale")
-    # Kazeni's settings give kazeni_display, so that the user's own monitor rules keep the last word.
+    fields = [f'output = "{output}"', f'mode = "{mode}"', f'position = "{position}"', f'scale = {scale:g}']
+    if mirror is not None:
+        if mirror and not user_settings.CONNECTOR.fullmatch(mirror):
+            raise ValueError("Invalid mirror source")
+        fields.append(f'mirror = "{mirror}"')
+    if type(monitor_id) is int:
+        fields.append(f"id = {monitor_id}")
+    return "{ " + ", ".join(fields) + " }"
+
+
+def monitor_command(output, mode, position, scale, mirror=None, monitor_id=None, token=None):
+    rule = monitor_rule(output, mode, position, scale, mirror, monitor_id)
+    if token is not None:
+        return ["/usr/bin/hyprctl", "eval",
+                f'assert(kazeni_trial_displays); (kazeni_display or hl.monitor)({rule}, "{token}")']
     return ["/usr/bin/hyprctl", "eval",
-            f'(kazeni_display or hl.monitor)({{ output = "{output}", mode = "{mode}", '
-            f'position = "{position}", scale = {scale:g} }})']
+            f"(kazeni_display or hl.monitor)({rule})"]
 
 
 def label(value, name="detail"):
@@ -181,7 +201,7 @@ def label(value, name="detail"):
     return widget
 
 
-class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
+class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Kazeni · System settings")
@@ -226,6 +246,7 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         self.build_shortcuts()
         self.build_input()
         self.build_startup()
+        self.default_apps_page()
         self.build_agents()
         self.build_firewall()
         self.build_printers()
@@ -457,11 +478,20 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
 
     def build_display(self):
         page = self.page("Display", "Display",
-                         "Change a connected display’s mode and scale. Kazeni keeps what you confirm, also when "
-                         "the monitor moves to another port.", self.refresh_display)
+                         "Arrange your displays, extend the desktop or mirror another display.", self.refresh_display)
+        self.display_page = page.parentWidget()
+        self.display_trial = None
+        self.display_question = None
+        self.display_query = 0
         card = self.card(page, "Connected displays")
+        self.arrangement_hint = label("Drag a display or use the arrow keys to move it, then apply the settings.")
+        card.addWidget(self.arrangement_hint)
+        self.arrangement = DisplayArrangement()
+        card.addWidget(self.arrangement)
         self.display = QComboBox()
         self.display.setAccessibleName("Connected display")
+        self.arrangement.selected.connect(self.display.setCurrentText)
+        self.arrangement.positioned.connect(self.position_display)
         self.mode = QComboBox()
         self.mode.setAccessibleName("Resolution and refresh rate")
         self.scale = QComboBox()
@@ -478,6 +508,12 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         for value, text in POSITION_CHOICES:
             self.position.addItem(text, value)
         card.addWidget(self.position)
+        self.mirror_label = label("Show on this display")
+        self.display_mirror = QComboBox()
+        self.display_mirror.setAccessibleName("Show on this display")
+        self.display_mirror.currentIndexChanged.connect(self.mirror_display_selected)
+        card.addWidget(self.mirror_label)
+        card.addWidget(self.display_mirror)
         self.display_note = label("")
         card.addWidget(self.display_note)
         self.apply_display = self.button(card, "Apply display settings", self.change_display)
@@ -487,29 +523,128 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         self.missing_note = label("")
         page.addWidget(self.missing_note)
         self.forget_missing = self.button(page, "Forget monitors that are not connected", self.forget_missing_displays)
+        backlight = self.card(page, "External brightness")
+        self.brightness_note = label("")
+        backlight.addWidget(self.brightness_note)
+        self.brightness_scan = self.button(backlight, "Check selected display", self.external_brightness)
+        self.brightness_level = QSlider(Qt.Horizontal)
+        self.brightness_level.setAccessibleName("External brightness in percent")
+        self.brightness_level.setRange(1, 100)
+        self.brightness_level.valueChanged.connect(
+            lambda value: self.brightness_note.setText(f"{self.display.currentText()} · {value}%"))
+        backlight.addWidget(self.brightness_level)
+        self.brightness_apply = self.button(backlight, "Set brightness", lambda: self.external_brightness(True))
+        self.brightness_serial = 0
+        self.display.currentTextChanged.connect(self.reset_brightness)
+        self.reset_brightness()
+        profiles = self.card(page, "Monitor profiles")
+        self.display_profiles = QComboBox()
+        self.display_profiles.setAccessibleName("Monitor profile")
+        profiles.addWidget(self.display_profiles)
+        self.apply_profile = self.button(profiles, "Apply profile", self.apply_display_profile)
+        self.save_profile = self.button(profiles, "Save current layout as a profile", self.save_display_profile)
+        self.delete_profile = self.button(profiles, "Delete profile", self.delete_display_profile)
         page.addStretch()
 
-    def refresh_display(self):
-        self.apply_display.setEnabled(False)
+        self.display_events = QLocalSocket(self)
+        self.display_events.readyRead.connect(self.display_hotplug)
+        self.display_event_buffer = b""
+        self.display_hotplug_timer = QTimer(self)
+        self.display_hotplug_timer.setSingleShot(True)
+        self.display_hotplug_timer.timeout.connect(self.refresh_display)
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        instance = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+        if runtime and instance:
+            self.display_events.connectToServer(str(Path(runtime) / "hypr" / instance / ".socket2.sock"))
+
+    def reset_brightness(self):
+        self.brightness_serial += 1
+        self.brightness_identity = None
+        self.brightness_scan.setEnabled(bool(self.display.currentText()))
+        self.brightness_level.hide()
+        self.brightness_apply.hide()
+        self.brightness_note.setText("Choose a monitor above and enable DDC/CI on the monitor itself.")
+
+    def external_brightness(self, apply=False):
+        name = self.display.currentText()
+        args = ["/usr/bin/python3", "-I", str(Path(__file__).with_name("external_brightness.py")), name]
+        if apply:
+            if not self.brightness_identity:
+                return
+            args.extend([self.brightness_identity, str(self.brightness_level.value())])
+        self.reset_brightness()
+        serial = self.brightness_serial
+        self.brightness_scan.setEnabled(False)
+        self.brightness_note.setText(f"Contacting {name}…")
 
         def received(ok, result):
+            if serial != self.brightness_serial or name != self.display.currentText():
+                return
+            self.brightness_scan.setEnabled(True)
+            if not ok:
+                self.brightness_note.setText(result or "Could not read the monitor.")
+                return
+            try:
+                data = json.loads(result)
+                level, token = data["percent"], data["identity"]
+                if type(level) is not int or not 0 <= level <= 100 or not isinstance(token, str):
+                    raise ValueError
+            except (TypeError, KeyError, ValueError):
+                self.brightness_note.setText("Could not read the monitor.")
+                return
+            self.brightness_identity = token
+            self.brightness_level.setValue(level)
+            self.brightness_note.setText(f"{name} · {level}%")
+            self.brightness_level.show()
+            self.brightness_apply.show()
+
+        self.query(args, received, timeout=18000)
+
+    def display_hotplug(self):
+        data = self.display_event_buffer + bytes(self.display_events.readAll())
+        lines = data.split(b"\n")
+        self.display_event_buffer = lines.pop()
+        if any(line.startswith((b"monitoradded>>", b"monitorremoved>>")) for line in lines):
+            self.reset_brightness()
+            if self.display_question is not None:
+                self.display_question.reject()
+            if self.display_page.isVisible():
+                self.display_hotplug_timer.start(250)
+
+    def refresh_display(self):
+        if self.display_trial is not None:
+            return
+        self.display_query += 1
+        generation = self.display_query
+        self.apply_display.setEnabled(False)
+        self.apply_profile.setEnabled(False)
+
+        def received(ok, result):
+            if generation != self.display_query or self.display_trial is not None:
+                return
             selected = self.display.currentText()
+            self.display.blockSignals(True)
             self.display.clear()
             if ok:
                 try:
                     for monitor in json.loads(result):
+                        if monitor.get("disabled") or monitor.get("id") == -1:
+                            continue
                         self.display.addItem(monitor["name"], monitor)
-                except (TypeError, ValueError, KeyError):
+                except (AttributeError, TypeError, ValueError, KeyError):
+                    self.display.clear()
                     self.feedback.setText("Hyprland returned invalid display information.")
             else:
                 self.feedback.setText(result)
             if selected and self.display.findText(selected) >= 0:
                 self.display.setCurrentText(selected)
-            # The position is offered only with several monitors, which the first item cannot know.
+            self.display.blockSignals(False)
+            self.reset_brightness()
             self.select_display()
             self.describe_saved_displays()
+            self.refresh_display_profiles()
 
-        self.query(["/usr/bin/hyprctl", "-j", "monitors"], received)
+        self.query(["/usr/bin/hyprctl", "-j", "monitors", "all"], received)
 
     def connected_monitors(self):
         return [self.display.itemData(i) for i in range(self.display.count())]
@@ -526,23 +661,48 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
 
     def forget_this_display(self):
         monitor = self.display.currentData()
-        if monitor and self.forget_display(monitor):
+        if self.display_trial is None and monitor and self.forget_display(monitor):
             self.report("This monitor now uses its own settings.")
             self.select_display()
 
     def forget_missing_displays(self):
-        if self.forget_display(connected=self.connected_monitors()):
+        if self.display_trial is None and self.forget_display(connected=self.connected_monitors()):
             self.describe_saved_displays()
 
     def select_display(self):
         self.mode.clear()
         self.scale.clear()
+        monitors = self.connected_monitors()
+        sources = mirror_sources(monitors)
+        self.arrangement.set_displays(monitors)
+        self.arrangement.select(self.display.currentText())
+        self.arrangement.setVisible(len(monitors) > 1)
+        self.arrangement_hint.setVisible(len(monitors) > 1)
+        self.display_mirror.blockSignals(True)
+        self.display_mirror.clear()
+        self.display_mirror.addItem("Extend desktop", "")
         monitor = self.display.currentData()
+        self.mirror_label.setVisible(len(monitors) > 1)
+        self.display_mirror.setVisible(len(monitors) > 1)
         if not monitor:
+            self.display_mirror.blockSignals(False)
+            self.position_label.hide()
+            self.position.hide()
+            self.default_display.setEnabled(False)
+            self.display_note.clear()
             self.apply_display.setEnabled(False)
             return
+        name = monitor["name"]
+        for item in monitors:
+            if item["name"] != name and item["name"] not in sources:
+                self.display_mirror.addItem(f"Mirror {item['name']}", item["name"])
+        self.display_mirror.setCurrentIndex(max(0, self.display_mirror.findData(sources.get(name, ""))))
+        self.display_mirror.blockSignals(False)
         mode = self.current_mode(monitor)
-        self.mode.addItems(list(dict.fromkeys([mode, *monitor.get("availableModes", [])])))
+        available = monitor.get("availableModes", [])
+        if not user_settings.offered_mode(mode.removesuffix("Hz"), available):
+            mode = "preferred"
+        self.mode.addItems(list(dict.fromkeys([mode, *available])))
         scale = monitor["scale"]
         for value in sorted({1, 1.25, 1.5, 1.75, 2, 2.5, 3, scale}):
             self.scale.addItem(f"{value:g}×", value)
@@ -551,7 +711,14 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         several = self.display.count() > 1
         self.position_label.setVisible(several)
         self.position.setVisible(several)
-        self.position.setCurrentIndex(max(0, self.position.findData((saved or {}).get("position", "auto"))))
+        if self.position.count() > len(POSITION_CHOICES):
+            self.position.removeItem(len(POSITION_CHOICES))
+        position = (saved or {}).get("position", "auto")
+        if user_settings.DISPLAY_COORDINATES.fullmatch(position):
+            self.position_display(name, position)
+        else:
+            self.position.setCurrentIndex(max(0, self.position.findData(position)))
+        self.mirror_display_selected()
         offered = not saved or saved.get("mode", "preferred") == "preferred" or user_settings.offered_mode(
             saved["mode"], monitor.get("availableModes", []))
         self.display_note.setText(
@@ -559,7 +726,18 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
             "This monitor no longer offers the saved mode, so it uses its preferred mode. Choose a mode to "
             "keep a new one." if saved else "This monitor uses its own settings.")
         self.default_display.setEnabled(bool(saved))
-        self.apply_display.setEnabled(True)
+        self.apply_display.setEnabled(self.display_trial is None)
+
+    def mirror_display_selected(self):
+        self.position.setEnabled(not self.display_mirror.currentData())
+
+    def position_display(self, name, position):
+        if name != self.display.currentText():
+            return
+        if self.position.count() > len(POSITION_CHOICES):
+            self.position.removeItem(len(POSITION_CHOICES))
+        self.position.addItem(f"Custom · {position.replace('x', ', ')}", position)
+        self.position.setCurrentIndex(self.position.count() - 1)
 
     @staticmethod
     def current_mode(monitor):
@@ -567,8 +745,8 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
 
     def change_display(self):
         monitor = self.display.currentData()
-        output = monitor["name"]
-        position = f'{monitor["x"]}x{monitor["y"]}'
+        if not monitor or self.display_trial is not None:
+            return
         several = not self.position.isHidden()
         arrangement = self.position.currentData() if several else "auto"
         mode, scale = self.mode.currentText(), self.scale.currentData()
@@ -576,24 +754,179 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         if size and not user_settings.usable_scale(size[0], size[1], scale):
             self.feedback.setText("This scale leaves too little room on this monitor. Choose a smaller scale.")
             return
-        try:
-            requested = monitor_command(output, mode, arrangement if several else position, scale)
-            previous = monitor_command(output, self.current_mode(monitor), position, monitor["scale"])
-        except ValueError as exc:
-            self.feedback.setText(str(exc))
+        source_index = self.display.findText(self.display_mirror.currentData())
+        source = self.display.itemData(source_index) if source_index >= 0 else None
+        entry = self.display_preferences(monitor, mode, scale, arrangement, source)
+        changes = [(monitor, entry)]
+        if source is None and user_settings.DISPLAY_COORDINATES.fullmatch(arrangement):
+            # Hyprland places explicit outputs before automatic ones. Pin the other
+            # extended displays to the positions shown on the arrangement canvas.
+            monitors = self.connected_monitors()
+            mirrors = mirror_sources(monitors)
+            for other in monitors:
+                if other["name"] == monitor["name"] or other["name"] in mirrors:
+                    continue
+                changes.append((other, self.current_display_preferences(other)))
+        self.try_display_changes(changes)
+
+    def current_display_preferences(self, monitor, source=None):
+        mode = self.current_mode(monitor)
+        if not user_settings.offered_mode(mode.removesuffix("Hz"), monitor.get("availableModes", [])):
+            mode = "preferred"
+        position = f'{monitor["x"]}x{monitor["y"]}'
+        if source:
+            position = (self.saved_display(monitor) or {}).get("position", "auto")
+        return self.display_preferences(monitor, mode, monitor["scale"], position, source)
+
+    def refresh_display_profiles(self):
+        chosen = self.display_profiles.currentText()
+        self.user.read()
+        profiles = self.user.values()[0]["display_profiles"]
+        self.display_profiles.clear()
+        self.display_profiles.addItems(sorted(profiles))
+        if chosen in profiles:
+            self.display_profiles.setCurrentText(chosen)
+        connected = bool(self.connected_monitors())
+        self.apply_profile.setEnabled(connected and bool(profiles))
+        self.save_profile.setEnabled(connected)
+        self.delete_profile.setEnabled(bool(profiles))
+
+    def save_display_profile(self):
+        monitors = self.connected_monitors()
+        if not monitors or self.display_trial is not None:
             return
+        name, accepted = QInputDialog.getText(self, "Save monitor profile", "Profile name")
+        name = name.strip()
+        if not accepted or not name:
+            return
+        self.user.read()
+        if name in self.user.values()[0]["display_profiles"]:
+            answer = QMessageBox.question(self, "Replace monitor profile?", f"Replace the profile “{name}”?",
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                          QMessageBox.StandardButton.No)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        monitors = self.connected_monitors()
+        sources = mirror_sources(monitors)
+        outputs = {monitor["name"]: monitor for monitor in monitors}
+        entries = [self.current_display_preferences(monitor, outputs.get(sources.get(monitor["name"])))
+                   for monitor in monitors]
+
+        def update(data):
+            profiles = data.get("display_profiles")
+            if not isinstance(profiles, dict):
+                profiles = data["display_profiles"] = {}
+            profiles[name] = entries
+
+        if self.user_change(update):
+            self.refresh_display_profiles()
+            self.display_profiles.setCurrentText(name)
+            self.report(f"Saved the monitor profile “{name}”.")
+
+    def delete_display_profile(self):
+        name = self.display_profiles.currentText()
+        if not name or self.display_trial is not None:
+            return
+        answer = QMessageBox.question(self, "Delete monitor profile?", f"Delete the profile “{name}”?",
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        def update(data):
+            profiles = data.get("display_profiles")
+            if isinstance(profiles, dict):
+                profiles.pop(name, None)
+
+        if self.user_change(update):
+            self.refresh_display_profiles()
+            self.report(f"Deleted the monitor profile “{name}”.")
+
+    def apply_display_profile(self):
+        if self.display_trial is not None:
+            return
+        self.user.read()
+        name = self.display_profiles.currentText()
+        profile = self.user.values()[0]["display_profiles"].get(name)
+        if not profile:
+            self.refresh_display_profiles()
+            return
+        try:
+            matches = match_profile(profile, self.connected_monitors(), self.monitor_identity)
+            changes = []
+            for entry in profile:
+                monitor = matches[entry.get("connector") or entry["description"]]
+                source = matches.get(entry.get("mirror"))
+                description = user_settings.same_text(entry.get("mirror_description"))
+                if "mirror" in entry and (source is None or description and self.monitor_identity(source)[0] != description):
+                    raise ValueError("This profile is missing a mirror source.")
+                mode = entry.get("mode", "preferred")
+                if mode != "preferred" and not user_settings.offered_mode(mode, monitor.get("availableModes", [])):
+                    raise ValueError(f"{monitor['name']} no longer offers the mode saved in “{name}”.")
+                preferences = self.display_preferences(
+                    monitor, mode, entry.get("scale", monitor["scale"]), entry.get("position", "auto"), source)
+                changes.append((monitor, preferences))
+        except ValueError as error:
+            self.feedback.setText(str(error))
+            return
+        self.try_display_changes(changes)
+
+    def try_display_changes(self, changes):
+        token = uuid.uuid4().hex
+        try:
+            for _, entry in changes:
+                if problem := user_settings.display_problem(entry):
+                    raise ValueError(problem)
+            arguments = [(monitor["name"], entry["mode"], entry.get("position", "auto"),
+                          entry["scale"], entry.get("mirror", ""), monitor.get("id"))
+                         for monitor, entry in changes]
+            if len(arguments) == 1:
+                requested = monitor_command(*arguments[0], token=token)
+            else:
+                rules = ", ".join(monitor_rule(*argument) for argument in arguments)
+                requested = ["/usr/bin/hyprctl", "eval", f'kazeni_trial_displays({{{rules}}}, "{token}")']
+        except ValueError as error:
+            self.feedback.setText(str(error))
+            return
+        self.display_trial = token
+        deadline = time.monotonic() + 15
         self.apply_display.setEnabled(False)
+        self.apply_profile.setEnabled(False)
+
+        def refresh():
+            self.display_trial = None
+            self.refresh_display()
+
+        def cancel():
+            self.query(["/usr/bin/hyprctl", "eval", f'kazeni_cancel_displays("{token}")'],
+                       lambda *_: refresh())
+
+        def confirm(ok, result):
+            if not ok or result != "ok":
+                self.feedback.setText(result.removeprefix("error: ") if result.startswith("error: ") else
+                                      "The display change reverted or could not be verified. Refresh displays "
+                                      "and try again.")
+                cancel()
+            elif self.save_displays(changes):
+                self.report("Saved. Kazeni uses these settings whenever these displays are connected.")
+                refresh()
+            else:
+                cancel()
 
         def applied(ok, result):
             if not ok or result != "ok":
                 # hyprctl eval answers a refusal of Kazeni's settings only with "Unknown error", and
                 # can end with a failure status and no text, which Qt also names "Unknown error".
-                refused = ok or result in ("", "Unknown error")
+                refused = result in ("", "Unknown error") or "own hyprland.lua" in result
                 self.feedback.setText(
                     "Hyprland did not take these display settings. When your own hyprland.lua sets this "
                     "monitor, its rule wins, so change the monitor there." if refused else
-                    result or "Hyprland did not apply the display settings.")
-                self.refresh_display()
+                    result.removeprefix("error: ") or "Hyprland did not apply the display settings.")
+                refresh()
+                return
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                cancel()
                 return
             # The desktop shows no window titles, so the question is in the text.
             dialog = QMessageBox(QMessageBox.Icon.Question, "Keep display settings?",
@@ -601,14 +934,15 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
                                  "unless you choose Yes.",
                                  QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
             dialog.setDefaultButton(QMessageBox.StandardButton.No)
-            QTimer.singleShot(15000, dialog, dialog.reject)
-            if dialog.exec() == QMessageBox.StandardButton.Yes:
-                if self.save_display(monitor, mode, scale, arrangement):
-                    self.report("Saved. Kazeni uses these settings whenever this monitor is connected.")
-                self.refresh_display()
-            else:
-                self.change(previous, self.refresh_display)
+            self.display_question = dialog
+            QTimer.singleShot(remaining, dialog, dialog.reject)
+            answer = dialog.exec()
+            self.display_question = None
             dialog.deleteLater()
+            if answer == QMessageBox.StandardButton.Yes:
+                self.query(["/usr/bin/hyprctl", "eval", f'kazeni_confirm_displays("{token}")'], confirm)
+            else:
+                cancel()
 
         self.query(requested, applied)
 
@@ -651,17 +985,27 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
         self.reduce_motion = QCheckBox("Reduce shell motion")
         controls.addWidget(self.show_kitsu)
         controls.addWidget(self.reduce_motion)
+        privacy = self.card(page, "Clipboard history")
+        privacy.addWidget(label("Super+Shift+V opens recent copies. History stays in memory for this sign-in. "
+                                "Apps may copy sensitive information without marking it private."))
+        self.clipboard_images = QCheckBox("Include PNG and JPEG images")
+        self.clear_on_lock = QCheckBox("Clear history when the screen locks")
+        privacy.addWidget(self.clipboard_images)
+        privacy.addWidget(self.clear_on_lock)
         self.appearance_status = label("")
         page.addWidget(self.appearance_status)
         self.appearance_reset = self.button(page, "Restore appearance defaults",
                                             lambda: self.set_preference("defaults", "true"))
         self.appearance_controls = (
             self.theme, self.wallpaper, self.show_kitsu, self.reduce_motion, self.appearance_reset, *self.previews.values(),
+            self.clipboard_images, self.clear_on_lock,
         )
         self.theme.activated.connect(lambda _: self.set_preference("theme", self.theme.currentText()))
         self.wallpaper.activated.connect(lambda _: self.set_preference("wallpaper", self.wallpaper.currentData()))
         self.show_kitsu.clicked.connect(lambda value: self.set_preference("showKitsu", json.dumps(value)))
         self.reduce_motion.clicked.connect(lambda value: self.set_preference("reduceMotion", json.dumps(value)))
+        self.clipboard_images.clicked.connect(lambda value: self.set_preference("clipboardImages", json.dumps(value)))
+        self.clear_on_lock.clicked.connect(lambda value: self.set_preference("clearOnLock", json.dumps(value)))
         self.appearance_busy = False
         page.addStretch()
 
@@ -702,6 +1046,10 @@ class Settings(FirewallPage, PrintersPage, UserPages, QWidget):
             self.appearance_status.setText("")
             for control in self.appearance_controls:
                 control.setEnabled(True)
+            for control, key in ((self.clipboard_images, "clipboardImages"), (self.clear_on_lock, "clearOnLock")):
+                # The running shell may predate an update until the next sign-in.
+                control.setEnabled(type(data.get(key)) is bool)
+                control.setChecked(data.get(key) is True)
             if focused in self.appearance_controls and self.pages.currentWidget() is page:
                 focused.setFocus(Qt.FocusReason.OtherFocusReason)
 

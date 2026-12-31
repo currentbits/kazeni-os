@@ -1,4 +1,4 @@
-"""Exercise the bar calendar with Qt and a fixed Quickshell clock."""
+"""Exercise the bar calendar with Qt across a year boundary."""
 import os
 from pathlib import Path
 import shutil
@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 try:
-    from PySide6.QtCore import QMetaObject, QUrl
+    from PySide6.QtCore import QDate, QDateTime, QMetaObject, QTime, QUrl
     from PySide6.QtQml import QQmlComponent, QQmlEngine
     from PySide6.QtQuick import QQuickItem
     from PySide6.QtWidgets import QApplication
@@ -24,15 +24,19 @@ class BarCalendarTests(unittest.TestCase):
         app = QApplication.instance() or QApplication([])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            shutil.copyfile(SHELL / "notificationRules.js", root / "notificationRules.js")
             for name in ("KButton", "KText", "Icon"):
                 shutil.copyfile(SHELL / f"{name}.qml", root / f"{name}.qml")
             for name in ("Theme", "CalendarPanel"):
                 source = (SHELL / f"{name}.qml").read_text()
                 source = source.replace("import Quickshell\n", "").replace("Singleton {", "QtObject {")
                 (root / f"{name}.qml").write_text(source)
-            (root / "SystemClock.qml").write_text(
-                "import QtQuick\nQtObject { enum Precision { Minutes }"
-                " property int precision; property date date: new Date(2026, 11, 31, 12) }"
+            (root / "NotificationState.qml").write_text(
+                'pragma Singleton\nimport QtQuick\nQtObject { property date now: new Date();'
+                ' property bool ready: true; property var events: []; property string error: "" }'
+            )
+            (root / "Host.qml").write_text(
+                "pragma Singleton\nimport QtQuick\nQtObject { property bool ownerDesktop: true }"
             )
             (root / "Settings.qml").write_text(
                 'pragma Singleton\nimport QtQuick\nQtObject { property string theme: "Wind";'
@@ -42,7 +46,8 @@ class BarCalendarTests(unittest.TestCase):
                 "pragma Singleton\nimport QtQuick\nQtObject { function close() {} }"
             )
             (root / "qmldir").write_text(
-                "".join(f"singleton {name} 1.0 {name}.qml\n" for name in ("Settings", "Theme", "Kazeni"))
+                "".join(f"singleton {name} 1.0 {name}.qml\n"
+                        for name in ("Settings", "Theme", "Kazeni", "NotificationState", "Host"))
             )
             engine = QQmlEngine()
             warnings = []
@@ -59,6 +64,8 @@ class BarCalendarTests(unittest.TestCase):
                 app.processEvents()
 
             try:
+                self.assertEqual(calendar.property("selectedDay").date(), QDate.currentDate())
+                self.assertTrue(calendar.setProperty("selectedDay", QDateTime(QDate(2026, 12, 31), QTime(12, 0))))
                 self.assertEqual(calendar.property("month").date().toString("yyyy-MM-dd"), "2026-12-01")
                 press("›")
                 self.assertEqual(calendar.property("month").date().toString("yyyy-MM-dd"), "2027-01-01")
@@ -66,7 +73,13 @@ class BarCalendarTests(unittest.TestCase):
                 press("‹")
                 self.assertEqual(calendar.property("month").date().toString("yyyy-MM-dd"), "2026-11-01")
                 press("Today")
-                self.assertEqual(calendar.property("month").date().toString("yyyy-MM-dd"), "2026-12-01")
+                today = QDate.currentDate()
+                self.assertEqual(calendar.property("selectedDay").date(), today)
+                self.assertEqual(calendar.property("month").date(), QDate(today.year(), today.month(), 1))
+                press("Clock")
+                self.assertTrue(calendar.property("clockOpen"))
+                press("Calendar")
+                self.assertFalse(calendar.property("clockOpen"))
                 self.assertFalse(warnings, warnings)
             finally:
                 calendar.deleteLater()

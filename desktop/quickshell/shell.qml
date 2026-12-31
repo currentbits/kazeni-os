@@ -14,6 +14,31 @@ ShellRoot {
     // interface code does not fit the programs that are still running.
     settings.watchFiles: false
 
+    Binding {
+        target: Clipboard
+        property: "imagesEnabled"
+        value: !Host.agentGuest && Settings.clipboardImages
+    }
+
+    Binding {
+        target: Clipboard
+        property: "clearOnLock"
+        value: Settings.clearOnLock
+    }
+
+    Binding {
+        target: Notifications
+        property: "presenting"
+        value: Kazeni.presenting
+    }
+
+    Variants {
+        model: DockSettings.enabled ? Quickshell.screens : []
+        delegate: Component {
+            Dock {}
+        }
+    }
+
     Variants {
         model: Quickshell.screens
         delegate: Component {
@@ -119,6 +144,16 @@ ShellRoot {
             if (!Host.agentGuest)
                 Kazeni.toggle("clipboard", "");
         }
+        function sessionLock(state: string): void {
+            if (Host.agentGuest)
+                return;
+            if (state === "lock") {
+                Kazeni.close();
+                Clipboard.locked = true;
+            } else if (state === "unlock") {
+                Clipboard.locked = false;
+            }
+        }
         function shortcuts(): void {
             Kazeni.toggle("shortcuts", "");
         }
@@ -137,7 +172,9 @@ ShellRoot {
                 wallpaper: ["Theme", ...Theme.names].includes(Settings.wallpaper)
                     ? Settings.wallpaper : "Theme",
                 showKitsu: Settings.showKitsu,
-                reduceMotion: Settings.reduceMotion
+                reduceMotion: Settings.reduceMotion,
+                clipboardImages: Settings.clipboardImages,
+                clearOnLock: Settings.clearOnLock
             });
         }
         function setDesktopPreference(key: string, value: string): string {
@@ -149,6 +186,10 @@ ShellRoot {
                 Kazeni.setKitsuVisible(value === "true");
             } else if (key === "reduceMotion" && (value === "true" || value === "false")) {
                 Settings.reduceMotion = value === "true";
+            } else if (!Host.agentGuest && key === "clipboardImages" && ["true", "false"].includes(value)) {
+                Settings.clipboardImages = value === "true";
+            } else if (!Host.agentGuest && key === "clearOnLock" && ["true", "false"].includes(value)) {
+                Settings.clearOnLock = value === "true";
             } else if (key === "defaults" && value === "true") {
                 Settings.theme = "Wind";
                 Settings.wallpaper = "Theme";
@@ -186,6 +227,32 @@ ShellRoot {
     component Key: GlobalShortcut {
         appid: "kazeni"
     }
+    Variants {
+        model: Array.from({length: 18}, (_, i) => i)
+        delegate: Component {
+            Key {
+                required property int modelData
+                readonly property bool moveWindow: modelData >= 9
+                readonly property int number: modelData % 9 + 1
+                name: (moveWindow ? "moveTo" : "goTo") + number
+                onPressed: WorkspaceMap.byNumber(number, moveWindow)
+            }
+        }
+    }
+
+    component StepKey: Key {
+        required property int step
+        onPressed: WorkspaceMap.stepBy(step)
+    }
+    StepKey {
+        name: "nextWorkspace"
+        step: 1
+    }
+    StepKey {
+        name: "previousWorkspace"
+        step: -1
+    }
+
     // A key opens its panel, or closes it if it is open.
     component PanelKey: Key {
         onPressed: Kazeni.toggle(name, "")

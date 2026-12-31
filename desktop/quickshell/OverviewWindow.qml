@@ -7,9 +7,12 @@ Item {
 
     required property var win
     property bool selected: false
+    property bool canSwap: false
     property string appName: win.appId
     readonly property bool roomy: width >= 150 && height >= 96
 
+    signal closeRequested
+    signal swapRequested(string address)
     signal activated
     signal hovered
     signal dragStarted(real x, real y)
@@ -29,8 +32,8 @@ Item {
         anchors.margins: 3
         radius: Theme.radius + 2
         color: Theme.surface
-        border.width: root.selected ? 2 : 1
-        border.color: root.selected ? Theme.accent : (root.win.focused ? Theme.mint : Theme.edge)
+        border.width: root.selected || drop.containsDrag ? 2 : 1
+        border.color: root.selected || drop.containsDrag ? Theme.accent : (root.win.focused ? Theme.mint : Theme.edge)
         scale: root.selected && !mouse.dragging ? 1.025 : 1
         opacity: mouse.dragging ? 0.45 : 1
         clip: true
@@ -79,7 +82,7 @@ Item {
                 }
                 KText {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 24 - (badges.visible ? badges.width + 8 : 0)
+                    width: Math.max(0, parent.width - 48 - (badges.visible ? badges.width + 8 : 0))
                     text: root.win.title || root.appName || "Untitled window"
                     textFormat: Text.PlainText
                     font.pixelSize: 12
@@ -200,4 +203,30 @@ Item {
                 root.activated();
         }
     }
+    DropArea {
+        id: drop
+        anchors.fill: parent
+        enabled: root.canSwap
+        keys: ["kazeni-window"]
+        onDropped: event => {
+            if (root.canSwap && event.source && event.source.address) {
+                root.swapRequested(event.source.address);
+                event.accept();
+            }
+        }
+    }
+
+    KButton {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 4
+        width: 25
+        height: 24
+        text: "×"
+        visible: root.selected && !mouse.dragging
+        activeFocusOnTab: false
+        Accessible.name: "Close " + (root.win.title || root.appName || "window")
+        onClicked: root.closeRequested()
+    }
+
 }

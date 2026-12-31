@@ -40,6 +40,11 @@ PanelWindow {
     WlrLayershell.namespace: "kazeni-bar"
     color: Theme.base
 
+    IdleInhibitor {
+        window: bar
+        enabled: Kazeni.presenting
+    }
+
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
@@ -94,7 +99,8 @@ PanelWindow {
             color: Theme.muted
             font.weight: Font.Medium
             textFormat: Text.PlainText
-            text: bar.activeWindow ? (bar.activeWindow.title || bar.activeWindow.appId || "Window") : "Desktop"
+            text: Kazeni.presenting ? "Presenting"
+                : bar.activeWindow ? (bar.activeWindow.title || bar.activeWindow.appId || "Window") : "Desktop"
         }
 
         Item {
@@ -157,7 +163,9 @@ PanelWindow {
         }
 
         Repeater {
-            model: AgentDesktop.ready && bar.width >= 620 ? AgentDesktop.indicators : []
+            model: !AgentDesktop.ready || Kazeni.presenting ? []
+                : bar.width >= 620 ? AgentDesktop.indicators
+                : AgentDesktop.indicators.filter(item => item.key === "approvals" && AgentDesktop.sample.approvals > 0)
             BarButton {
                 required property var modelData
                 readonly property int count: Math.min(AgentDesktop.sample?.[modelData.key] ?? 0, 2147483647)

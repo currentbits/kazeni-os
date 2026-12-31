@@ -230,6 +230,18 @@ class GuestHarness(unittest.TestCase):
             after.write_bytes(b"X" * 6000 + bytes(24000))
             smoke.check_transition(before, after)
 
+    def test_theme_transition_rechecks_both_frames_after_a_transient_change(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(smoke.time, "sleep"):
+            desktop, menu, fading, orbit = [Path(tmp) / s for s in ("desktop", "menu", "fading", "orbit")]
+            for value, path in enumerate((desktop, menu, fading, orbit)):
+                path.write_bytes(bytes([value * 50]) * 30000)
+            snapshot = Mock(side_effect=[fading, desktop, orbit, orbit])
+            self.assertEqual(smoke.wait_for_transition(snapshot, "orbit", menu, desktop), orbit)
+            self.assertEqual(snapshot.call_count, 4)
+            with patch.object(smoke.time, "monotonic", side_effect=[0, 20]):
+                with self.assertRaisesRegex(RuntimeError, "No substantial visible change"):
+                    smoke.wait_for_transition(Mock(side_effect=[fading, desktop]), "orbit", menu, desktop)
+
     def test_qmp(self):
         stream = Mock()
         stream.readline.side_effect = [b'{"event":"RESET"}', b'{"return":{}}']

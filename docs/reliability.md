@@ -18,6 +18,8 @@ systemd-run --user --unit=kazeni-qualification --collect -p MemoryMax=16G \
 
 The test uses one temporary repository and independent expiring guest leases. It reconnects MCP for each action. Each guest checks its identity and initial snapshot, requests two package decisions, exercises desktop input, captures a screenshot and exports a text patch. Starting with the second run, the current scoped client must be refused access to the preceding task. Each run checks the working tree, patch applicability, VM process exit and removal of the temporary VM directory before continuing. Errors stop the series. Failed runs never count toward a later successful series.
 
+The guest also asks Quickshell to open clipboard history. The test checks that the bar is present, no clipboard popup or dock appears and no `wl-paste` watcher is running.
+
 The JSON report in `out/qualification-*.json` records the source revision, image digest, kernel, memory ceiling and peak, task IDs and timing samples. The script writes `passed: true` only at the end. Screenshots and patches stay under `out/<task-id>/`. The timing fields use seconds.
 
 | Field | Measurement |

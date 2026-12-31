@@ -2,6 +2,17 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.57.0
+
+Published as source code on 31 December 2026.
+
+- The bar and number shortcuts use the focused monitor’s workspace numbers. The [overview](docs/overview.md) groups workspaces by display and keeps the selected card in view.
+- Give workspaces names and layouts, rearrange or close windows in the overview and enable an optional [dock](docs/dock.md).
+- [Display settings](docs/settings.md#displays) offer visual placement, profiles, mirroring with automatic rollback and external brightness on compatible monitors. Presentation mode hides banners, window titles and agent counts.
+- Choose [default apps](docs/default-apps.md) and [touchpad gestures](docs/gestures.md). Use **Super+Alt+C/V** to copy and paste in supported applications.
+- Pin or delete [clipboard history](docs/clipboard.md) entries, pause capture and opt into image history. Locking clears history by default.
+- [Group notifications by app](docs/notifications.md), schedule quiet hours and set timers and reminders from the calendar.
+
 ## 0.56.0
 
 Published as source code on 30 December 2026.

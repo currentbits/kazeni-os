@@ -26,16 +26,29 @@ import time
 VERSION = 1
 LIMIT, DEPTH = 256 * 1024, 20  # The reader in Hyprland has the same limits.
 
+GESTURE_DEFAULTS = {
+    "three_horizontal": "workspaces", "three_vertical": "off",
+    "four_horizontal": "off", "four_vertical": "overview",
+}
+GESTURE_ACTIONS = {
+    "off": "Off", "workspaces": "Switch workspaces",
+    "overview": "Open the window overview", "launcher": "Open search",
+}
+
 DEFAULTS = {
     "keyboard": {"repeat_rate": 25, "repeat_delay": 600, "numlock": False, "caps_lock": "caps"},
     "pointer": {
         "speed": 0.0, "acceleration": True, "left_handed": False, "natural_scroll": False,
-        "touchpad": {"tap_to_click": True, "natural_scroll": False, "scroll_speed": 1.0},
+        "touchpad": {"tap_to_click": True, "natural_scroll": False, "scroll_speed": 1.0,
+                     **GESTURE_DEFAULTS},
     },
     "updates": {"check": True},
 }
 CAPS_LOCK = {"caps": "", "ctrl": "ctrl:nocaps", "escape": "caps:escape", "compose": "compose:caps", "off": "caps:none"}
 POSITIONS = ("auto", "auto-right", "auto-left", "auto-up", "auto-down")
+DISPLAY_COORDINATES = re.compile(r"-?[0-9]{1,6}x-?[0-9]{1,6}")
+MAX_DISPLAY_PROFILES = 16
+DISPLAY_FIELDS = ("description", "connector", "mode", "scale", "position", "mirror", "mirror_description")
 MODIFIERS = ("SUPER", "CTRL", "ALT", "SHIFT")
 # Keys that need a modifier, because alone they type or move. Their names as Hyprland knows them.
 NAMED = ("Return", "Space", "Tab", "BackSpace", "Escape", "Delete", "Insert", "Home", "End", "Prior", "Next")
@@ -183,6 +196,9 @@ def check_section(name, value, problems, known_ids):
                     elif sub == "scroll_speed":
                         pad[sub] = entry if is_number(entry) and 0.1 <= entry <= 5 else bad(
                             "touchpad.scroll_speed", "must be a number from 0.1 to 5.")
+                    elif sub in GESTURE_DEFAULTS:
+                        pad[sub] = entry if isinstance(entry, str) and entry in GESTURE_ACTIONS else bad(
+                            f"touchpad.{sub}", "must be off, workspaces, overview or launcher.")
                 clean[key] = {k: v for k, v in pad.items() if v is not None}
     elif name == "updates":
         for key, item in value.items():
@@ -206,7 +222,7 @@ def check_section(name, value, problems, known_ids):
             if reason:
                 bad(str(index + 1), reason)
             else:
-                clean.append({k: item[k] for k in ("description", "connector", "mode", "scale", "position") if k in item})
+                clean.append({k: item[k] for k in DISPLAY_FIELDS if k in item})
         if len(value) > MAX_DISPLAYS:
             bad("", f"only the first {MAX_DISPLAYS} are used.")
     elif name == "commands":
@@ -219,6 +235,29 @@ def check_section(name, value, problems, known_ids):
         if len(value) > MAX_COMMANDS:
             bad("", f"only the first {MAX_COMMANDS} are used.")
     return {k: v for k, v in clean.items() if v is not None} if isinstance(clean, dict) else clean
+
+
+def check_display_profiles(value, problems):
+    if not isinstance(value, dict):
+        problems.append("display_profiles: must be an object.")
+        return {}
+    clean = {}
+    for index, (name, displays) in enumerate(sorted(value.items())):
+        if index >= MAX_DISPLAY_PROFILES:
+            problems.append(f"display_profiles: only the first {MAX_DISPLAY_PROFILES} are used.")
+            break
+        if not text(name, 60) or not name.strip(" "):
+            problems.append("display_profiles: each name must have 1–60 characters.")
+        elif not isinstance(displays, list) or not 1 <= len(displays) <= MAX_DISPLAYS:
+            problems.append(f"display_profiles: each profile needs 1–{MAX_DISPLAYS} displays.")
+        else:
+            issue = next((problem for item in displays if (problem := display_problem(item))), "")
+            if issue:
+                problems.append(f"display_profiles: {issue}")
+            else:
+                clean[name] = [{key: item[key] for key in DISPLAY_FIELDS if key in item}
+                               for item in displays]
+    return clean
 
 
 def display_problem(item):
@@ -236,8 +275,17 @@ def display_problem(item):
         return "mode must be preferred or a mode such as 1920x1080@60."
     if "scale" in item and not (is_number(item["scale"]) and 0.5 <= item["scale"] <= 4):
         return "scale must be a number from 0.5 to 4."
-    if item.get("position", "auto") not in POSITIONS:
-        return "position must be one of " + ", ".join(POSITIONS) + "."
+    position = item.get("position", "auto")
+    if position not in POSITIONS and not (isinstance(position, str) and DISPLAY_COORDINATES.fullmatch(position)):
+        return "position must be auto, a direction such as auto-right, or coordinates such as -1920x0."
+    if "mirror" in item:
+        target = item["mirror"]
+        if not isinstance(target, str) or not CONNECTOR.fullmatch(target) or target == connector:
+            return "mirror must name a different connector."
+    if "mirror_description" in item:
+        target = item["mirror_description"]
+        if "mirror" not in item or not text(target, 200) or "," in target:
+            return "mirror_description needs a mirror connector and up to 200 characters without commas."
     return ""
 
 
@@ -331,6 +379,8 @@ def check(data, defaults=None):
             part = check_section(name, data[name], problems, defaults)
             if part is not None:
                 clean[name] = part
+    if "display_profiles" in data:
+        clean["display_profiles"] = check_display_profiles(data["display_profiles"], problems)
     if clean.get("shortcuts") is not None or clean.get("commands") is not None:
         resolve(clean, defaults, problems)
     return clean, problems
@@ -386,6 +436,7 @@ def effective(clean):
             else:
                 result[name][key] = value
     result["displays"] = clean.get("displays") or []
+    result["display_profiles"] = clean.get("display_profiles") or {}
     result["shortcuts"] = clean.get("shortcuts") or {}
     result["commands"] = clean.get("commands") or []
     return result
@@ -614,7 +665,7 @@ def prune(data):
                 del part[key]
         if not part:
             del data[name]
-    for name in ("shortcuts", "displays", "commands"):
+    for name in ("shortcuts", "displays", "display_profiles", "commands"):
         if name in data and not data[name]:
             del data[name]
     return data
@@ -666,12 +717,12 @@ def main(argv=sys.argv[1:]):
         return 0
     if action == "reset" and len(argv) <= 2:
         section = argv[1] if len(argv) == 2 else None
-        if section and section not in (*DEFAULTS, "displays", "shortcuts", "commands"):
+        if section and section not in (*DEFAULTS, "displays", "display_profiles", "shortcuts", "commands"):
             print(f"Unknown section {section}.", file=sys.stderr)
             return 2
         settings.change(lambda data: [data.pop(name, None) for name in list(data)
                                       if name != "version" and name in ([section] if section else
-                                      (*DEFAULTS, "displays", "shortcuts", "commands"))])
+                                      (*DEFAULTS, "displays", "display_profiles", "shortcuts", "commands"))])
         print("Reset.")
         return 0
     print(__doc__.strip().splitlines()[-1], file=sys.stderr)

@@ -14,7 +14,9 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Version 0.56.0 is available as a source code preview.** Start in [Agents](docs/mission.md#agents-panel) to connect a client, manage [local models](docs/local-models.md) or inspect [usage](docs/usage.md). Open the [project console](docs/agent-console.md) with **Super+Shift+A**.
+**Version 0.57.0 is available as a source code preview.** The [desktop](docs/roadmap.md#057--workspaces-and-everyday-controls) adds per-workspace layouts, an optional dock and support for arranging and mirroring displays. See the [image test record](docs/image-history.md#0570-development-image-31-december-2026).
+
+Start in [Agents](docs/mission.md#agents-panel) to connect a client, manage [local models](docs/local-models.md) or inspect [usage](docs/usage.md). Open the [project console](docs/agent-console.md) with **Super+Shift+A**.
 
 Expect rough edges and changes that break things. Do not use it as your only computer.
 

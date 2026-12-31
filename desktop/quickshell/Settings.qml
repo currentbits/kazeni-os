@@ -20,6 +20,8 @@ Singleton {
     property alias reduceMotion: adapter.reduceMotion
     property alias nightLight: adapter.nightLight
     property alias nightSchedule: adapter.nightSchedule
+    property alias clipboardImages: adapter.clipboardImages
+    property alias clearOnLock: adapter.clearOnLock
     // The day or night that the schedule has already applied.
     property alias nightPeriod: adapter.nightPeriod
 
@@ -48,6 +50,8 @@ Singleton {
             property bool reduceMotion: false
             property bool nightLight: false
             property bool nightSchedule: false
+            property bool clipboardImages: false
+            property bool clearOnLock: true
             property string nightPeriod: ""
         }
     }

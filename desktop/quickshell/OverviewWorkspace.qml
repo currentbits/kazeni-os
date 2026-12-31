@@ -16,13 +16,13 @@ Item {
     signal windowDropped(string address)
 
     readonly property bool empty: windows.length === 0
-    readonly property var rects: overview.layout(windows, ws.box, map.width, map.height, 10)
+    readonly property var rects: overview.layout(windows, ws.box, map.width, map.height, 10, ws.layout === "scrolling")
 
     implicitWidth: 176
     implicitHeight: 128
 
     Accessible.role: Accessible.Button
-    Accessible.name: "Workspace " + ws.name + ", " + (empty ? "empty" : windows.length + (windows.length === 1 ? " window" : " windows")) + (current ? ", current" : "")
+    Accessible.name: "Workspace " + ws.name + (overview.multipleMonitors ? ", " + (ws.monitor || "Unknown display") : "") + ", " + (empty ? "empty" : windows.length + (windows.length === 1 ? " window" : " windows")) + (current ? ", current" : "")
     Accessible.selected: selected
     Accessible.onPressAction: root.opened()
 
@@ -50,8 +50,11 @@ Item {
             spacing: 6
 
             KText {
+                id: workspaceName
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.ws.name
+                width: Math.min(implicitWidth, parent.width - 22)
+                text: root.ws.number && root.ws.name !== String(root.ws.number)
+                      ? root.ws.number + " · " + root.ws.name : root.ws.name
                 textFormat: Text.PlainText
                 font.family: Theme.mono
                 font.pixelSize: 13
@@ -60,7 +63,7 @@ Item {
             }
             KText {
                 anchors.verticalCenter: parent.verticalCenter
-                width: parent.width - 30
+                width: Math.max(0, parent.width - workspaceName.width - 22)
                 text: root.empty ? "Empty" : (root.windows.length + (root.windows.length === 1 ? " window" : " windows"))
                 textFormat: Text.PlainText
                 color: Theme.muted

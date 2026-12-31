@@ -1,6 +1,6 @@
 .PHONY: test iso boot-test live task-test coding-test
 
-ISO = out/kazeni-0.56.0-x86_64.iso
+ISO = out/kazeni-0.57.0-x86_64.iso
 
 # Check what this computer can build and run. It changes nothing.
 .PHONY: doctor

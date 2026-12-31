@@ -10,6 +10,17 @@ local ids = require(here .. "shortcuts")
 
 local CAPS_LOCK = { caps = "", ctrl = "ctrl:nocaps", escape = "caps:escape", compose = "compose:caps", off = "caps:none" }
 local CAPS_NAMES = "caps, ctrl, escape, compose, off"
+local SWIPES = {
+    { key = "three_horizontal", fingers = 3, direction = "horizontal", default = "workspaces" },
+    { key = "three_vertical", fingers = 3, direction = "vertical", default = "off" },
+    { key = "four_horizontal", fingers = 4, direction = "horizontal", default = "off" },
+    { key = "four_vertical", fingers = 4, direction = "vertical", default = "overview" },
+}
+local SWIPE_ACTIONS = { off = true, workspaces = true, overview = true, launcher = true }
+local SWIPE_KEYS = {}
+for _, swipe in ipairs(SWIPES) do
+    SWIPE_KEYS[swipe.key] = true
+end
 local POSITIONS = { auto = true, ["auto-right"] = true, ["auto-left"] = true, ["auto-up"] = true, ["auto-down"] = true }
 local MODIFIERS = { "SUPER", "CTRL", "ALT", "SHIFT" }
 local LAUNCHER = "launcher"
@@ -126,6 +137,21 @@ local function mode_ok(mode)
     return digits ~= nil and #digits <= 3
 end
 
+local function connector_ok(value)
+    return type(value) == "string" and #value > 0 and #value <= 40 and not value:find("[^%w_.%-]")
+end
+
+local function position_ok(value)
+    if POSITIONS[value] then
+        return true
+    end
+    if type(value) ~= "string" then
+        return false
+    end
+    local x, y = value:match("^%-?(%d+)x%-?(%d+)$")
+    return x and #x <= 6 and #y <= 6
+end
+
 local function display_problem(item)
     if not is_object(item) then
         return "must be an object."
@@ -141,7 +167,7 @@ local function display_problem(item)
     if description ~= "" and not (text(description, 200) and not description:find(",")) then
         return "description must be text of up to 200 characters without commas."
     end
-    if connector ~= "" and not (type(connector) == "string" and #connector <= 40 and not connector:find("[^%w_.%-]")) then
+    if connector ~= "" and not connector_ok(connector) then
         return "connector must be a name such as DP-1."
     end
     if description == "" and connector == "" then
@@ -153,9 +179,21 @@ local function display_problem(item)
     if item.scale ~= nil and not (is_number(item.scale) and item.scale >= 0.5 and item.scale <= 4) then
         return "scale must be a number from 0.5 to 4."
     end
-    if item.position ~= nil and not POSITIONS[item.position] then
-        return "position must be one of auto, auto-right, auto-left, auto-up, auto-down."
+    if item.position ~= nil and not position_ok(item.position) then
+        return "position must be auto, a direction such as auto-right, or coordinates such as -1920x0."
     end
+    if item.mirror ~= nil and (not connector_ok(item.mirror) or item.mirror == connector) then
+        return "mirror must name a different connector."
+    end
+    if item.mirror_description ~= nil and
+        (item.mirror == nil or not text(item.mirror_description, 200) or item.mirror_description:find(",")) then
+        return "mirror_description needs a mirror connector and up to 200 characters without commas."
+    end
+end
+
+local function display_fields(item)
+    return { description = item.description, connector = item.connector, mode = item.mode,
+        scale = item.scale, position = item.position, mirror = item.mirror, mirror_description = item.mirror_description }
 end
 
 local function command(item)
@@ -295,6 +333,12 @@ local function check(data)
                             else
                                 bad("pointer.touchpad.scroll_speed", "must be a number from 0.1 to 5.")
                             end
+                        elseif SWIPE_KEYS[sub] then
+                            if type(entry) == "string" and SWIPE_ACTIONS[entry] then
+                                pad[sub] = entry
+                            else
+                                bad("pointer.touchpad." .. sub, "must be off, workspaces, overview or launcher.")
+                            end
                         end
                     end
                     clean.pointer.touchpad = pad
@@ -323,8 +367,35 @@ local function check(data)
             if problem then
                 bad("displays." .. index, problem)
             else
-                clean.displays[#clean.displays + 1] = { description = item.description, connector = item.connector,
-                    mode = item.mode, scale = item.scale, position = item.position }
+                clean.displays[#clean.displays + 1] = display_fields(item)
+            end
+        end
+    end
+
+    local profiles = object("display_profiles")
+    if profiles then
+        clean.display_profiles = {}
+        for index, name in ipairs(sorted_keys(profiles)) do
+            local displays = profiles[name]
+            if index > 16 then
+                bad("display_profiles", "only the first 16 are used.")
+                break
+            elseif not text(name, 60) or trim(name) == "" then
+                bad("display_profiles", "each name must have 1–60 characters.")
+            elseif not is_array(displays) or #displays < 1 or #displays > MAX_DISPLAYS then
+                bad("display_profiles", ("each profile needs 1–%d displays."):format(MAX_DISPLAYS))
+            else
+                local entries, problem = {}
+                for _, item in ipairs(displays) do
+                    problem = display_problem(item)
+                    if problem then break end
+                    entries[#entries + 1] = display_fields(item)
+                end
+                if problem then
+                    bad("display_profiles", problem)
+                else
+                    clean.display_profiles[name] = entries
+                end
             end
         end
     end
@@ -406,6 +477,18 @@ local function quote(word)
     return "'" .. word:gsub("'", "'\\''") .. "'"
 end
 
+local function apply_gestures(pad)
+    if type(kazeni_swipe) ~= "function" then
+        return
+    end
+    for _, swipe in ipairs(SWIPES) do
+        local action = pad[swipe.key] or swipe.default
+        if action ~= "off" then
+            kazeni_swipe(swipe.fingers, swipe.direction, action)
+        end
+    end
+end
+
 local function apply_input(clean)
     local input = {}
     local keyboard = clean.keyboard or {}
@@ -439,6 +522,7 @@ local function apply_input(clean)
         scroll_factor = pad.scroll_speed,
     }
     hl.config({ input = input })
+    apply_gestures(pad)
 end
 
 -- Displays. The rules are the same as in user_settings.same_text, display_entry, offered_mode and
@@ -517,6 +601,7 @@ local function display_rule(entry, monitor)
         mode = mode,
         position = entry and entry.position or "auto",
         scale = scale and ("%g"):format(scale) or "auto",
+        mirror = "",
     }
 end
 
@@ -530,18 +615,23 @@ local given = {}
 -- fits, so that the user's rule decides alone. A reload forgets them, as it forgets the rules.
 local own = {}
 local set_monitor
+local cancel_preview
 
 local function own_monitor(rule)
     if type(rule) == "table" and type(rule.output) == "string" and rule.output ~= "" then
+        if cancel_preview then cancel_preview() end
         own[rule.output] = true
         -- A mode without a rate means 60 Hz in a new rule. After a rule of Kazeni for that port,
         -- Hyprland would keep Kazeni's rate.
-        if type(rule.mode) == "string" and rule.mode:match("^%d+x%d+$") then
+        local add_rate = type(rule.mode) == "string" and rule.mode:match("^%d+x%d+$")
+        local clear_mirror = rule.mirror == nil and given[rule.output] and given[rule.output].mirror ~= ""
+        if add_rate or clear_mirror then
             local copy = {}
             for key, value in pairs(rule) do
                 copy[key] = value
             end
-            copy.mode = rule.mode .. "@60"
+            if add_rate then copy.mode = rule.mode .. "@60" end
+            if clear_mirror then copy.mirror = "" end
             rule = copy
         end
     end
@@ -563,26 +653,115 @@ local function owned(monitor)
     return false
 end
 
-local function arrange_displays(displays, gone)
+local function connected_displays(gone)
     local monitors = {}
-    for _, monitor in ipairs(hl.get_monitors and hl.get_monitors() or {}) do
-        if monitor.name ~= gone.name then
+    for _, monitor in ipairs(hl.get_monitors and hl.get_monitors({ all = true }) or {}) do
+        if monitor.enabled ~= false and monitor.name ~= gone and monitor.id ~= -1 then
             monitors[#monitors + 1] = monitor
         end
     end
+    return monitors
+end
+
+local function mirror_source(entry, monitors, counts)
+    if not entry or not entry.mirror then return nil end
+    local description = same_text(entry.mirror_description)
+    for _, monitor in ipairs(monitors) do
+        if monitor.name == entry.mirror and
+            (description == "" or same_text(monitor.description) == description) then
+            return monitor
+        end
+    end
+    if description ~= "" and counts[description] == 1 then
+        for _, monitor in ipairs(monitors) do
+            if same_text(monitor.description) == description and (monitor.serial or "") ~= "" then
+                return monitor
+            end
+        end
+    end
+end
+
+local function display_box(monitor, x, y, width, height, scale)
+    if (monitor.transform or 0) % 2 == 1 then width, height = height, width end
+    return { x = x, y = y, right = x + math.floor(width / scale + 0.5),
+        bottom = y + math.floor(height / scale + 0.5) }
+end
+
+local function connected_layout(boxes)
+    local neighbors = {}
+    for i, a in ipairs(boxes) do
+        neighbors[i] = {}
+        for j, b in ipairs(boxes) do
+            if i ~= j then
+                local horizontal = math.min(a.right, b.right) - math.max(a.x, b.x)
+                local vertical = math.min(a.bottom, b.bottom) - math.max(a.y, b.y)
+                if horizontal > 0 and vertical > 0 then return false end
+                if (horizontal == 0 and vertical > 0) or (vertical == 0 and horizontal > 0) then
+                    neighbors[i][#neighbors[i] + 1] = j
+                end
+            end
+        end
+    end
+    local pending, reached = {1}, {[1] = true}
+    for _, i in ipairs(pending) do
+        for _, j in ipairs(neighbors[i] or {}) do
+            if not reached[j] then
+                reached[j] = true
+                pending[#pending + 1] = j
+            end
+        end
+    end
+    return #pending >= #boxes
+end
+
+local function arrange_displays(displays, gone)
+    local monitors = connected_displays(gone.name)
     local counts = {}
     for _, monitor in ipairs(monitors) do
         local description = same_text(monitor.description)
         counts[description] = (counts[description] or 0) + 1
     end
+    local entries, sources = {}, {}
     for _, monitor in ipairs(monitors) do
         local description = same_text(monitor.description)
         local entry = display_entry(displays, description, monitor.name, (counts[description] or 0) > 1)
+        entries[monitor.name] = entry
+        if not owned(monitor) then
+            sources[monitor.name] = mirror_source(entry, monitors, counts)
+        end
+    end
+    local rules, boxes, all_explicit = {}, {}, true
+    for _, monitor in ipairs(monitors) do
+        local entry, source = entries[monitor.name], sources[monitor.name]
         if (entry or given[monitor.name]) and not owned(monitor) then
             local rule = display_rule(entry, monitor)
-            local key = table.concat({ rule.mode, rule.position, rule.scale }, "|")
-            if given[monitor.name] ~= key then
-                given[monitor.name] = key
+            if source and source.name ~= monitor.name and not sources[source.name] and not source.is_mirror then
+                rule.mirror = source.name
+            end
+            rules[monitor.name] = rule
+            if rule.mirror == "" then
+                local x, y = rule.position:match("^(%-?%d+)x(%-?%d+)$")
+                if x then
+                    local mode = offered_mode(monitor, rule.mode) or monitor
+                    boxes[#boxes + 1] = display_box(monitor, tonumber(x), tonumber(y), mode.width, mode.height,
+                        tonumber(rule.scale) or monitor.scale or 1)
+                else
+                    all_explicit = false
+                end
+            end
+        elseif not monitor.is_mirror then
+            all_explicit = false
+        end
+    end
+    local recover = all_explicit and not connected_layout(boxes)
+    for _, monitor in ipairs(monitors) do
+        local rule = rules[monitor.name]
+        if rule then
+            if recover and rule.mirror == "" then rule.position = "auto" end
+            local old = given[monitor.name]
+            if not old or old.mode ~= rule.mode or old.position ~= rule.position or old.scale ~= rule.scale
+                or old.mirror ~= rule.mirror then
+                given[monitor.name] = rule
                 set_monitor(rule)
             end
         end
@@ -591,7 +770,7 @@ local function arrange_displays(displays, gone)
         given[gone.name] = nil
         -- A monitor that the user turned off keeps the user's rule alone.
         if not owned(gone) then
-            set_monitor({ output = gone.name, mode = "preferred", position = "auto", scale = "auto" })
+            set_monitor(display_rule(nil, gone))
         end
     end
 end
@@ -600,15 +779,132 @@ local function apply_displays(clean)
     local displays = clean.displays or {}
     -- A reload clears Hyprland's rules, so every rule is new again. The global keeps Hyprland's own
     -- function, also if the Lua state outlives a reload.
-    given, own = {}, {}
+    given, own, cancel_preview = {}, {}, nil
     set_monitor = kazeni_hyprland_monitor or hl.monitor
     kazeni_hyprland_monitor = set_monitor
     arrange_displays(displays, {})
     -- From here on, every rule of somebody else is the user's own: the file that follows, and hyprctl eval.
     hl.monitor = own_monitor
     -- System settings tries a monitor's settings with this, so that the rule does not count as the user's.
-    kazeni_display = function(rule)
-        for _, monitor in ipairs(hl.get_monitors and hl.get_monitors() or {}) do
+    local preview
+    cancel_preview = function(gone)
+        local previous = preview
+        preview = nil
+        if not previous then return end
+        local present = {}
+        for _, monitor in ipairs(connected_displays(gone and gone.name)) do
+            present[monitor.name] = monitor
+        end
+        for output, rule in pairs(previous.before) do
+            local monitor = present[output]
+            if monitor and not owned(monitor) then
+                set_monitor(rule)
+            elseif gone and output == gone.name and not owned(gone) then
+                set_monitor(display_rule(nil, gone))
+            end
+        end
+    end
+
+    kazeni_trial_displays = function(rules, token)
+        if preview then error("There is already a display change awaiting confirmation.", 0) end
+        local present, mirrors, changes, before = {}, {}, {}, {}
+        for _, monitor in ipairs(connected_displays()) do
+            present[monitor.name] = monitor
+            for _, sink in ipairs(monitor.mirrors or {}) do
+                mirrors[sink.name] = monitor.name
+            end
+        end
+        for _, rule in ipairs(rules) do
+            local monitor = present[rule.output]
+            if not monitor or (rule.id and monitor.id and rule.id ~= monitor.id) then
+                error("A display was disconnected. Refresh displays and try again.", 0)
+            end
+            if owned(monitor) then
+                error("Your own hyprland.lua sets this monitor, and its rule wins. Change the monitor there.", 0)
+            end
+            if changes[rule.output] or not position_ok(rule.position) or not mode_ok(rule.mode)
+                or not (is_number(rule.scale) and rule.scale >= 0.5 and rule.scale <= 4) then
+                error("Invalid display settings.", 0)
+            end
+            local offered = offered_mode(monitor, rule.mode)
+            if rule.mode ~= "preferred" and not offered then
+                error("That mode is no longer available on this display.", 0)
+            end
+            local size = offered or monitor
+            if not usable_scale(size.width, size.height, rule.scale) then
+                error("This scale leaves too little room on this display.", 0)
+            end
+            local mirror = rule.mirror or ""
+            if mirror ~= "" and (not present[mirror] or mirror == rule.output or present[mirror].is_mirror
+                or (mirrors[rule.output] and mirrors[rule.output] ~= mirror)) then
+                error("Extend the displays before changing their mirror source.", 0)
+            end
+            before[rule.output] = given[rule.output] or display_rule(nil, monitor)
+            changes[rule.output] = { output = rule.output, mode = rule.mode, position = rule.position,
+                scale = rule.scale, mirror = mirror }
+        end
+        for output, rule in pairs(changes) do
+            if rule.mirror ~= "" then
+                local source = changes[rule.mirror]
+                if source and source.mirror ~= "" then error("A mirror needs an independent source.", 0) end
+                for sink, old_source in pairs(mirrors) do
+                    if old_source == output and (not changes[sink] or changes[sink].mirror ~= "") then
+                        error("Extend the displays before mirroring a source.", 0)
+                    end
+                end
+            end
+        end
+        local trial = { token = token, before = before, changes = changes }
+        hl.timer(function()
+            if preview == trial then cancel_preview() end
+        end, { timeout = 15000, type = "oneshot" })
+        preview = trial
+        for _, rule in ipairs(rules) do set_monitor(changes[rule.output]) end
+    end
+
+    kazeni_confirm_displays = function(token)
+        if not preview or preview.token ~= token then
+            error("The display change already reverted.", 0)
+        end
+        local sources = {}
+        local monitors = connected_displays()
+        for _, monitor in ipairs(monitors) do
+            for _, sink in ipairs(monitor.mirrors or {}) do sources[sink.name] = monitor.name end
+        end
+        local present, boxes = {}, {}
+        for _, monitor in ipairs(monitors) do
+            present[monitor.name] = monitor
+            if not sources[monitor.name] then
+                boxes[#boxes + 1] = display_box(monitor, monitor.x, monitor.y, monitor.width, monitor.height, monitor.scale)
+            end
+        end
+        local positioned = false
+        for name, rule in pairs(preview.changes) do
+            local monitor = present[name]
+            local x, y = rule.position:match("^(%-?%d+)x(%-?%d+)$")
+            local mode = monitor and rule.mode ~= "preferred" and offered_mode(monitor, rule.mode)
+            positioned = positioned or (rule.mirror == "" and x ~= nil)
+            if not monitor or (sources[name] or "") ~= rule.mirror or math.abs(monitor.scale - rule.scale) > 0.01
+                or (rule.mirror == "" and x and (monitor.x ~= tonumber(x) or monitor.y ~= tonumber(y)))
+                or (mode and (monitor.width ~= mode.width or monitor.height ~= mode.height
+                    or math.abs(monitor.refresh_rate - mode.refresh_rate) >= 1)) then
+                cancel_preview()
+                error("Hyprland did not apply the requested display settings.", 0)
+            end
+        end
+        if positioned and not connected_layout(boxes) then
+            cancel_preview()
+            error("Keep extended displays touching without overlapping.", 0)
+        end
+    end
+
+    kazeni_cancel_displays = function(token)
+        if preview and preview.token == token then cancel_preview() end
+    end
+
+    kazeni_display = function(rule, token)
+        if token then return kazeni_trial_displays({rule}, token) end
+        for _, monitor in ipairs(connected_displays()) do
             if monitor.name == rule.output and owned(monitor) then
                 error("Your own hyprland.lua sets this monitor, and its rule wins. Change the monitor there.", 0)
             end
@@ -616,10 +912,15 @@ local function apply_displays(clean)
         return set_monitor(rule)
     end
     hl.on("monitor.added", function()
+        cancel_preview()
         arrange_displays(displays, {})
     end)
     hl.on("monitor.removed", function(monitor)
+        cancel_preview(monitor)
         arrange_displays(displays, monitor or {})
+    end)
+    hl.on("monitor.layout_changed", function()
+        if not preview then arrange_displays(displays, {}) end
     end)
 end
 
@@ -736,6 +1037,7 @@ local function apply(bind, bound)
     local file = path and io.open(path)
     if not file then
         -- Without settings the user's own monitor rules still keep the last word over System settings.
+        apply_gestures({})
         apply_displays({})
         return
     end
@@ -745,6 +1047,7 @@ local function apply(bind, bound)
     if data == nil then
         notice("Kazeni cannot read your settings file, so it uses its defaults. Open System settings to "
             .. "repair it.\n" .. tostring(problem))
+        apply_gestures({})
         apply_displays({})
         return
     end
