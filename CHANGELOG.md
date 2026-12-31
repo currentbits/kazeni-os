@@ -2,6 +2,16 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.58.0
+
+Published as source code on 31 December 2026.
+
+- Open [Review before sharing](docs/daily-use.md#screenshots) to edit a screenshot in memory. Crop, cover private details, draw arrows, add text or numbered markers and sample colours. Save and Copy export only the edited pixels. Escape and screen lock discard the review.
+- Choose one playback stream for an [isolated window recording](docs/daily-use.md#screen-recording). If the stream disappears, Kazeni warns you and continues silently.
+- Join scrolling screenshots and recognise edited text locally with the optional English OCR package.
+- Preview a camera overlay for window recordings. Trim and compress MP4 or MKV recordings into new MP4 files.
+- [Dictate offline](docs/daily-use.md#desktop-dictation) into a draft. Confirm insertion in a verified Text Editor document or copy the text yourself.
+
 ## 0.57.0
 
 Published as source code on 31 December 2026.

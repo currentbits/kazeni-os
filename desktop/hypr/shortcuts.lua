@@ -22,6 +22,8 @@ return {
     ["screenshot-window"] = "SUPER + Print",
     ["screenshot-window-alt"] = "ALT + Print",
     ["screenshot-screen"] = "SHIFT + Print",
+    ["screenshot-review"] = "CTRL + Print",
+    ["dictation-toggle"] = "SUPER + SHIFT + D",
     ["next-window"] = "ALT + Tab",
     ["previous-window"] = "ALT + SHIFT + Tab",
     ["close"] = "SUPER + Q",

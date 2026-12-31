@@ -11,7 +11,7 @@ Singleton {
 
     // "" | "launcher" | "settings" | "kitsu" | "notifications" | "agents" | "overview"
     //    | "clipboard" | "shortcuts" | "calendar" | "network" | "audio" | "bluetooth" | "share" | "record"
-    //    | "scratchpad"
+    //    | "scratchpad" | "review"
     property string panel: ""
     // Connector name (e.g. DP-1) of the screen that shows the panel.
     property string screenName: ""
@@ -83,6 +83,11 @@ Singleton {
     // Waits until the panel has left the screen.
     function screenshot(mode) {
         run(["kazeni-screenshot", mode, "--delay", "0.5"]);
+    }
+
+    function reviewScreenshot(mode) {
+        if (!Host.agentGuest)
+            run(["kazeni-screenshot", mode, "--review", "--delay", "0.5"]);
     }
 
     function setTheme(name) {

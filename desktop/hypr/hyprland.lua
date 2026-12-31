@@ -174,10 +174,10 @@ local actions = {}
 -- Each binding by its keys, so that settings.lua can change the keys that the user changed.
 local bound = {}
 
-local function bind(keys, description, dispatcher, options)
+local function bind(keys, description, dispatcher, options, menu_action)
     options = options or {}
     options.description = description
-    actions[description] = dispatcher
+    actions[description] = menu_action or dispatcher
     bound[keys] = { description = description, dispatcher = dispatcher, options = options,
         object = hl.bind(keys, dispatcher, options) }
 end
@@ -320,8 +320,61 @@ bind("SUPER + Print", "Screenshots: Active window", hl.dsp.exec_cmd("kazeni-scre
 bind("ALT + Print", "Screenshots: Active window", hl.dsp.exec_cmd("kazeni-screenshot window"))
 bind("SHIFT + Print", "Screenshots: Whole screen", hl.dsp.exec_cmd("kazeni-screenshot screen"))
 
+if not agent_guest then
+    hl.window_rule({
+        match = { initial_class = "^kazeni-screenshot-review$" },
+        float = true,
+        center = true,
+        size = "monitor_w*0.84 monitor_h*0.84",
+    })
+    bind("CTRL + Print", "Screenshots: Review before sharing", hl.dsp.exec_cmd("kazeni-screenshot area --review"))
+end
+
 if not agent_guest and exists("/etc/kazeni-installed") then
     bind("SUPER + SHIFT + R", "Screenshots: Start or stop recording", hl.dsp.exec_cmd("kazeni-record toggle"))
+
+    hl.window_rule({
+        match = { initial_class = "^kazeni-dictate$" },
+        float = true,
+        size = "540 280",
+        pin = true,
+        center = true,
+        no_initial_focus = true,
+    })
+    bind("SUPER + SHIFT + D", "Desktop: Start or stop dictation", hl.dsp.exec_cmd("kazeni-dictate toggle"))
+    local show_dictation = hl.dsp.exec_cmd("kazeni-dictate")
+    bind("SUPER + ALT + D", "Desktop: Insert the reviewed draft", hl.dsp.exec_cmd("kazeni-dictate insert"),
+        nil, show_dictation)
+
+    local function held_path()
+        local runtime, display = os.getenv("XDG_RUNTIME_DIR"), os.getenv("WAYLAND_DISPLAY")
+        if runtime and display and display:match("^wayland%-[0-9]+$") then
+            return runtime .. "/kazeni-dictate-" .. display .. ".held"
+        end
+    end
+    local function release_talk()
+        local held = held_path()
+        if held then
+            os.remove(held)
+        end
+    end
+    -- Both edges update the lease inside Hyprland. A short tap can end before the
+    -- Python process even starts, and a delayed press cannot inherit a later hold.
+    release_talk()
+    bind("SUPER + D", "Desktop: Hold to talk", function()
+        local held = held_path()
+        local file = held and io.open(held, "w")
+        if not file then
+            return
+        end
+        local token = ("%08x%08x"):format(os.time(), math.random(0, 0x7fffffff))
+        local ok = file:write(token)
+        if file:close() and ok then
+            hl.exec_cmd("kazeni-dictate hold " .. token)
+        end
+    end, nil, show_dictation)
+    bind("SUPER + D", "Desktop: Release to transcribe", release_talk,
+        { release = true, locked = true }, show_dictation)
 end
 
 bind("ALT + Tab", "Windows: Next window", hl.dsp.window.cycle_next())

@@ -98,6 +98,14 @@ PanelWindow {
             sourceComponent: SharePicker {}
         }
 
+        PopupLoader {
+            active: win.panel === "review" && !Host.agentGuest
+            focus: active
+            anchors.centerIn: parent
+            width: Math.min(390, parent.width - 16)
+            sourceComponent: ScreenshotPicker {}
+        }
+
         Loader {
             active: win.panel === "record"
             focus: active

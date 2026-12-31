@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 SHARE = Path('/usr/share/kazeni')
 # These are the base, text, accent and mint tokens in quickshell/Theme.qml.
@@ -130,6 +131,21 @@ def lock(runtime):
 
 
 def notify_shell(state):
+    # A review may be waiting in the area picker or starting Qt. Remember
+    # the transition even if the user unlocks before it processes events.
+    runtime = os.environ.get('XDG_RUNTIME_DIR')
+    if runtime:
+        try:
+            marker = Path(runtime) / 'kazeni-review-session'
+            # Never follow a link or block the lock screen on a named pipe.
+            with tempfile.NamedTemporaryFile(dir=runtime, delete=False) as pending:
+                pending.write(b'locked' if state == 'lock' else str(time.monotonic_ns()).encode())
+            try:
+                os.replace(pending.name, marker)
+            finally:
+                Path(pending.name).unlink(missing_ok=True)
+        except OSError:
+            pass
     # Do not let a missing or unresponsive shell prevent locking the session.
     try:
         subprocess.run(['/usr/bin/qs', '-p', str(SHARE / 'quickshell/shell.qml'),

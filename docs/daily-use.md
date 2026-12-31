@@ -85,6 +85,18 @@ Wait for the message that says you can unplug the drive. If a program is using i
 
 The picture is saved in `Pictures/Screenshots` and copied, so that you can paste it. A message offers **Open** and **Show in folder**. The buttons stay in the notification centre for ten minutes. All three are also in the launcher. In a terminal, `kazeni-screenshot screen --delay 5` waits five seconds first.
 
+### Review before sharing
+
+Open **Review before sharing** from the launcher or Control centre. Choose **Only the active window** to exclude covering windows. The area and monitor choices include everything visible there. **Ctrl+Print Screen** starts an area review directly. The quick shortcuts above still save and copy immediately.
+
+**Redact** covers a rectangle with solid black. Drag across the private detail, or focus the canvas and move with the arrow keys. Press Enter at each corner. Hold Shift to move ten pixels at a time. The tool menu also offers Crop, Arrow, Text, Number and Pick colour. The picker reads the edited pixel and shows its HEX and RGB values. Use **Ctrl+Z** to undo and **Ctrl+Shift+Z** to redo.
+
+The review stays in memory. **Save PNG** (**Ctrl+S**) writes to `Pictures/Screenshots`. **Copy PNG** (**Ctrl+Shift+C**) sends the edited image to the clipboard, where your history settings apply. Each export contains only the visible, flattened pixels. Press **Esc** or lock the screen to discard the review. Files and copies you already exported remain subject to the usual file and clipboard settings.
+
+For a longer page, choose **Scrolling area** and draw a rectangle over the content. Leave scrollbars, moving banners and animations outside it. Choose **Capture next**, scroll down a little while the preview is hidden and leave at least half the previous view visible. The preview returns after four seconds. Check the join before continuing. If the overlap is uncertain, Kazeni keeps the accepted frames. Choose **Review screenshot** to edit the result. A capture is limited to 64 frames, 16,000 pixels in height and 16 million pixels in total.
+
+For local OCR, install **English screenshot OCR** (`tesseract-data-eng`) from the Store. This pulls in Tesseract. Redact and crop first, then choose **Recognize text**. Kazeni reads the edited pixels locally. Check the draft before copying. Editing the picture later cannot retract text you already copied.
+
 ## Screen sharing
 
 Start sharing in Chromium or another app that uses the screen sharing portal. Choose a monitor, a window or **Draw an area**. Use **Cancel** or **Esc** to dismiss the picker. When the bar says **Screen shared**, use the app that started sharing to stop it.
@@ -99,7 +111,21 @@ Focus the window you want, then choose **Record screen** from the launcher or Co
 
 Choose **Draw an area** or **Record the whole monitor** to include everything that appears there. Sound is off by default. **System sound** can include other apps even when you record only one window. Choose **Microphone** to record your voice.
 
+To record one playback stream, start playback, choose **Application sound**, then select the app and stream. Choose **Record only the active window**. The video window and sound source are independent. One browser stream can include several tabs. If you cannot identify a stream, leave sound off. **Refresh** updates the list and clears the choice. If the stream has already closed, choose again. If it disconnects during recording, Kazeni warns you and the rest of the video is silent.
+
+**Camera** starts off. Select a camera to preview it for an isolated window recording. Drag the preview to position the overlay, then use its resize handle or size slider. Check the camera indicator during recording. If the device stops delivering frames, Kazeni drops the overlay and keeps recording the window.
+
 **Super+Shift+R** starts an area recording without sound. Press it again or click the timer in the bar to stop. Locking the screen also stops the recording. The finished file goes in `Videos/Recordings`, with **Open** and **Show in folder** in the notification. Kazeni keeps the Matroska file if it cannot finish the MP4.
+
+### Edit a recording
+
+Choose **Edit** on the saved notification or **Edit recording** from the launcher or Control centre. Open an MP4 or MKV, adjust the start and end sliders or enter seconds, and use **Play selection** to preview with mpv. Choose a quality preset and check the size estimate. Actual size depends on the content. **Export MP4** creates a new file beside the original. Cancelling an export or running out of space leaves the original in place.
+
+## Desktop dictation
+
+Choose a local English Whisper model in [Kitsu’s voice settings](command-centre.md). Open **Dictate text** from the launcher or Control centre. Use **Start** and **Stop** or hold the talk button. From another window, use **Super+Shift+D** to start and stop, or hold **Super+D** while speaking. Check the microphone indicator. Each recording lasts at most 15 seconds.
+
+Review the text and correct any mistakes. If you started with a shortcut in GNOME Text Editor, return to the same document and cursor and press **Super+Alt+D** to confirm insertion. Kazeni checks the destination again. For a browser or another app, use **Copy draft** and paste it yourself while the draft is open. Never paste private text into a password field or a terminal. Kazeni does not send the draft or press Enter. Escape or session lock discards the draft. Explicit copies can enter clipboard history according to your preferences.
 
 ## Volume, brightness and media keys
 

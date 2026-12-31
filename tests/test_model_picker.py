@@ -26,6 +26,7 @@ class ModelPickerTests(unittest.TestCase):
     def picker(self, overrides):
         children = ["Implement " + "x" * 1000, "Test the implementation", "Document it"]
         picker = ModelPicker(None, children[:len(overrides)], overrides, state_dir=Path("/state"))
+        self.addCleanup(picker.deleteLater)
         self.addCleanup(picker.close)
         picker.show()
         self.app.processEvents()

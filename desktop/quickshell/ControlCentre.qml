@@ -266,6 +266,14 @@ Rectangle {
         }
 
         KButton {
+            visible: !Host.agentGuest
+            Layout.fillWidth: true
+            iconName: "image"
+            text: "Review before sharing"
+            onClicked: Kazeni.reopen("review")
+        }
+
+        KButton {
             visible: Recording.available
             Layout.fillWidth: true
             text: Recording.active ? "Stop recording" : "Record screen"
@@ -274,6 +282,22 @@ Rectangle {
                     Recording.stop();
                 else
                     Kazeni.reopen("record");
+            }
+        }
+
+        RowLayout {
+            visible: Recording.available
+            Layout.fillWidth: true
+            KButton {
+                Layout.fillWidth: true
+                iconName: "microphone"
+                text: "Dictate text"
+                onClicked: Kazeni.run(["kazeni-dictate"])
+            }
+            KButton {
+                Layout.fillWidth: true
+                text: "Edit recording"
+                onClicked: Kazeni.run(["kazeni-video"])
             }
         }
 

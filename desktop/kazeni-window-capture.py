@@ -135,6 +135,22 @@ def open_window(runtime, display, cancelled):
             yield window
 
 
+def still(runtime, display, cancelled, timeout=5):
+    """Return one isolated BMP, never a crop of the visible desktop."""
+    with open_window(runtime, display, cancelled) as window:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            window.poll(0.05)
+            picture = window.picture()
+            if picture is not None:
+                constraints, pixels = picture
+                return bmp_header(*constraints) + pixels
+            # The first poll may only have announced the buffer constraints.
+            # A resize can also invalidate an outstanding request.
+            window.request()
+    raise CaptureError('The compositor did not return a picture of the window.')
+
+
 class Window:
     def __init__(self, wire, identifier, cancelled):
         self.wire = wire

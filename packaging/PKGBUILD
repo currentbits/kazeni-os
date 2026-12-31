@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.57.0
+pkgver=0.58.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'
@@ -56,13 +56,15 @@ package_kazeni() {
 package_kazeni-desktop() {
     pkgdesc='Kazeni desktop with Hyprland and Quickshell'
     license+=('custom:Adaptec')
-    depends=("kazeni=$pkgver-$pkgrel" accountsservice adwaita-icon-theme adwaita-icon-theme-legacy avahi blueman bluez bluez-utils
+    depends=("kazeni=$pkgver-$pkgrel" accountsservice at-spi2-core adwaita-icon-theme adwaita-icon-theme-legacy avahi blueman bluez bluez-utils
              brightnessctl cage cups ddcutil fastfetch ffmpeg ffmpegthumbnailer fish foot gdk-pixbuf2 glib2 glibc glycin greetd grim gsettings-desktop-schemas
              gtk-update-icon-cache hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
              hyprsunset ipp-usb iproute2 jq kbd kazeni-portal-hyprland libglvnd libnotify libxkbcommon linux-firmware-qlogic mesa mkinitcpio networkmanager
              nftables nm-connection-editor nss-mdns pavucontrol pipewire-audio pipewire-pulse python-gobject qt6-imageformats qt6-svg quickshell
              ristretto slurp thunar ttf-dejavu tumbler udisks2 gvfs upower wireplumber wl-clipboard
              wf-recorder xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-user-dirs)
+    optdepends=('mpv: play the selected part of a recording'
+                'tesseract-data-eng: recognise English text in reviewed screenshots')
     # An owner may change what new accounts start with. The migration record there has to follow the version.
     backup=(etc/skel/.config/foot/foot.ini etc/skel/.config/gtk-3.0/{settings.ini,gtk.css}
             etc/skel/.config/chromium-flags.conf etc/skel/.local/state/kazeni/shell.json etc/mpv/mpv.conf
@@ -85,8 +87,8 @@ package_kazeni-desktop() {
     install -d "$share/assets"
     install -m644 "$tree"/desktop/{kazeni,native}.qss "$tree/desktop/check.svg" "$tree"/desktop/setup_*.py \
         "$tree"/desktop/{system_ui,store_ui,settings_pages,user_settings,autostart,appearance,default_apps,display_settings,external_brightness}.py "$share/"
-    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart,drives,share-picker,record}
-    install -m644 "$tree/desktop/kazeni-window-capture.py" "$pkgdir/usr/local/bin/kazeni-window-capture.py"
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{hardware,store-action,screenshot,region,autostart,drives,share-picker,record,video,dictate}
+    install -m644 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{window-capture,screenshot-review,screenshot-scroll,screenshot-clipboard,application-audio,camera,dictation-target}.py
     install -m755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-web-apps"
     install -m644 -t "$share" "$tree"/desktop/{web_apps,web_apps_ui}.py
     install -dm750 "$pkgdir/etc/sudoers.d"
@@ -143,6 +145,7 @@ package_kazeni-desktop() {
     install -Dm644 "$tree/desktop/gtk/kazeni-icon-cache.hook" \
         "$pkgdir/usr/share/libalpm/hooks/zz-kazeni-icon-cache.hook"
     install -Dm644 "$tree/desktop/mimeapps.list" "$pkgdir/usr/share/applications/hyprland-mimeapps.list"
+    install -Dm644 -t "$pkgdir/usr/share/applications" "$tree"/desktop/kazeni-{screenshot-review,video,dictate}.desktop
 
     install -Dm644 -t "$pkgdir/etc/skel/.config/foot" "$tree/desktop/foot/foot.ini"
     install -Dm644 -t "$share/foot" "$tree/desktop/foot/foot.ini"

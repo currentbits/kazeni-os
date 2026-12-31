@@ -14,7 +14,7 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Version 0.57.0 is available as a source code preview.** The [desktop](docs/roadmap.md#057--workspaces-and-everyday-controls) adds per-workspace layouts, an optional dock and support for arranging and mirroring displays. See the [image test record](docs/image-history.md#0570-development-image-31-december-2026).
+**Version [0.58.0](docs/roadmap.md#058--capture-and-voice) is available as a source code preview.** Review scrolling screenshots, redact private details and recognise edited text locally. Record a window with optional application sound and camera, trim a clip, or [dictate into a draft](docs/daily-use.md#desktop-dictation). See the [image test record](docs/image-history.md#0580-development-image-31-december-2026).
 
 Start in [Agents](docs/mission.md#agents-panel) to connect a client, manage [local models](docs/local-models.md) or inspect [usage](docs/usage.md). Open the [project console](docs/agent-console.md) with **Super+Shift+A**.
 

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -382,6 +382,90 @@ class ScreenshotTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.folder = Path(directory.name)
 
+    def review_session(self):
+        self.enterContext(patch.dict(os.environ, XDG_RUNTIME_DIR=str(self.folder), WAYLAND_DISPLAY="wayland-0"))
+        self.enterContext(patch.object(self.tool, "pictures", return_value=self.folder))
+        self.copy = self.enterContext(patch.object(self.tool, "copy", return_value=True))
+        self.notify = self.enterContext(patch.object(self.tool, "notify"))
+        self.capture = self.enterContext(patch.object(self.tool, "capture", return_value=b"private"))
+        self.editor = Mock()
+        self.clipboard = self.tool.helper("kazeni-screenshot-clipboard")
+        self.clipboard.copy = Mock(return_value=True)
+        self.windows = self.tool.helper("kazeni-window-capture")
+        self.windows.still = Mock(return_value=b"isolated")
+        helpers = {"kazeni-window-capture": self.windows, "kazeni-screenshot-review": self.editor,
+                   "kazeni-screenshot-clipboard": self.clipboard}
+        self.enterContext(patch.object(self.tool, "helper", side_effect=helpers.__getitem__))
+        return self.folder / "kazeni-review-session"
+
+    def test_review_cancellation_leaves_no_file_clipboard_or_notification(self):
+        self.review_session()
+        self.tool.review("screen", 0)
+        self.assertEqual(self.editor.review.call_args.args[0], b"private")
+        self.assertEqual(list(self.folder.iterdir()), [])
+        self.copy.assert_not_called()
+        self.clipboard.copy.assert_not_called()
+        self.notify.assert_not_called()
+
+    def test_review_only_exports_the_explicitly_returned_bytes(self):
+        self.review_session()
+        self.tool.review("window", 0)
+        picture, save, copy, cancelled = self.editor.review.call_args.args
+        self.assertEqual(picture, b"isolated")
+        self.assertFalse(cancelled())
+        self.assertEqual(save(b"edited").read_bytes(), b"edited")
+        self.copy.assert_not_called()
+        self.assertTrue(copy(b"changed again"))
+        self.clipboard.copy.assert_called_once_with(b"changed again", "image/png", b"initial")
+        self.assertTrue(self.editor.review.call_args.kwargs["copy_text"]("café"))
+        self.assertEqual(self.clipboard.copy.call_args.args,
+                         ("café".encode(), "text/plain;charset=utf-8", b"initial"))
+        self.assertEqual(len(list((self.folder / "Screenshots").iterdir())), 1)
+        self.capture.assert_not_called()
+
+    def test_unavailable_isolated_window_never_uses_visible_pixels(self):
+        self.review_session()
+        self.windows.still.side_effect = self.windows.CaptureError("no window")
+        with self.assertRaisesRegex(self.tool.ScreenshotError, "no window"):
+            self.tool.review("window", 0)
+        self.windows.still.side_effect = self.windows.CaptureEnded()
+        self.tool.review("window", 0)
+        self.capture.assert_not_called()
+        self.editor.review.assert_not_called()
+
+    def test_lock_during_selection_or_before_export_discards_even_after_unlock(self):
+        marker = self.review_session()
+        marker.write_bytes(b"locked")
+        self.tool.review("area", 0)
+        self.capture.assert_not_called()
+        marker.write_bytes(b"100")
+
+        def lock_and_unlock(mode):
+            marker.write_bytes(b"locked")
+            marker.write_bytes(b"200")
+            return b"discard"
+
+        self.capture.side_effect = lock_and_unlock
+        self.tool.review("area", 0)
+        self.editor.review.assert_not_called()
+        self.tool.review("window", 0)
+        _, save, copy, cancelled = self.editor.review.call_args.args
+        marker.write_bytes(b"300")
+        self.assertTrue(cancelled())
+        self.assertIsNone(save(b"discard"))
+        self.assertFalse(copy(b"discard"))
+        self.assertFalse(self.editor.review.call_args.kwargs["copy_text"]("discard"))
+        self.copy.assert_not_called()
+        self.clipboard.copy.assert_not_called()
+        self.assertFalse((self.folder / "Screenshots").exists())
+
+    def test_agent_desktop_cannot_enter_review(self):
+        self.review_session()
+        with patch.object(Path, "exists", return_value=True), self.assertRaisesRegex(
+                self.tool.ScreenshotError, "agent desktop"):
+            self.tool.review("screen", 0)
+        self.capture.assert_not_called()
+
     def test_names_never_overwrite(self):
         now = datetime(2026, 12, 24, 15, 4, 5)
         paths = [self.tool.save(data, self.folder / "Pictures/Screenshots", now) for data in (b"one", b"two")]
@@ -433,6 +517,25 @@ class ScreenshotTests(unittest.TestCase):
         with patch.object(self.tool, "hyprland", answers.__getitem__), patch.object(self.tool, "run", run):
             self.assertEqual(self.tool.choose_area(), "1,2 3x4")
         self.assertEqual(calls[0][1]["input"], b"0,0 800x1280\n-10,44 626x746")
+
+    def test_scrolling_frame_stays_on_the_selected_output_and_scale(self):
+        monitor = dict(name="DP-1", x=-960, y=0, width=1920, height=1080, scale=2, transform=0,
+                       activeWorkspace=dict(id=1))
+        area = "-950,10 350x250"
+        result = subprocess.CompletedProcess([], 0, b"frame", b"")
+        with patch.object(self.tool, "hyprland", return_value=[monitor]), \
+                patch.object(self.tool, "hidden_pointer"), patch.object(self.tool, "run", return_value=result) as run:
+            with self.assertRaisesRegex(self.tool.ScreenshotError, "smaller"):
+                self.tool.scrolling_frame(area, 349_999)
+            with self.assertRaisesRegex(self.tool.ScreenshotError, "one monitor"):
+                self.tool.scrolling_frame("-10,10 350x250", 1_000_000)
+            frame = self.tool.scrolling_frame(area, 350_000)
+            self.assertEqual(frame(), b"frame")
+            run.assert_called_once_with("grim", "-g", area, "-s", "2", "-", timeout=5)
+            monitor["activeWorkspace"]["id"] = 2
+            with self.assertRaisesRegex(OSError, "workspace changed"):
+                frame()
+            run.assert_called_once()
 
     def test_no_active_monitor(self):
         with patch.object(self.tool, "hyprland", return_value=[dict(name="DP-1", focused=False)]), \

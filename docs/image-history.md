@@ -8,6 +8,24 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.58.0 development image, 31 December 2026
+
+The x86-64 image and signed test packages came from `da441d1`. The image is 2,139,041,792 bytes. Its SHA-256 is `64b323728fe9d9b725dd6b4985698da13d29b4e40052d6b88dba69a80a89d5f9`. Both checksums, the test signature, the [657-package manifest](../iso/manifest.x86_64) and the release checks passed. The Adaptec archive returned HTTP 429. The builder verified the fallback archive, firmware and licence.
+
+The first UEFI boot test reached the desktop but repeated a letter while typing a path in the terminal. The unchanged rerun passed, as did the live Mission Control trial. On a fresh encrypted installation, Files opened five times and the window recorder saved H.264 video. Chromium shared one window through three sizes and ended the stream when the window closed. The guest resumed from suspend to the lock screen and unlocked successfully. We found no failed services, core dumps or kernel reports of low-memory kills.
+
+On that installation, the screenshot editor copied a full 1920 × 1080 PNG on the 200% display alongside a 100% display. We exported 2.000 to 9.078 seconds of the covered-window demo. FFmpeg decoded H.264 video and AAC audio. The original file kept its checksum.
+
+We blocked guest network output except for loopback and the test controller. Push-to-talk produced a draft from synthetic speech. Direct insertion left a browser password field and a terminal untouched. Manual paste put 40 characters into the browser message field and none into its password field. Start and stop dictation produced another draft that we confirmed in Text Editor. Removing the virtual microphone produced a warning.
+
+An encrypted 0.57.0 installation in QEMU accepted the signed 0.58.0 update. All 656 compared packages matched. Files opened with the custom shortcut, the Orbit theme and keyboard settings survived, and the Agents panel and drop-down console opened. We booted the recovery entry, made it permanent and restarted. The original package list returned, the test system change disappeared and a document kept the line written after the upgrade. No services failed.
+
+Before building the image we tested the desktop changes on an encrypted 0.57.0 guest. A scrolling screenshot copied through Wayland contained one header and lines 01 through 14 in order. A virtual microphone and the tiny.en model produced an editable draft. The model misheard some words. Text Editor received the draft only after confirmation. Locking stopped both the microphone process and dictation.
+
+Ten consecutive [disposable desktops](reliability.md) passed under a 16 GiB memory limit with temporary swap on the host. Each returned an applicable patch. The agent screenshot tool still worked. Owner screenshot review, recording controls, video editing and dictation refused direct requests in each guest. The guests had no camera or microphone device, owner recordings directory or dictation socket. Median cleanup took 5.75 seconds and the slowest took 6.28 seconds.
+
+The camera and disconnect tests used synthetic frames. Physical cameras, microphones, displays and hardware encoders remain untested.
+
 ## 0.57.0 development image, 31 December 2026
 
 The x86-64 image and signed test packages came from `3dcfa57`. The image is 2,139,009,024 bytes. Its SHA-256 is `85f87aec57593eb6d70ba1f847e04fc467cbb72e28452a17bd0acaba3853f501`. Both checksums, the temporary signature, the 657-package manifest and the release checks passed. The only installed file that changed since the previous build was `OverviewWorkspaceTools.qml`. It releases keyboard focus when renaming ends.

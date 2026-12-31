@@ -1,13 +1,17 @@
 #!/usr/bin/python3 -I
-"""Take a screenshot, save it below Pictures/Screenshots and copy it to the clipboard."""
+"""Take a quick screenshot or review it privately before exporting."""
 
 import argparse
 from contextlib import contextmanager
 from datetime import datetime
 import fcntl
+import importlib.util
 import json
+import math
 import os
 from pathlib import Path
+import re
+import resource
 import subprocess
 import sys
 import time
@@ -161,14 +165,119 @@ def take(mode):
     return path, copied
 
 
+def helper(name):
+    path = Path(__file__).with_name(name + '.py')
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def scrolling_frame(area, max_pixels):
+    match = re.fullmatch(r'(-?\d+),(-?\d+) (\d+)x(\d+)', area)
+    if not match:
+        raise ScreenshotError('Could not read the selected region.')
+    x, y, width, height = map(int, match.groups())
+
+    def output():
+        for monitor in hyprland('monitors'):
+            geometry = monitor_box(monitor)
+            left, top, screen_width, screen_height = map(int, re.findall(r'-?\d+', geometry))
+            if (left <= x < x + width <= left + screen_width
+                    and top <= y < y + height <= top + screen_height):
+                return (monitor['name'], geometry, monitor['scale'], monitor['transform'],
+                        monitor['activeWorkspace']['id'], monitor.get('specialWorkspace', {}).get('id'))
+        return None
+
+    initial = output()
+    if not initial:
+        raise ScreenshotError('Select a scrolling region within one monitor.')
+    scale = initial[2]
+    if math.ceil(width * scale) * math.ceil(height * scale) > max_pixels:
+        raise ScreenshotError('Choose a smaller scrolling region.')
+
+    def frame():
+        try:
+            if output() != initial:
+                raise OSError('The monitor or workspace changed.')
+            with hidden_pointer():
+                result = run('grim', '-g', area, '-s', str(scale), '-', timeout=5)
+        except (ScreenshotError, subprocess.TimeoutExpired) as exc:
+            raise OSError('Could not capture the scrolling region.') from exc
+        if result.returncode or not result.stdout:
+            raise OSError('Could not capture the scrolling region.')
+        return result.stdout
+
+    return frame
+
+
+def review(mode, delay):
+    if any(Path(device).exists() for device in ('/dev/kazeni-task', '/dev/virtio-ports/org.kazeni.agent')):
+        raise ScreenshotError('Screenshot review is unavailable on an agent desktop.')
+    runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+    display = os.environ.get('WAYLAND_DISPLAY', '')
+    if not runtime.is_absolute() or not re.fullmatch(r'wayland-[0-9]+', display):
+        raise ScreenshotError('The desktop session is unavailable.')
+
+    clipboard = helper('kazeni-screenshot-clipboard')
+    original = clipboard.session(runtime)
+
+    def cancelled():
+        return not original or clipboard.session(runtime) != original
+
+    time.sleep(delay)
+    if cancelled():
+        return
+    if mode == 'scroll':
+        area = choose_area()
+        if not area or cancelled():
+            return
+        editor = helper('kazeni-screenshot-review')
+        scroll = helper('kazeni-screenshot-scroll')
+        frame = scrolling_frame(area, scroll.MAX_FRAME_PIXELS)
+        # Keep the application alive across both dialogs.
+        app = editor.application()
+        picture = scroll.collect(frame(), frame, cancelled, editor)
+    elif mode == 'window':
+        windows = helper('kazeni-window-capture')
+        try:
+            picture = windows.still(runtime, display, cancelled)
+        except windows.CaptureEnded:
+            return
+        except windows.CaptureError as exc:
+            raise ScreenshotError(str(exc)) from exc
+    else:
+        picture = capture(mode)
+    if picture is None or cancelled():
+        return
+
+    def save_review(png):
+        if not cancelled():
+            return save(png, pictures() / 'Screenshots', datetime.now())
+
+    def copy_review(png):
+        return not cancelled() and clipboard.copy(png, 'image/png', original)
+
+    def copy_text(text):
+        return not cancelled() and clipboard.copy(text.encode('utf-8'), 'text/plain;charset=utf-8', original)
+
+    if mode != 'scroll':
+        editor = helper('kazeni-screenshot-review')
+    editor.review(picture, save_review, copy_review, cancelled, copy_text=copy_text)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('mode', choices=('area', 'window', 'screen'))
+    parser.add_argument('mode', choices=('area', 'window', 'screen', 'scroll'))
+    parser.add_argument('--review', action='store_true', help='review privately before saving or copying')
     parser.add_argument('--delay', type=float, default=0, help='seconds to wait first, at most 60')
     args = parser.parse_args()
     if not 0 <= args.delay <= 60:
         parser.error('--delay must be between 0 and 60')
-    time.sleep(args.delay)
+    if args.mode == 'scroll' and not args.review:
+        parser.error('scroll requires --review')
+    if not args.review:
+        time.sleep(args.delay)
     # A second key press while an area is being drawn does nothing.
     with open(Path(os.environ['XDG_RUNTIME_DIR']) / 'kazeni-screenshot.lock', 'w') as lock:
         try:
@@ -176,8 +285,13 @@ def main():
         except BlockingIOError:
             return 0
         try:
+            if args.review:
+                # The shortcut can start us outside the shell's core dump limit.
+                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+                review(args.mode, args.delay)
+                return 0
             result = take(args.mode)
-        except ScreenshotError as exc:
+        except (ScreenshotError, ImportError, OSError, subprocess.TimeoutExpired) as exc:
             result, error = None, str(exc)
         else:
             error = ''

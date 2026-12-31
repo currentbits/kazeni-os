@@ -1,0 +1,517 @@
+#!/usr/bin/python3 -I
+"""Owner-local, in-memory desktop dictation."""
+
+import ctypes
+import fcntl
+import importlib.util
+import os
+from pathlib import Path
+import re
+import resource
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+OWNER_UID = 1000  # The account created by the Kazeni installer and used by greetd.
+GUEST_DEVICES = ("/dev/kazeni-task", "/dev/virtio-ports/org.kazeni.agent")
+APP_ID = "kazeni-dictate"
+LOCAL_ONLY = "Dictation is available in the installed Kazeni owner's local desktop session."
+HOLD_TOKEN = re.compile(r"[0-9a-f]{16}")
+DRAFT_LIMIT = 16384
+
+
+class DictationError(Exception):
+    pass
+
+
+def disable_crash_dumps():
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # Also refuse piped crash dumps, which the kernel can deliver despite RLIMIT_CORE.
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    if prctl(4, 0, 0, 0, 0):  # PR_SET_DUMPABLE
+        raise OSError(ctypes.get_errno(), "Could not disable crash dumps")
+
+
+def output(*args):
+    return subprocess.run(args, check=True, timeout=0.6, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+
+
+def socket_owned(path, uid):
+    info = path.lstat()
+    return info.st_uid == uid and stat.S_ISSOCK(info.st_mode)
+
+
+def owner_runtime():
+    try:
+        if os.getuid() != OWNER_UID or os.geteuid() != OWNER_UID or not Path("/etc/kazeni-installed").is_file():
+            raise DictationError(LOCAL_ONLY)
+        for device in (*GUEST_DEVICES, "/run/archiso"):
+            if os.path.lexists(device):
+                raise DictationError(LOCAL_ONLY)
+        runtime = Path("/run/user") / str(OWNER_UID)
+        display = os.environ.get("WAYLAND_DISPLAY", "")
+        instance = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+        if (os.environ.get("XDG_RUNTIME_DIR") != str(runtime)
+                or not re.fullmatch(r"wayland-[0-9]{1,6}", display)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", instance)):
+            raise DictationError(LOCAL_ONLY)
+        compositor = runtime / "hypr" / instance / ".socket.sock"
+        info = runtime.lstat()
+        if (info.st_uid != OWNER_UID or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077
+                or not socket_owned(runtime / display, OWNER_UID) or not socket_owned(compositor, OWNER_UID)):
+            raise DictationError(LOCAL_ONLY)
+        # Resolve the caller's real logind session, rather than trusting its environment.
+        properties = dict(line.split("=", 1) for line in output(
+            "/usr/bin/loginctl", "show-session", "self", "-p", "User", "-p", "Active", "-p", "Remote",
+            "-p", "Seat").splitlines())
+        if (properties.get("User") != str(OWNER_UID) or properties.get("Active") != "yes"
+                or properties.get("Remote") != "no" or not properties.get("Seat")):
+            raise DictationError(LOCAL_ONLY)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise DictationError(LOCAL_ONLY) from exc
+    return runtime, display, compositor
+
+
+def read_marker(path, size):
+    with open(path, "rb", opener=lambda name, flags: os.open(
+            name, flags | os.O_NONBLOCK | os.O_NOFOLLOW)) as stream:
+        return stream.read(size + 1)
+
+
+def lock_stamp(runtime):
+    try:
+        stamp = read_marker(runtime / "kazeni-review-session", 32)
+        return stamp if stamp and len(stamp) <= 32 and stamp.isdigit() else None
+    except FileNotFoundError:
+        return b"initial"
+    except OSError:
+        return None
+
+
+class Desktop:
+    def __init__(self, runtime, display, compositor):
+        self.runtime = runtime
+        self.compositor = compositor
+        self.prefix = runtime / f"{APP_ID}-{display}"
+        self.stamp = lock_stamp(runtime)
+
+    def query(self, command):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
+            # Software rendering can stall a compositor frame during local transcription.
+            stream.settimeout(0.75)
+            stream.connect(str(self.compositor))
+            stream.sendall(command.encode("ascii"))
+            with stream.makefile("rb") as response:
+                data = response.read(65537)
+        if not data or len(data) > 65536:
+            raise OSError("Unusable compositor reply")
+        return data.strip()
+
+    def unlocked(self):
+        try:
+            return (self.stamp is not None and lock_stamp(self.runtime) == self.stamp
+                    and self.query("/locked") == b"false"
+                    and lock_stamp(self.runtime) == self.stamp)
+        except OSError:
+            return False
+
+    def held(self, token):
+        try:
+            return read_marker(self.prefix.with_suffix(".held"), 16) == token.encode("ascii")
+        except OSError:
+            return False
+
+
+def microphone():
+    try:
+        # Pin the recording stream to the default input's unique PipeWire serial.
+        source = output("/usr/bin/wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@")
+        node = re.search(r"^id ([0-9]+), type PipeWire:Interface:Node", source, re.M)
+        serial = re.search(r'^\s*\*?\s*object\.serial = "([0-9]+)"$', source, re.M)
+        if (not node or not serial
+                or not re.search(r'^\s*\*?\s*media\.class = "Audio/Source"$', source, re.M)):
+            raise DictationError("No default microphone is available. Select a microphone in Sound settings.")
+        volume = output("/usr/bin/wpctl", "get-volume", node[1])
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 3:
+            raise DictationError("No default microphone is available. Select a microphone in Sound settings.") from exc
+        raise DictationError("Cannot access the microphone. Check PipeWire and microphone permissions.") from exc
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise DictationError("Cannot access the microphone. Check PipeWire and microphone permissions.") from exc
+    if "[MUTED]" in volume:
+        raise DictationError("The default microphone is muted. Unmute it in Sound settings.")
+    return serial[1]
+
+
+def load_neighbor(name):
+    path = Path(__file__).with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_voice():
+    # The source tree and installed package both use Kitsu's existing voice engine.
+    source = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(source if (source / "kazeni/kitsu_voice.py").is_file() else "/opt/kazeni"))
+    from kazeni import kitsu_voice
+    return kitsu_voice
+
+
+def build_window(desktop, control):
+    from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+    voice_engine = load_voice()
+    targets = load_neighbor("kazeni-dictation-target")
+
+    class DesktopVoice(voice_engine.Voice):
+        def _start(self, phase, program, args, timeout, data=None):
+            if phase == "recording":
+                args = ["--properties", '{"target.object":"' + self.source
+                        + '","node.dont-fallback":true,"node.dont-reconnect":true,"node.dont-move":true}', *args]
+            # Stop the child if the review window's process dies. A read-only /proc directory
+            # also makes a recognizer that fails to honor stdout output fail without making a file.
+            command = ["/usr/bin/env", "--chdir=/proc/self", program, *args]
+            super()._start(phase, "/usr/bin/setpriv", ["--pdeathsig", "KILL", *command], timeout, data)
+
+    class Draft(W.QPlainTextEdit):
+        def createMimeDataFromSelection(self):
+            # Qt can otherwise export a mere selection to Wayland's primary clipboard.
+            return C.QMimeData()
+
+    class Review(W.QWidget):
+        def __init__(self):
+            super().__init__()
+            self.setWindowTitle("Desktop Dictation")
+            self.resize(520, 275)
+            self.setObjectName("dictation")
+            self.voice = DesktopVoice(self)
+            self.voice.phase_changed.connect(self.update_controls)
+            self.voice.status.connect(self.voice_status)
+            self.voice.transcript.connect(self.recognized)
+            self.target = None
+            self.accessibility = None
+            self.token = None
+            self.waiting = None
+            self.closed = False
+            self.copied = False
+            self.reviewing = False
+            self.status = W.QLabel("Press Start or hold the Talk button. Record up to 15 seconds.")
+            self.status.setWordWrap(True)
+            self.status.setTextFormat(C.Qt.PlainText)
+            self.status.setMinimumHeight(44)
+            self.draft = Draft(placeholderText="Your draft appears here", readOnly=True)
+            self.draft.setAccessibleName("Dictation draft")
+            self.draft.setAcceptDrops(False)
+            self.draft.setContextMenuPolicy(C.Qt.NoContextMenu)
+            self.draft.textChanged.connect(self.update_controls)
+            self.toggle = W.QPushButton("Start", clicked=lambda: self.toggle_recording(False))
+            self.talk = W.QPushButton("Hold to talk")
+            self.talk.pressed.connect(lambda: self.prepare())
+            self.talk.released.connect(self.stop)
+            self.copy = W.QPushButton("Copy draft", clicked=self.copy_draft)
+            self.copy.setObjectName("primary")
+            self.cancel = W.QPushButton("Close", clicked=self.close)
+            self.escape = G.QShortcut(G.QKeySequence("Esc"), self, activated=self.close)
+            controls = W.QHBoxLayout()
+            for button in (self.toggle, self.talk, self.copy, self.cancel):
+                controls.addWidget(button)
+            layout = W.QVBoxLayout(self)
+            layout.addWidget(self.status)
+            layout.addWidget(self.draft)
+            layout.addLayout(controls)
+            self.update_controls()
+
+            self.watch = C.QTimer(self, interval=80, timerType=C.Qt.PreciseTimer)
+            self.watch.timeout.connect(self.check)
+            self.watch.start()
+            self.notification = C.QSocketNotifier(control.fileno(), C.QSocketNotifier.Read, self)
+            self.notification.activated.connect(self.receive)
+            self.notification.setEnabled(True)
+
+        def valid(self):
+            if not self.closed and desktop.unlocked():
+                return True
+            self.close()
+            return False
+
+        def open(self, quiet=False):
+            if not self.valid():
+                return
+            self.setAttribute(C.Qt.WA_ShowWithoutActivating, quiet)
+            self.show()
+            if not quiet:
+                self.raise_()
+                self.activateWindow()
+
+        def receive(self):
+            try:
+                message = control.recv(64).decode("ascii")
+            except (OSError, UnicodeError):
+                return
+            self.command(message)
+
+        def command(self, message):
+            if not self.valid():
+                return
+            if message == "open":
+                self.open()
+            elif message == "toggle":
+                self.toggle_recording(True)
+            elif message == "insert":
+                self.insert()
+            elif message.startswith("hold ") and HOLD_TOKEN.fullmatch(message[5:]):
+                if desktop.held(message[5:]):
+                    self.prepare(hotkey=True, token=message[5:])
+
+        def toggle_recording(self, hotkey):
+            if self.voice.phase == "recording" or self.waiting:
+                self.stop()
+            else:
+                self.prepare(hotkey=hotkey)
+
+        def prepare(self, hotkey=False, token=None):
+            if not self.valid() or self.waiting or self.voice.phase:
+                return
+            if self.reviewing:
+                self.open()
+                return
+            self.target = None
+            model = C.QSettings("Kazeni", "Mission Control").value("kitsu/voice_model", "", type=str)
+            try:
+                if not Path(model).is_absolute():
+                    raise DictationError("Choose a local Whisper model in Kitsu’s voice settings.")
+                problem = voice_engine.recording_problem(model)
+                if problem:
+                    raise DictationError(problem)
+                source = microphone()
+            except DictationError as exc:
+                self.open()
+                self.status.setText(str(exc))
+                return
+            if hotkey:
+                self.remember_target()
+            if not self.valid() or (token and not desktop.held(token)):
+                return
+            self.token = token
+            self.waiting = (model, source, time.monotonic() + 1.0)
+            self.status.setText("Preparing microphone…")
+            self.open(quiet=hotkey)
+            self.update_controls()
+            self.check()
+
+        def remember_target(self):
+            try:
+                window = targets.active_editor(desktop.query)
+                if self.accessibility is None:
+                    self.accessibility = targets.Accessibility()
+                target = self.accessibility.document(window)
+                if targets.active_editor(desktop.query) == window:
+                    self.target = target
+            except targets.Unverified:
+                pass
+
+        def check(self):
+            if not self.valid():
+                return
+            if self.token and not desktop.held(self.token):
+                self.stop()
+            if self.waiting:
+                model, source, deadline = self.waiting
+                window = self.windowHandle()
+                if window and window.isExposed():
+                    self.waiting = None
+                    self.voice.source = source
+                    self.voice.record(model)
+                    self.update_controls()
+                elif time.monotonic() >= deadline:
+                    self.stop()
+            elif self.voice.phase == "recording":
+                window = self.windowHandle()
+                if not window or not window.isExposed():
+                    self.close()
+
+        def stop(self):
+            if not self.valid():
+                return
+            self.token = None
+            if self.waiting:
+                self.waiting = None
+                self.target = None
+                self.status.setText("No audio captured. Keep holding Talk while you speak.")
+                self.update_controls()
+            else:
+                self.voice.release()
+
+        def voice_status(self, note):
+            if self.closed or not note:
+                return
+            if note.startswith("Recording"):
+                note = "● Microphone on · Recording up to 15 seconds."
+            elif note.startswith("Finishing recording"):
+                note = "● Microphone on · Stopping…"
+            self.status.setText(note)
+
+        def recognized(self, transcript):
+            if not self.valid():
+                return
+            self.token = None
+            text = transcript.replace("\x00", "").strip()
+            if not text:
+                self.target = None
+                self.status.setText("No speech was recognized. Try speaking closer to the microphone.")
+                return
+            self.reviewing = True
+            self.draft.setPlainText(text)
+            if self.target:
+                self.status.setText("Review the draft. Return to the original Text Editor cursor "
+                                    "and press Super+Alt+D to insert, or choose Copy draft.")
+            else:
+                self.status.setText("Review the draft. Choose Copy draft to paste it yourself.")
+            self.open()
+
+        def update_controls(self, *_):
+            recording = self.voice.phase == "recording"
+            busy = bool(self.voice.phase or self.waiting)
+            draft = bool(self.draft.toPlainText())
+            self.toggle.setText("Stop" if recording or self.waiting else "Start")
+            self.toggle.setEnabled(recording or bool(self.waiting) or not (busy or self.reviewing))
+            # Disabling the pressed button would swallow its release.
+            self.talk.setEnabled(self.talk.isDown() or not (busy or self.reviewing))
+            self.draft.setReadOnly(busy or not self.reviewing)
+            self.copy.setEnabled(draft and not busy)
+            self.cancel.setText("Discard" if busy or self.reviewing else "Close")
+
+        def text(self):
+            value = self.draft.toPlainText()
+            if len(value.encode("utf-8")) > DRAFT_LIMIT or "\x00" in value:
+                self.status.setText("Shorten the draft to copy or insert it.")
+                return ""
+            return value if value.strip() else ""
+
+        def copy_draft(self):
+            if self.valid() and (text := self.text()):
+                G.QGuiApplication.clipboard().setText(text)
+                self.copied = True
+                self.status.setText("Copied. Keep this window open while you paste.")
+
+        def insert(self):
+            if not self.valid() or self.voice.phase or self.waiting or not (text := self.text()):
+                return
+            if self.target is None:
+                self.status.setText("No verified destination. Choose Copy draft to paste it yourself.")
+                return
+            try:
+                self.accessibility.verify(desktop.query, self.target)
+            except targets.Unverified:
+                self.status.setText("The original Text Editor cursor could not be verified. "
+                                    "Return to it or choose Copy draft.")
+                return
+            if not self.valid():
+                return
+            target, self.target = self.target, None
+            try:
+                if self.accessibility.insert(target, text):
+                    self.close()
+                    return
+            except targets.Unverified:
+                pass
+            self.status.setText("Insertion could not be confirmed. Check Text Editor before copying.")
+
+        def closeEvent(self, event):
+            self.closed = True
+            self.waiting = self.target = self.token = None
+            self.watch.stop()
+            self.notification.setEnabled(False)
+            self.voice.cancel()
+            for process in self.voice.findChildren(C.QProcess):
+                if process.state() != C.QProcess.NotRunning:
+                    process.waitForFinished(200)
+            self.draft.clear()
+            if self.accessibility:
+                self.accessibility.close()
+            clipboard = G.QGuiApplication.clipboard()
+            if self.copied and clipboard.ownsClipboard():
+                clipboard.clear()
+            super().closeEvent(event)
+            W.QApplication.quit()
+
+    return Review()
+
+
+def run_window(desktop, control, command):
+    from PySide6 import QtCore as C, QtWidgets as W
+
+    os.environ["QT_QPA_PLATFORM"] = "wayland"
+    app = W.QApplication([APP_ID])
+    app.setApplicationName("Desktop Dictation")
+    app.setDesktopFileName(APP_ID)
+    review = build_window(desktop, control)
+    share = Path("/usr/share/kazeni")
+    if (share / "kazeni.qss").is_file():
+        review.setStyleSheet((share / "kazeni.qss").read_text().replace("check.svg", str(share / "check.svg")) +
+                             "QWidget#dictation { background: #131a1c; }")
+    signal.signal(signal.SIGTERM, lambda *_: review.close())
+    signal.signal(signal.SIGINT, lambda *_: review.close())
+    def initial_command():
+        review.command(command)
+        if not review.isVisible():
+            review.close()
+
+    C.QTimer.singleShot(0, initial_command)
+    return app.exec()
+
+
+def forward(endpoint, command):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+        client.settimeout(0.05)
+        for _ in range(10):
+            try:
+                client.sendto(command.encode("ascii"), str(endpoint))
+                return
+            except (FileNotFoundError, ConnectionRefusedError):
+                time.sleep(0.025)
+
+
+def main(args):
+    command = " ".join(args) or "open"
+    if command not in ("open", "toggle", "insert") and not (
+            len(args) == 2 and args[0] == "hold" and HOLD_TOKEN.fullmatch(args[1])):
+        return 2
+    try:
+        disable_crash_dumps()
+        desktop = Desktop(*owner_runtime())
+        if not desktop.unlocked():
+            return 0
+        if command.startswith("hold ") and not desktop.held(args[1]):
+            return 0
+        endpoint = desktop.prefix.with_suffix(".sock")
+        lock_path = desktop.prefix.with_suffix(".lock")
+        with os.fdopen(os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                forward(endpoint, command)
+                return 0
+            if command == "insert":
+                return 0
+            endpoint.unlink(missing_ok=True)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+                control.bind(str(endpoint))
+                control.setblocking(False)
+                try:
+                    return run_window(desktop, control, command)
+                finally:
+                    endpoint.unlink(missing_ok=True)
+    except (DictationError, OSError, ImportError) as exc:
+        print(str(exc) if isinstance(exc, DictationError) else "Desktop dictation could not start.",
+              file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

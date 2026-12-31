@@ -147,6 +147,7 @@ CATALOG = [
     ("blender", "Blender", "Graphics", "3D modelling, animation and rendering."),
     ("darktable", "darktable", "Graphics", "Raw photo workflow and development."),
     ("mpv", "mpv", "Media", "Minimal, keyboard-driven video player."),
+    ("tesseract-data-eng", "English screenshot OCR", "Media", "Recognise text in edited screenshots locally with Tesseract."),
     ("vlc", "VLC", "Media", "Plays almost any audio or video format."),
     ("obs-studio", "OBS Studio", "Media", "Screen recording and live streaming."),
     ("audacity", "Audacity", "Media", "Multitrack audio recording and editing."),

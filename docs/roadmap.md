@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.57.0](#057--workspaces-and-everyday-controls) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. The later versions below are proposals. Their order can change after trials.
+**[0.58.0](#058--capture-and-voice) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals. Their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -147,13 +147,17 @@ The first is a desktop computer with an AMD graphics card. Laptop functions such
 
 ### 0.58 · Capture and voice
 
-**Proposed.** Extend [screenshots and recording](daily-use.md#screenshots) with a preview and editing tools. See the [Omarchy capture workflow](https://omarchy.org/manual/screenshots-recording/).
+**Published as source code.** [Review before sharing](daily-use.md#screenshots) keeps a screenshot in memory until you save or copy it. Crop, redact, annotate with arrows, text and numbered markers, or sample colours. [Window recording](daily-use.md#screen-recording) can use one selected playback stream. Sound remains off by default.
 
-- Annotate with arrows, text and numbered markers. Permanently remove redacted pixels from exports. Add scrolling captures, local text recognition and a colour picker.
-- Preview, trim and compress recordings. Offer a webcam overlay and audio from just the selected application. Explain the scope before recording and keep unrelated sound out when application capture is unavailable.
-- Extend [local dictation](command-centre.md) to text fields across the desktop.
+**First desktop trial.** We applied the changed files to an encrypted 0.57 installation in QEMU. The area shortcut and window and monitor reviews opened. Escape and lock discarded the review. Before export we found no new screenshot, clipboard image, history item or notification. After redacting a sample address, the saved and copied PNGs matched. The covered pixels were black and the PNG had no metadata.
 
-**Trial.** Record one covered window with two apps playing different sounds. Check the exported video and audio, inspect a redacted export for private content, and extract and dictate text without a network.
+The recorded window kept changing under a solid red cover. The decoded video showed only the target. Two players sent 440 Hz and 990 Hz tones to a virtual output. The selected 440 Hz tone was present without the second tone. Closing the selected player produced a warning and silence. Choosing a stream that closed before recording started produced no file.
+
+**More capture tools.** Join scrolling captures, recognise text locally with an optional Tesseract package, add a camera overlay to an isolated window, and export a trimmed MP4. [Desktop dictation](daily-use.md#desktop-dictation) uses Kitsu’s local Whisper model. Direct insertion requires a verified GNOME Text Editor document. Other apps use a reviewed copy. The [Omarchy capture workflow](https://omarchy.org/manual/screenshots-recording/) informed the design.
+
+**[Installed 0.58 trials](image-history.md#0580-development-image-31-december-2026).** We checked screenshot resolution across displays, trimmed a recording and tested dictation with internet access blocked. The encrypted upgrade and rollback passed, as did ten disposable desktops.
+
+**Hardware trials still open.** Physical microphones, webcams, displays and hardware encoders need testing on a PC.
 
 ### 0.59 · System reliability
 

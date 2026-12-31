@@ -1,4 +1,4 @@
-# Kazeni OS live desktop 0.57.0
+# Kazeni OS live desktop 0.58.0
 
 [Documentation](README.md) · [Install](install.md) · [Image history](image-history.md)
 
@@ -17,7 +17,7 @@ The [builder](../scripts/build-iso) pins the Arch container by digest. It brings
 
 | Output | Contents |
 | --- | --- |
-| `kazeni-0.57.0-x86_64.iso` | Read-only boot media |
+| `kazeni-0.58.0-x86_64.iso` | Read-only boot media |
 | `packages.txt` | Versions of all installed packages |
 | `SHA256SUMS` | Checksums for the ISO and package list |
 | `SHA256SUMS.sig`, `build-key.asc` | Detached signature and public development key |
@@ -38,7 +38,7 @@ Each builder generates a short-lived signing key. The private key stays in the d
 
 The build prints the fingerprint of its key at the end. You need it to [replace the image for virtual machines](package-source.md#the-image-for-virtual-machines) on an installed system.
 
-A key delivered alongside the image cannot establish who published it. There is [no production signing identity yet](release-key.md). The [reference manifest](../iso/manifest.x86_64) lists the expected 0.57.0 packages, including the QLogic firmware. Compare it with `diff -u iso/manifest.x86_64 out/packages.txt`. Two builds of the same day have the same packages of Arch, because they come from its archive. The images themselves still differ, for example in their build time.
+A key delivered alongside the image cannot establish who published it. There is [no production signing identity yet](release-key.md). The [reference manifest](../iso/manifest.x86_64) lists the expected 0.58.0 packages, including the QLogic firmware. Compare it with `diff -u iso/manifest.x86_64 out/packages.txt`. Two builds of the same day have the same packages of Arch, because they come from its archive. The images themselves still differ, for example in their build time.
 
 The desktop package build also downloads the archived [Adaptec firmware and licence](licensing.md#adaptec-sas-firmware). A failed download or SHA-256 mismatch stops the build.
 
@@ -61,7 +61,7 @@ scripts/build-iso --local-firmware /path/to/firmware
 `make doctor` checks these requirements too. You need Python 3.11 or later, QEMU 7.1 or later for x86-64, and OVMF firmware, which is a matching pair of a code file and a variables file. The launcher looks in `/usr/share/OVMF`, `/usr/share/edk2/x64`, `/usr/share/edk2-ovmf/x64` and `out/firmware` for `OVMF_CODE.fd` with `OVMF_VARS.fd`, or the same names with `_4M` or `.4m` before `.fd`. For other locations, export `OVMF_CODE` and `OVMF_VARS` with the paths to those two files. KVM access is recommended. Without it, QEMU emulates the processor, which is very slow.
 
 - `make live` opens a window on a graphical host. This needs QEMU's GTK support, which can be a separate package. Close the window to end the session.
-- `make boot-test` runs without a host display and ends by itself. It waits for the desktop, opens the launcher, two applications, the overview and the agent commands, and checks that the screen changes each time. It saves eleven pictures and two logs in a new `out/boot-*/` directory. That took one minute on a computer with 10 CPU threads. The pictures are PPM files, which most image viewers open. For a slow computer, run `python3 scripts/boot-test.py out/kazeni-0.57.0-x86_64.iso --output out/slow-test --timeout 600` with a fresh output directory.
+- `make boot-test` runs without a host display and ends by itself. It waits for the desktop, opens the launcher, two applications, the overview and the agent commands, and checks that the screen changes each time. It saves eleven pictures and two logs in a new `out/boot-*/` directory. That took one minute on a computer with 10 CPU threads. The pictures are PPM files, which most image viewers open. For a slow computer, run `python3 scripts/boot-test.py out/kazeni-0.58.0-x86_64.iso --output out/slow-test --timeout 600` with a fresh output directory.
 
 Both modes use a private copy of the firmware variables, 3 GiB of RAM, two virtual CPUs, virtio graphics, a read-only CD-ROM, no network adapter and no writable guest disk. The 3 GiB allocation covers this desktop check only. The planned 16 GB reference system still needs testing with concurrent agents.
 

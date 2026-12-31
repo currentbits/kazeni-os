@@ -1,0 +1,309 @@
+#!/usr/bin/python3 -I
+"""Review and trim a local Kazeni recording. Always export to a new MP4."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+# Maximum picture height, target video bitrate in kb/s.
+PRESETS = {'Compact · 720p': (720, 1400), 'Balanced · 1080p': (1080, 3600),
+           'Detailed · original size': (None, 8000)}
+AUDIO = 128
+INPUT = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', 'mov,matroska,webm']
+
+
+def probe(source):
+    if not source.is_file() or source.suffix.lower() not in ('.mp4', '.mkv'):
+        raise ValueError('Choose an MP4 or Matroska recording.')
+    result = subprocess.run(['ffprobe', '-v', 'error', *INPUT, '-show_entries',
+                             'format=duration:stream=codec_type', '-of', 'json', str(source)],
+                            check=True, capture_output=True, timeout=15)
+    data = json.loads(result.stdout)
+    duration = float(data['format']['duration'])
+    tracks = {track['codec_type'] for track in data['streams']}
+    if 'video' not in tracks or not 0.05 <= duration <= 24 * 3600:
+        raise ValueError('No usable video track or duration.')
+    return round(duration * 1000), 'audio' in tracks
+
+
+def estimate(length, preset, audio):
+    return length * (PRESETS[preset][1] + (AUDIO if audio else 0)) / (8 * 1024 ** 2)
+
+
+def command(source, draft, start, end, preset):
+    if not 0 <= start < end:
+        raise ValueError('The end must be after the start.')
+    height, rate = PRESETS[preset]
+    filters = ['pad=ceil(iw/2)*2:ceil(ih/2)*2']
+    if height:
+        filters.append(f"scale=-2:'min(ih,{height})'")
+    return ['ffmpeg', '-nostdin', '-v', 'error', '-n', *INPUT, '-ss', f'{start/1000:.3f}',
+            '-i', str(source), '-t', f'{(end-start)/1000:.3f}', '-map', '0:v:0', '-map', '0:a:0?',
+            '-map_metadata', '-1', '-map_chapters', '-1', '-vf', ','.join(filters),
+            '-c:v', 'libx264', '-threads:v', '3', '-preset', 'fast', '-pix_fmt', 'yuv420p',
+            '-b:v', f'{rate}k', '-c:a', 'aac', '-b:a', f'{AUDIO}k', '-movflags', '+faststart',
+            '-progress', 'pipe:1', str(draft)]
+
+
+def publish(source, draft):
+    # Never expose a partial export or overwrite another editor's output.
+    if not draft.stat().st_size:
+        raise OSError('The export is empty.')
+    draft.chmod(0o600)
+    with draft.open('rb') as stream:
+        os.fsync(stream.fileno())
+    for i in range(1, 1000):
+        suffix = '' if i == 1 else f' ({i})'
+        destination = source.with_name(f'{source.stem} · Edited{suffix}.mp4')
+        try:
+            os.link(draft, destination)
+        except FileExistsError:
+            continue
+        return destination
+    raise FileExistsError('Too many exports of this recording.')
+
+
+def clock(ms):
+    minutes, seconds = divmod(ms / 1000, 60)
+    return f'{int(minutes):02d}:{seconds:06.3f}'
+
+
+def main():
+    if not Path('/etc/kazeni-installed').is_file() or any(Path(p).exists() for p in (
+            '/dev/kazeni-task', '/dev/virtio-ports/org.kazeni.agent', '/run/archiso')):
+        return 1
+    from PySide6 import QtCore as C, QtGui as G, QtWidgets as W
+    app = W.QApplication.instance()
+    if app is None:
+        app = W.QApplication(['kazeni-video'])
+        app.setDesktopFileName('kazeni-video')
+    share = Path('/usr/share/kazeni')
+    if len(sys.argv) > 1:
+        name = sys.argv[1]
+    else:
+        folder = Path(C.QStandardPaths.writableLocation(C.QStandardPaths.MoviesLocation)) / 'Recordings'
+        name, _ = W.QFileDialog.getOpenFileName(None, 'Edit a recording', str(folder),
+                                                'Recordings (*.mp4 *.mkv)')
+        if not name:
+            return 0
+    source = Path(name).absolute()
+    try:
+        duration, audio = probe(source)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        W.QMessageBox.warning(None, 'Edit recording', 'Could not read the recording. Choose a finished MP4 or MKV.')
+        return 1
+
+    class Editor(W.QDialog):
+        def __init__(self):
+            super().__init__()
+            self.setWindowTitle('Edit recording')
+            self.resize(790, 640)
+            self.temp = None
+            self.player = C.QProcess(self)
+            self.encoder = C.QProcess(self)
+            self.encoder.readyReadStandardOutput.connect(self.progress)
+            self.encoder.finished.connect(self.export_finished)
+            self.frame = C.QProcess(self)
+            self.frame.finished.connect(self.show_frame)
+            self.seek = C.QTimer(self, singleShot=True, interval=140)
+            self.seek.timeout.connect(self.thumbnail)
+            self.position = 0
+            self.cancelled = False
+            layout = W.QVBoxLayout(self)
+            layout.setContentsMargins(22, 18, 22, 18)
+            layout.setSpacing(10)
+            def label(text):
+                return W.QLabel(text, textFormat=C.Qt.PlainText, wordWrap=True)
+            title = label(source.name)
+            font = title.font()
+            font.setBold(True)
+            font.setPointSizeF(15)
+            title.setFont(font)
+            layout.addWidget(title)
+            self.view = label('Loading preview…')
+            self.view.setAlignment(C.Qt.AlignCenter)
+            self.view.setStyleSheet('background:#10141a; color:white; border-radius:8px')
+            self.view.setMinimumSize(250, 140)
+            self.view.setSizePolicy(W.QSizePolicy.Ignored, W.QSizePolicy.Ignored)
+            self.picture = G.QPixmap()
+            layout.addWidget(self.view, 1)
+            self.controls = W.QWidget()
+            rows = W.QVBoxLayout(self.controls)
+            rows.setContentsMargins(0, 0, 0, 0)
+            layout.addWidget(self.controls)
+            self.bounds = []
+            for caption, value in [('Start', 0), ('End', duration)]:
+                row = W.QHBoxLayout()
+                rows.addLayout(row)
+                text = label(caption)
+                text.setMinimumWidth(55)
+                row.addWidget(text)
+                slider = W.QSlider(C.Qt.Horizontal)
+                slider.setAccessibleName(caption)
+                slider.setRange(0, duration)
+                slider.setValue(value)
+                row.addWidget(slider, 1)
+                spin = W.QDoubleSpinBox()
+                spin.setAccessibleName(caption + ' in seconds')
+                spin.setDecimals(3)
+                spin.setRange(0, duration / 1000)
+                spin.setSuffix(' s')
+                spin.setValue(value / 1000)
+                spin.setKeyboardTracking(False)
+                spin.valueChanged.connect(lambda t, s=slider: s.setValue(round(t * 1000)))
+                slider.valueChanged.connect(self.changed)
+                row.addWidget(spin)
+                self.bounds.append((slider, spin))
+            row = W.QHBoxLayout()
+            rows.addLayout(row)
+            self.play = W.QPushButton('Play selection')
+            self.play.clicked.connect(self.preview)
+            self.player.finished.connect(lambda: self.play.setText('Play selection'))
+            row.addWidget(self.play)
+            row.addStretch()
+            row.addWidget(label('Quality'))
+            self.preset = W.QComboBox()
+            self.preset.addItems(list(PRESETS))
+            self.preset.setCurrentIndex(1)
+            self.preset.currentIndexChanged.connect(self.changed)
+            row.addWidget(self.preset)
+            self.info = label('')
+            layout.addWidget(self.info)
+            self.status = label('A new MP4 will be saved beside the original.')
+            layout.addWidget(self.status)
+            row = W.QHBoxLayout()
+            layout.addLayout(row)
+            self.bar = W.QProgressBar()
+            self.bar.hide()
+            row.addWidget(self.bar, 1)
+            row.addStretch()
+            self.cancel = W.QPushButton('Close')
+            self.cancel.clicked.connect(self.reject)
+            row.addWidget(self.cancel)
+            self.export = W.QPushButton('Export MP4')
+            self.export.setObjectName('primary')
+            self.export.clicked.connect(self.start)
+            row.addWidget(self.export)
+            for button in (self.play, self.export, self.cancel):
+                button.setAutoDefault(False)
+            self.changed()
+
+        def changed(self):
+            (left, _), (right, _) = self.bounds
+            start, end = left.value(), right.value()
+            for slide, spin in self.bounds:
+                with C.QSignalBlocker(spin):
+                    spin.setValue(slide.value() / 1000)
+            self.position = max(0, end - 45) if self.sender() == right else start
+            self.seek.start()
+            self.length = end - start
+            valid = self.length >= 50
+            self.export.setEnabled(valid)
+            self.play.setEnabled(valid)
+            size = estimate(self.length, self.preset.currentText(), audio)
+            self.info.setText(f'{clock(start)}  –  {clock(end)}     ·     {clock(self.length)} selected'
+                              f'     ·     About {size:.1f} MiB' if valid else 'Select at least 0.05 seconds.')
+
+        def thumbnail(self):
+            if self.frame.state() != C.QProcess.NotRunning:
+                self.seek.start()
+                return
+            self.frame.start('ffmpeg', ['-nostdin', '-v', 'error', *INPUT, '-ss', str(self.position / 1000),
+                '-i', str(source), '-frames:v', '1', '-vf', 'scale=960:540:force_original_aspect_ratio=decrease',
+                '-f', 'image2pipe', '-c:v', 'png', 'pipe:1'])
+
+        def show_frame(self):
+            if self.picture.loadFromData(self.frame.readAllStandardOutput(), 'PNG'):
+                self.fit()
+            else:
+                self.view.setText('Frame unavailable. Use Play selection.')
+
+        def fit(self):
+            if not self.picture.isNull():
+                self.view.setPixmap(self.picture.scaled(self.view.size(), C.Qt.KeepAspectRatio,
+                                                        C.Qt.SmoothTransformation))
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.fit()
+
+        def preview(self):
+            if self.player.state() != C.QProcess.NotRunning:
+                self.player.kill()
+                return
+            start, end = (slider.value() / 1000 for slider, _ in self.bounds)
+            self.player.start('mpv', ['--no-config', '--load-scripts=no', '--no-ytdl', '--no-resume-playback',
+                f'--start={start}', f'--end={end}', '--', str(source)])
+            if self.player.waitForStarted(2000):
+                self.play.setText('Stop playback')
+            else:
+                self.status.setText('Install mpv to play the selection.')
+
+        def start(self):
+            try:
+                self.temp = tempfile.TemporaryDirectory(dir=source.parent, prefix='.kazeni-export-')
+            except OSError:
+                self.status.setText('Cannot write to the recording folder. Check permissions and free space.')
+                return
+            self.draft = Path(self.temp.name) / 'video.mp4'
+            args = command(source, self.draft, *(slider.value() for slider, _ in self.bounds),
+                           self.preset.currentText())
+            self.cancelled = False
+            self.controls.setEnabled(False)
+            self.export.setEnabled(False)
+            self.cancel.setText('Cancel export')
+            self.bar.setValue(0)
+            self.bar.show()
+            self.status.setText('Exporting a new copy…')
+            self.encoder.start(args[0], args[1:])
+            if not self.encoder.waitForStarted(2000):
+                self.export_finished(1)
+
+        def progress(self):
+            while self.encoder.canReadLine():
+                key, _, value = bytes(self.encoder.readLine()).strip().partition(b'=')
+                if key == b'out_time_us' and value.isdigit():
+                    self.bar.setValue(min(99, int(value) // (10 * self.length)))
+
+        def export_finished(self, code):
+            try:
+                if self.cancelled:
+                    self.status.setText('Export cancelled. Original unchanged.')
+                elif code:
+                    self.status.setText('Export failed. Check free space and the source recording. Original unchanged.')
+                else:
+                    self.status.setText('Saved ' + publish(source, self.draft).name)
+            except OSError:
+                self.status.setText('Could not save the export. Original unchanged.')
+            finally:
+                self.temp.cleanup()
+                self.temp = None
+                self.cancel.setText('Close')
+                self.controls.setEnabled(True)
+                self.export.setEnabled(True)
+                self.bar.hide()
+
+        def reject(self):
+            if self.temp:
+                self.cancelled = True
+                self.encoder.kill()
+                return
+            for process in (self.frame, self.player):
+                if process.state() != C.QProcess.NotRunning:
+                    process.kill()
+                    process.waitForFinished(2000)
+            super().reject()
+
+    editor = Editor()
+    if (share / 'kazeni.qss').is_file():
+        editor.setStyleSheet((share / 'kazeni.qss').read_text().replace('check.svg', str(share / 'check.svg')) +
+                             'QDialog, QDoubleSpinBox { background: #131a1c; }')
+    editor.exec()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

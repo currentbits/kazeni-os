@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Edit recording
+Exec=kazeni-video %f
+Icon=video-x-generic
+NoDisplay=true

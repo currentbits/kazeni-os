@@ -111,6 +111,21 @@ class AppearanceTests(unittest.TestCase):
             self.settings.write_text(state)
             self.assertEqual(appearance.selected_theme(), 'Wind')
 
+    def test_lock_invalidates_screenshot_reviews_even_if_shell_is_unavailable(self):
+        marker = self.runtime / 'kazeni-review-session'
+        os.mkfifo(marker)
+        with patch.dict(os.environ, XDG_RUNTIME_DIR=str(self.runtime)), \
+                patch.object(appearance.subprocess, 'run', side_effect=OSError):
+            appearance.notify_shell('lock')
+            self.assertTrue(marker.is_file())
+            self.assertEqual(marker.read_bytes(), b'locked')
+            appearance.notify_shell('unlock')
+            stamp = marker.read_bytes()
+            self.assertTrue(stamp.isdigit())
+            appearance.notify_shell('lock')
+            appearance.notify_shell('unlock')
+            self.assertNotEqual(marker.read_bytes(), stamp)
+
     def test_lock_does_not_wait_for_a_writer_on_a_settings_pipe(self):
         os.mkfifo(self.settings)
         output = subprocess.check_output(

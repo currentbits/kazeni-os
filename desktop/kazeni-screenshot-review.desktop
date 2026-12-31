@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Review screenshot
+Exec=kazeni-screenshot area --review
+Icon=camera-photo
+NoDisplay=true

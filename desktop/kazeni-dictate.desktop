@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Dictation
+Exec=kazeni-dictate
+Icon=audio-input-microphone
+NoDisplay=true

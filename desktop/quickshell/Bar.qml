@@ -236,6 +236,16 @@ PanelWindow {
             Layout.alignment: Qt.AlignVCenter
         }
 
+        KText {
+            visible: Recording.cameraActive || Recording.previewing
+            text: bar.compact ? "CAM" : Recording.cameraActive ? "Camera on" : "Camera preview"
+            Accessible.name: Recording.cameraActive ? "Camera on" : "Camera preview on"
+            color: Theme.accent
+            font.bold: true
+            font.pixelSize: bar.compact ? 11 : 13
+            Layout.alignment: Qt.AlignVCenter
+        }
+
         BarButton {
             padding: rightSide.buttonPadding
             visible: Recording.active

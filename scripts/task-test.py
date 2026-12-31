@@ -65,6 +65,21 @@ hyprctl -j layers | jq -e '
   [.. | objects | .namespace? | strings] |
   index("kazeni-bar") != null and index("kazeni-popup") == null and index("kazeni-dock") == null'
 if pgrep -x wl-paste; then exit 1; fi
+# The owner-only capture tools must refuse direct calls as well as stay out
+# of the launcher. A timeout or missing executable is a failure, too.
+refused() {
+    code=0
+    timeout 5 "$@" || code=$?
+    test "$code" = 1
+}
+refused kazeni-dictate toggle
+refused kazeni-record cameras
+refused kazeni-record audio-streams
+refused kazeni-video
+refused kazeni-screenshot screen --review
+for device in /dev/video* /dev/snd/pcm*C*c; do test ! -e "$device"; done
+test ! -d "$HOME/Videos/Recordings"
+test ! -S "$XDG_RUNTIME_DIR/kazeni-dictate-$WAYLAND_DISPLAY.sock"
 """)
     decide("deny", "ripgrep")
     decide("approve", "tree")

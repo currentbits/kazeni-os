@@ -12,7 +12,7 @@ Call the read-only MCP tool **kazeni_help** with the topic **index** for the ser
 
 ## Start a session
 
-Follow the [build guide](live.md) for the 0.57.0 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
+Follow the [build guide](live.md) for the 0.58.0 image. Use Linux x86-64 with KVM, Python 3.11+, Git, QEMU with PNG capture and OVMF. Run these commands from the Kazeni source checkout. Replace `/path/to/project` with the same trusted project path for every command.
 
 ```sh
 python3 -m kazeni --repo /path/to/project code --window --lease 900

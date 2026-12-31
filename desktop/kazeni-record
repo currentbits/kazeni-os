@@ -2,6 +2,7 @@
 """Record the installed Kazeni desktop or an isolated window."""
 
 import argparse
+from contextlib import contextmanager
 from datetime import datetime
 import fcntl
 import importlib.machinery
@@ -23,10 +24,10 @@ loader = importlib.machinery.SourceFileLoader('kazeni_screenshot', str(screensho
 screenshot = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(screenshot)
 
-window_path = Path(__file__).with_name('kazeni-window-capture.py')
-loader = importlib.machinery.SourceFileLoader('kazeni_window_capture', str(window_path))
-window_capture = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
-loader.exec_module(window_capture)
+window_capture = screenshot.helper('kazeni-window-capture')
+application_audio = screenshot.helper('kazeni-application-audio')
+camera = screenshot.helper('kazeni-camera')
+session_stamp = screenshot.helper('kazeni-screenshot-clipboard').session
 
 
 class RecordingError(Exception):
@@ -59,6 +60,26 @@ def locked(proc=Path('/proc')):
     return False
 
 
+def write_state(state, started, camera_active=False):
+    pending = state.with_suffix('.tmp')
+    try:
+        pending.write_text(json.dumps({'pid': os.getpid(), 'started': started, 'camera': camera_active}))
+        pending.replace(state)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+@contextmanager
+def recording_lease(path):
+    with (path / 'kazeni-record.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+        else:
+            yield True
+
+
 def target(mode):
     if mode == 'area':
         area = screenshot.choose_area()
@@ -74,6 +95,8 @@ def target(mode):
 def audio_source(mode):
     if mode == 'none':
         return []
+    if mode not in ('system', 'microphone'):
+        raise RecordingError('Unknown recording sound source.')
     kind = 'sink' if mode == 'system' else 'source'
     result = screenshot.run('pactl', f'get-default-{kind}', timeout=5)
     source = result.stdout.decode(errors='replace').strip()
@@ -157,8 +180,8 @@ def capture(control, state, clip, audio, draft):
             raise RecordingError('Unlock the screen first.')
         with subprocess.Popen([*command, *clip, *audio, *codec], stdin=subprocess.DEVNULL,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
-            state.write_text(json.dumps({'pid': os.getpid(), 'started': int(time.time())}))
             try:
+                write_state(state, int(time.time()))
                 requested = False
                 while process.poll() is None:
                     try:
@@ -183,7 +206,7 @@ def capture(control, state, clip, audio, draft):
         return
 
 
-def window_encoder(draft, audio, width, height):
+def window_encoder(draft, audio, width, height, app_audio_fd=None):
     width, height = width + width % 2, height + height % 2
     scaled_width = f'max(2,2*trunc(min({width},{height}*iw/ih)/2))'
     scaled_height = f'max(2,2*trunc(min({height},{width}*ih/iw)/2))'
@@ -194,14 +217,19 @@ def window_encoder(draft, audio, width, height):
     command = ['ffmpeg', '-v', 'error', '-nostdin', '-y', '-probesize', '32', '-analyzeduration', '1',
                '-use_wallclock_as_timestamps', '1',
                '-f', 'image2pipe', '-framerate', '30', '-threads:v', '1', '-c:v', 'bmp', '-i', 'pipe:0']
-    if audio:
+    if app_audio_fd is not None:
+        command += ['-probesize', '32', '-analyzeduration', '1', '-f', 's16le', '-ar', str(application_audio.RATE),
+                    '-ac', str(application_audio.CHANNELS), '-i', f'pipe:{app_audio_fd}',
+                    '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-af', 'apad', '-shortest']
+    elif audio:
         source = audio[0].removeprefix('--audio=')
         command += ['-f', 'pulse', '-i', source, '-map', '0:v:0', '-map', '1:a:0', '-c:a', 'aac', '-shortest']
     command += ['-filter_threads', '2', '-vf', fit, '-c:v', 'libx264', '-threads:v', '4',
                 '-pix_fmt', 'yuv420p', '-preset', 'veryfast',
                 '-tune', 'zerolatency', '-g', '60', '-crf', '23', '-cluster_time_limit', '1000',
                 '-flush_packets', '1', '-f', 'matroska', str(draft)]
-    return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, bufsize=0)
+    return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, bufsize=0,
+                            pass_fds=() if app_audio_fd is None else (app_audio_fd,))
 
 
 def write_picture(pipe, header, pixels, cancelled=None):
@@ -222,29 +250,50 @@ def write_picture(pipe, header, pixels, cancelled=None):
                 continue
 
 
-def capture_window(control, state, path, sound, draft):
+def capture_window(control, state, path, sound, draft, audio_stream=None, camera_token=None, position=None):
     control.setblocking(False)
     process = None
     written = 0
     check_lock = 0
+    stopped = False
+    session = session_stamp(path)
+    app_audio = application_audio.Capture(audio_stream) if sound == 'application' else None
+    webcam = camera.Capture() if camera_token else None
+    overlay = None
+    warned = False
 
     def cancelled():
-        nonlocal check_lock
+        nonlocal check_lock, stopped
+        if stopped:
+            return True
         try:
             if control.recv(16) == b'stop':
+                stopped = True
                 return True
         except BlockingIOError:
             pass
+        if session is None or session != session_stamp(path):
+            stopped = True
+            return True
         now = time.monotonic()
         if now >= check_lock:
             check_lock = now + 0.10
-            return locked()
-        return False
+            stopped = locked()
+        return stopped
 
     try:
         with window_capture.open_window(path, os.environ['WAYLAND_DISPLAY'], cancelled) as window:
-            audio = audio_source(sound)
-            state.write_text(json.dumps({'pid': os.getpid(), 'started': int(time.time())}))
+            audio = [] if app_audio else audio_source(sound)
+            started = int(time.time())
+            write_state(state, started, webcam is not None)
+            if webcam:
+                def camera_cancelled():
+                    # Keep processing toplevel close events during camera startup.
+                    window.poll(0)
+                    return cancelled()
+
+                if not webcam.start(camera_token, camera_cancelled):
+                    return
             first_picture_deadline = time.monotonic() + 5
             tick = time.monotonic()
             latest = None
@@ -253,11 +302,26 @@ def capture_window(control, state, path, sound, draft):
                 picture = window.picture()
                 if picture:
                     (width, height, format_id), pixels = picture
-                    latest = window_capture.bmp_header(width, height, format_id), pixels
+                    latest = picture
                     if process is None:
-                        process = window_encoder(draft, audio, width, height)
+                        if webcam:
+                            overlay = camera.Overlay(width, height, position)
+                        if app_audio:
+                            if not app_audio.start(cancelled):
+                                break
+                            process = window_encoder(draft, audio, width, height, app_audio.reader)
+                            app_audio.relay()
+                        else:
+                            process = window_encoder(draft, audio, width, height)
                         os.set_blocking(process.stdin.fileno(), False)
                         tick = time.monotonic()
+                if app_audio and app_audio.lost and not warned:
+                    warned = True
+                    print(application_audio.LOST, file=sys.stderr)
+                    try:
+                        notify(application_audio.LOST, timeout=1)
+                    except (screenshot.ScreenshotError, subprocess.TimeoutExpired):
+                        pass
                 now = time.monotonic()
                 if latest is None:
                     window.request()
@@ -269,7 +333,27 @@ def capture_window(control, state, path, sound, draft):
                         break
                     # At most one new copy per video frame, even on high-refresh displays.
                     window.request()
-                    write_picture(process.stdin, *latest, cancelled)
+                    frame = webcam.current() if webcam else None
+                    if webcam and frame is None:
+                        if not written:
+                            raise camera.CameraError('The selected camera disconnected before recording started.')
+                        webcam.close()
+                        webcam = None
+                        write_state(state, started)
+                        print(camera.LOST, file=sys.stderr)
+                        try:
+                            notify(camera.LOST, timeout=1)
+                        except (screenshot.ScreenshotError, subprocess.TimeoutExpired):
+                            pass
+                    if overlay:
+                        header = window_capture.bmp_header(overlay.width, overlay.height, 1)
+                        pixels = overlay.compose(latest, frame)
+                    else:
+                        (width, height, format_id), pixels = latest
+                        header = window_capture.bmp_header(width, height, format_id)
+                    if cancelled():
+                        break
+                    write_picture(process.stdin, header, pixels, cancelled)
                     written += 1
                     tick = max(tick + 1 / 30, now)
     except window_capture.CaptureEnded:
@@ -281,6 +365,11 @@ def capture_window(control, state, path, sound, draft):
     finally:
         if process is not None:
             process.stdin.close()
+        if webcam:
+            webcam.close()
+        if app_audio:
+            app_audio.close()
+        if process is not None:
             try:
                 process.wait(timeout=3)
             except subprocess.TimeoutExpired:
@@ -295,13 +384,17 @@ def capture_window(control, state, path, sound, draft):
             draft.unlink(missing_ok=True)
 
 
-def record(mode, sound, path):
+def record(mode, sound, path, audio_stream=None, camera_token=None, position=None):
+    if sound == 'application' and (mode != 'window' or not audio_stream):
+        raise RecordingError('Choose a playback stream for an isolated window recording.')
+    if camera_token and mode != 'window':
+        raise RecordingError('Camera overlays are available for isolated window recordings.')
+    if camera_token and position is None:
+        position = camera.placement('1,1,0.28')
     endpoint = path / 'kazeni-record.sock'
     state = path / 'kazeni-record.json'
-    with (path / 'kazeni-record.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    with recording_lease(path) as acquired:
+        if not acquired:
             return None
         if locked():
             raise RecordingError('Unlock the screen first.')
@@ -317,7 +410,7 @@ def record(mode, sound, path):
                 control.bind(str(endpoint))
                 control.settimeout(0.15)
                 if mode == 'window':
-                    capture_window(control, state, path, sound, draft)
+                    capture_window(control, state, path, sound, draft, audio_stream, camera_token, position)
                 else:
                     capture(control, state, clip, audio, draft)
         finally:
@@ -329,31 +422,79 @@ def record(mode, sound, path):
         return finish(draft)
 
 
-def notify(text, file=None):
+def notify(text, file=None, timeout=None):
     command = ['notify-send', '--app-name=Recordings', '--hint=boolean:x-kazeni-banner:true']
     if file:
-        command += ['--action=open=Open', '--action=folder=Show in folder', '--expire-time=600000']
-    result = screenshot.run(*command, '--', text, file.name if file else '')
+        command += ['--action=open=Open', '--action=edit=Edit',
+                    '--action=folder=Show in folder', '--expire-time=600000']
+    result = screenshot.run(*command, '--', text, file.name if file else '', timeout=timeout)
     action = result.stdout.decode(errors='replace').strip()
-    if file and action in ('open', 'folder'):
+    if file and action == 'edit':
+        try:
+            subprocess.Popen(['kazeni-video', str(file)], start_new_session=True)
+        except OSError as exc:
+            print(exc, file=sys.stderr)
+            notify('Could not open the saved recording in the video editor.')
+    elif file and action in ('open', 'folder'):
         subprocess.Popen(['xdg-open', str(file if action == 'open' else file.parent)], start_new_session=True)
+
+
+def camera_preview(path, token):
+    stopped = False
+    session = session_stamp(path)
+
+    def stop_preview(*_):
+        nonlocal stopped
+        stopped = True
+
+    def cancelled():
+        return stopped or session is None or session != session_stamp(path) or locked()
+
+    # Keep a camera preview out of area or monitor recordings started by a shortcut.
+    with recording_lease(path) as acquired:
+        if not acquired:
+            raise camera.CameraError('Stop recording before opening a camera preview.')
+        signal.signal(signal.SIGTERM, stop_preview)
+        signal.signal(signal.SIGINT, stop_preview)
+        webcam = camera.Capture()
+        try:
+            if webcam.start(token, cancelled):
+                camera.preview(webcam, sys.stdout.fileno(), cancelled)
+        finally:
+            webcam.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('area', 'window', 'screen', 'toggle', 'stop', 'status'))
-    parser.add_argument('--audio', choices=('none', 'system', 'microphone'), default='none')
+    parser.add_argument('action', choices=('area', 'window', 'screen', 'toggle', 'stop', 'status', 'audio-streams',
+                                           'cameras', 'camera-preview'))
+    parser.add_argument('--audio', choices=('none', 'system', 'microphone', 'application'), default='none')
+    parser.add_argument('--audio-stream')
+    parser.add_argument('--camera', help='use the exact camera ID reported by the cameras action')
+    parser.add_argument('--camera-overlay', help='horizontal,vertical,size as fractions')
+    parser.add_argument('--json', action='store_true', help='include camera state in status output')
     args = parser.parse_args()
     if not desktop():
         return 1
     try:
         path = runtime()
         endpoint = path / 'kazeni-record.sock'
+        if args.action == 'audio-streams':
+            print(json.dumps(application_audio.streams()))
+            return 0
+        if args.action == 'cameras':
+            print(json.dumps(camera.devices()))
+            return 0
+        if args.action == 'camera-preview':
+            if not args.camera:
+                raise camera.CameraError('Choose a camera from the list.')
+            camera_preview(path, args.camera)
+            return 0
         if args.action == 'status':
             try:
                 state = json.loads((path / 'kazeni-record.json').read_text())
                 if (Path('/proc') / str(int(state['pid'])) / 'cmdline').read_bytes().find(b'kazeni-record') >= 0:
-                    print(state['started'])
+                    print(json.dumps(state) if args.json else state['started'])
             except (OSError, ValueError, KeyError):
                 pass
             return 0
@@ -361,12 +502,16 @@ def main():
             return 0
         if args.action == 'stop':
             return 0
-        file = record('area' if args.action == 'toggle' else args.action, args.audio, path)
+        position = camera.placement(args.camera_overlay) if args.camera_overlay is not None else None
+        file = record('area' if args.action == 'toggle' else args.action, args.audio, path, args.audio_stream,
+                      args.camera, position)
         if file:
             notify('Recording saved' if file.suffix == '.mp4' else 'Recording kept as Matroska', file)
-    except (RecordingError, screenshot.ScreenshotError, window_capture.CaptureError, OSError, subprocess.TimeoutExpired) as exc:
+    except (RecordingError, screenshot.ScreenshotError, window_capture.CaptureError, camera.CameraError,
+            application_audio.ApplicationAudioError, ImportError, OSError, subprocess.TimeoutExpired) as exc:
         print(exc, file=sys.stderr)
-        notify(f'Could not record. {exc}')
+        if args.action not in ('audio-streams', 'cameras', 'camera-preview'):
+            notify(f'Could not record. {exc}')
         return 1
     return 0
 

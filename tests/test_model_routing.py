@@ -1,6 +1,7 @@
 """Verify metadata-only shared model routing on pinned loopback peers."""
 import argparse
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import gc
 from io import StringIO
 import json
 import os
@@ -142,8 +143,14 @@ class RoutingProtocol(ModelsFixture):
 class RoutingDialog(ModelsFixture):
     @classmethod
     def setUpClass(cls):
+        from PySide6.QtCore import QEvent
+
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         cls.app = application()
+        # Dispose of earlier dialogs and their signal cycles on the GUI thread.
+        # Collecting them inside a routing probe can deadlock Qt's animation cleanup.
+        cls.app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        gc.collect()
 
     def test_comparison_is_opt_in_and_review_preserves_the_pinned_worker(self):
         from PySide6.QtCore import Qt
@@ -151,6 +158,7 @@ class RoutingDialog(ModelsFixture):
         self.serve_worker()
         shared_model.grant(self.worker, "laptop", MODEL)
         dialog = ModelManager(None, self.controller)
+        self.addCleanup(dialog.deleteLater)
         self.addCleanup(dialog.close)
         dialog.show()
         with patch("kazeni.shared_model.peers.call", wraps=peers.call) as call:

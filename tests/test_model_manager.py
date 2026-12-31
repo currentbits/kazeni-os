@@ -104,6 +104,7 @@ class ModelManagerTests(ModelsFixture):
 
     def manager(self, mission):
         dialog = ModelManager(None, mission)
+        self.addCleanup(dialog.deleteLater)
         self.addCleanup(dialog.close)
         dialog.show()
         self.app.processEvents()

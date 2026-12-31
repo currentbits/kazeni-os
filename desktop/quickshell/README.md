@@ -67,5 +67,6 @@ Layer namespaces for `layerrule`: `kazeni-wallpaper`, `kazeni-kitsu`, `kazeni-ba
 - `quickshell` built with Hyprland, Wayland layer-shell, PipeWire, notifications and UPower support (the Arch package is).
 - `qt6-imageformats` to decode the WebP assets.
 - `wl-clipboard` and `jq` for the clipboard history, `hyprsunset` for night light, `brightnessctl` for the backlight and `kazeni-screenshot` with `grim`, `slurp` and `libnotify` for screenshots. Without one of them only that feature is missing.
+- Screenshot review uses PySide6. Isolated screenshots and recordings share `kazeni-window-capture.py`. Application sound uses `pw-dump` and `pw-record` with the window recorder and FFmpeg.
 - `foot` and `thunar` for the built-in actions. The Manrope font is optional; another font is used if it is missing.
 - Assets in `/usr/share/kazeni/assets/`: `wind.webp`, `orbit.webp`, `porcelain.webp` and `fox.webp` (a 2×2 sheet: alert, asleep, happy, curious). Set `KAZENI_ASSETS=/path` to use another directory during development.

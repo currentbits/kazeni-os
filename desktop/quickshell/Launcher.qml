@@ -200,7 +200,31 @@ Rectangle {
                 hiddenInAll: mode !== "area",
                 run: () => Kazeni.screenshot(mode)
             });
-        if (Recording.available)
+        if (!Host.agentGuest)
+            list.push({
+                category: "Tools",
+                title: "Review before sharing",
+                sub: "Edit a screenshot before saving or copying",
+                glyph: "image",
+                keywords: "screenshot private redact capture area window monitor",
+                run: () => Kazeni.reopen("review")
+            });
+        if (Recording.available) {
+            list.push({
+                category: "Tools",
+                title: "Dictate text",
+                sub: "Review a local voice draft",
+                glyph: "microphone",
+                keywords: "offline speech dictation microphone voice typing whisper",
+                run: () => Kazeni.run(["kazeni-dictate"])
+            }, {
+                category: "Tools",
+                title: "Edit recording",
+                sub: "Trim a clip and export a smaller copy",
+                glyph: "image",
+                keywords: "video playback compress mp4 trim",
+                run: () => Kazeni.run(["kazeni-video"])
+            });
             list.push({
                 category: "Tools",
                 title: Recording.active ? "Stop recording" : "Record screen",
@@ -209,6 +233,7 @@ Rectangle {
                 keywords: "recording video capture area window monitor system sound microphone",
                 run: () => Recording.active ? Recording.stop() : Kazeni.reopen("record")
             });
+        }
         for (const drive of Drives.list) {
             const id = drive.id;
             list.push({
