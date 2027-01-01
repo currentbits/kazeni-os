@@ -8,9 +8,9 @@ sudo kazeni-update
 
 The updater first fetches the package lists beside the ones in use and checks them. If no updates are waiting, it stops there and makes no checkpoint. With a [package source](package-source.md), it also fetches and [checks](package-source.md#what-is-checked) the newest release and its packages. If one of these is refused or cannot be reached, it says why and changes nothing. Every configured repository must require trusted package signatures.
 
-It then checks that you booted the main Btrfs system and mounted the EFI system partition at `/boot`. It checks for a running package transaction and free space, takes a writable snapshot of the system, copies the kernel and initramfs to the EFI partition, and publishes a dated systemd-boot recovery entry. It then upgrades all packages in one interactive pacman transaction. Reboot after a successful upgrade. The updater needs at least 2 GiB free on the Btrfs filesystem and space for the copied boot files and a boot partition reserve. Very large upgrades can still need more space.
+It then checks that you booted the main Btrfs system and mounted the EFI system partition at `/boot`. It checks for a running package transaction and free space, takes a writable snapshot of the system, copies the kernel and initramfs to the EFI partition, and publishes a dated systemd-boot recovery entry. It upgrades all packages in one pacman transaction. The 0.59 updater asks you to review [signed updates](package-source.md#add-the-source-to-an-installed-computer) before it creates the checkpoint. Reboot after a successful upgrade. The updater needs at least 2 GiB free on the Btrfs filesystem and space for the copied boot files and a boot partition reserve. Very large upgrades can still need more space.
 
-Packages of Arch and [Kazeni's own packages](package-source.md) are upgraded together, in one transaction. **There is no public source for Kazeni's packages yet.** Without one, the updater says that Kazeni itself is not updated and upgrades the packages of Arch to the newest ones. You can [build a source yourself](package-source.md#build-a-source). With a source, both move to a [tested set](package-source.md#the-tested-set), and the first update can also go back to older packages of Arch. The updater says so before pacman asks. Quickshell, which draws the desktop, depends on the exact version of Qt. [Quickshell and Qt](package-source.md#quickshell-and-qt) explains what the updater does about that.
+Packages of Arch and [Kazeni's own packages](package-source.md) are upgraded together, in one transaction. **There is no public source for Kazeni's packages yet.** Without one, the updater says that Kazeni itself is not updated and upgrades the packages of Arch to the newest ones. You can [build a source yourself](package-source.md#build-a-source). With a source, both move to a [tested set](package-source.md#the-tested-set), and the first update can also go back to older packages of Arch. Review the proposed downgrades before confirming. Quickshell, which draws the desktop, depends on the exact version of Qt. [Quickshell and Qt](package-source.md#quickshell-and-qt) explains what the updater does about that.
 
 ```sh
 kazeni-update status        # versions, package source and virtual machine image
@@ -109,9 +109,42 @@ Each run creates a dated recovery point. Recovery points retain changed filesyst
 
 In a disposable installed VM, use `sudo kazeni-update --checkpoint-only` to exercise recovery independently of mirror availability. Create a file in `/etc` before the checkpoint and another afterward, then boot the recovery entry. Verify that only the first file exists and that `findmnt -no FSROOT /` identifies the selected recovery subvolume. Files created in `/home` after the checkpoint should still be present.
 
+### Restore and undo in Settings
+
+These controls are available on a system that already included them when its checkpoint was created. A checkpoint made before upgrading from 0.58 still runs the older desktop. Use the [manual instructions](#make-a-recovery-system-the-main-one) there.
+
+1. Boot the dated **Kazeni recovery** entry and verify that the desktop works. To leave without restoring, restart and choose **Kazeni OS**.
+2. Open **System settings → Updates & recovery → Check recovery status**. Authenticate as an administrator. Check the date and available space on both the system and EFI partitions.
+3. Choose **Make this system permanent** and review the confirmation. Packages, system settings and files under `/var` will come from the running checkpoint. Files under `/home` stay current. Save your work, confirm and wait for completion.
+4. Restart and select **Kazeni OS**. To return to the saved main system, check recovery status again and choose **Undo restore**. Confirm and restart once more.
+
+Kazeni saves the previous system even if it detects an incomplete package change or mismatched boot files. In that case it withholds **Undo restore** and reports the need for repair. The checks cannot guarantee that every saved system will start. Keep a separate backup.
+
+If a change stops partway through, check recovery status again. Follow the instruction to boot the named checkpoint if needed, then select **Finish interrupted restore** or **Finish interrupted undo**. Leave the recovery entry, saved roots and boot files in place. Do not mix the manual steps below with an unfinished operation.
+
+The same helper works in a terminal. Run `sudo kazeni-recovery status` to see the available action. Pass the exact non-null value of `restore` to `sudo kazeni-recovery restore ID`, or of `undo` to `sudo kazeni-recovery undo ID`. These commands apply the change directly. A successful command still requires a restart.
+
+The helper retains system subvolumes named `@kazeni-previous-…` or `@kazeni-restored-…` and keeps boot files and progress records under `/boot/kazeni-recovery-actions/`. Only the latest restore has an undo action. Older saved systems can still take space. The cleanup instructions for `@broken` apply only to the manual method.
+
+### Manage checkpoints in Settings
+
+On an installed system, open **Settings → Updates & recovery → List checkpoints** and enter your account password. Select a checkpoint to see its date, version when available, boot file size and any reason Kazeni protects it. The list also shows free space on the system and EFI partitions.
+
+Btrfs snapshots share data. Adding up the files in a snapshot would overstate what you could recover. Kazeni uses existing [full quota accounting](https://btrfs.readthedocs.io/en/latest/btrfs-quota.html) when it reports consistent figures. It leaves quota settings alone. **Unavailable** means Kazeni has no reliable estimate of the space used exclusively by that checkpoint. The EFI figure covers its boot files. Actual free space can change after removal as Btrfs finishes freeing blocks.
+
+1. Select an older checkpoint and choose **Review removal…**. Check the date and reference. **Cancel** is the default.
+2. Choose **Remove checkpoint** and authenticate to permanently remove its boot menu entry, EFI files and Btrfs snapshot. This leaves `/home` and the systems saved by restore and undo in place.
+3. Choose **List checkpoints** again to check the result. If removal stopped partway through, Kazeni offers to finish it only when the remaining files match the recorded operation. Leave unverifiable or incomplete checkpoints in place for inspection.
+
+Kazeni protects the running checkpoint, the newest checkpoint that passes verification and the checkpoint needed for undo. Updates and unfinished recovery operations can also prevent removal. If the selection changed, review a fresh list before trying again.
+
+In a terminal, `sudo kazeni-recovery list` returns JSON. Only rows with a non-null `token` are eligible. After reviewing the row, pass its exact `id` and `token` to `sudo kazeni-recovery remove ID TOKEN`. The command rechecks the selection and removes it without another prompt.
+
+To rehearse with an image that includes these controls, use the [installation trial prerequisites](install.md#rehearse-on-a-disposable-disk) and run `python3 scripts/checkpoint-test.py IMAGE.iso --output out/checkpoint-trial` with a new output directory. The script installs to a disposable encrypted disk, tests a stale selection, simulates a failure after the menu entry is removed, restarts, finishes cleanup and boots the surviving checkpoint. Screenshots and reports stay in the output directory.
+
 ### Make a recovery system the main one
 
-Do this if the main system does not start any more. The recovery system becomes a new main system. The old one stays on the disk under another name.
+Use these manual steps on an older system if the main system does not start any more. The recovery system becomes a new main system. The old one stays on the disk under another name.
 
 - `/home` stays as it is.
 - Everything else goes back to the time of the recovery point: packages, settings in `/etc` and data in `/var`.
@@ -146,6 +179,8 @@ Do this if the main system does not start any more. The recovery system becomes 
 These steps do not change the recovery system itself. If something goes wrong, you can start it again. Run `umount /mnt` before you try the steps once more. If `mv` reports that `/mnt/@broken` is not empty, you did this once before. Then [remove the old system](#remove-what-you-no-longer-need) first.
 
 ### Remove what you no longer need
+
+Use [Settings](#manage-checkpoints-in-settings) when available. The manual steps below are for older systems and bypass the checks for protected checkpoints. Never use them during an unfinished recovery operation.
 
 Kazeni never removes a recovery point by itself. Each one takes space on `/boot`. When too little is left, the updater says so and changes nothing. Then remove the oldest points. Keep at least the newest one, and never remove the one that is running.
 

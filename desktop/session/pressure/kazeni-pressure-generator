@@ -1,0 +1,14 @@
+#!/bin/sh
+# Install the policy in this boot's system manager only.
+set -eu
+
+[ -f /etc/kazeni-installed ] || exit 0
+for path in /run/archiso /dev/kazeni-task /dev/virtio-ports/org.kazeni.agent; do
+    [ ! -e "$path" ] || exit 0
+done
+
+mkdir -p "$3/user.slice.d" "$3/multi-user.target.wants"
+# Use the late generator directory so an administrator can override the policy.
+# The drop-in's name also allows a same-name /etc override.
+ln -sf /usr/lib/kazeni/pressure/40-kazeni-pressure.conf "$3/user.slice.d/"
+ln -sf /usr/lib/systemd/system/kazeni-zram.service "$3/multi-user.target.wants/"

@@ -487,6 +487,10 @@ def update_lock():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RegionError('A Kazeni update is in progress. Try again when it finishes.') from exc
+        # A restore can switch the boot images while the old root is still mounted.
+        if ((IMAGE.parent / 'kazeni-recovery-actions/pending.json').exists()
+                or (UPDATE_LOCK.parent / 'kazeni-recovery-restart').exists()):
+            raise RegionError('Finish recovery and restart into Kazeni before changing the keyboard or region.')
         yield
 
 

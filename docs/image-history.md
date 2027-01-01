@@ -8,6 +8,48 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.59.0 development image, 1 January 2027
+
+### Rebuilt candidate
+
+The current x86-64 image comes from `664f05a`. Its 2,139,123,712 bytes have SHA-256 `bc29df90514b978969da578c78720cb61a11c0e23700f80cb0a8a37de1e41376`. Both images have the same package names and versions. Use the ISO digest to distinguish them. We verified the signature, both checksums, the package manifest, the private staging inventory and the source, history and image checks. The licence inventory still flags iana-etc and licenses as missing licence declarations. The image and package source are private trial builds.
+
+The first candidate tried to inherit a systemd user slice from the login session. That produced an invalid slice name and stopped compute children from launching there. The rebuild inherits only a real slice below the user manager. We tested the change on an overlay of the first installation before rebuilding. The separate job limits took effect, and a deliberately undersized memory threshold slowed allocation enough to time out that trial.
+
+The portal build reported a fakeroot error during packaging. We compared the four shared packages with the independent signed build. All 751 payload entries matched, including contents, link targets, types, ownership and permission bits. Package metadata and signatures were excluded from that comparison.
+
+The rebuilt live image booted under UEFI. A fresh encrypted installation unlocked and booted independently. The [hardware report](hardware.md#0590-virtual-hardware) records the kernel, network, checkpoint and installed desktop settings.
+
+We stopped QEMU during a pacman post-install script on a disposable encrypted disk. We booted the checkpoint and made it permanent in Settings. After restart the system marker had its earlier value and the document still held the latest changes. Settings identified the incomplete previous system and withheld Undo.
+
+On a healthy copy, Settings restored the checkpoint and offered Undo after restart. We chose Undo and restarted again. The newer system marker returned and the latest document survived both changes. The first attempts at these two tests on the earlier candidate stopped when the test helper could not identify the encrypted disk's parent. We corrected the helper and repeated both tests on the rebuild.
+
+Mission Control returned a reviewable patch without changing the owner's uncommitted file. Windows Server 2022 and Linux completed a CI workflow. [Ten consecutive desktops and three paired trials](reliability.md#candidate-trials--1-january-2027) passed. Under load every keystroke appeared, typing p95 stayed below 150 ms in all three runs and queued work resumed automatically. The [separate memory overrun](desktop-pressure.md#overrunning-one-worker) killed the oversized worker while the desktop survived.
+
+### First candidate
+
+The first x86-64 candidate came from `5be6b10` and the Arch archive of 10 December 2026. Its 2,139,123,712 bytes have SHA-256 `6e76209be7c5ac420354fd5b20b86573f8eba3ee5163e06c527202b4032eb0c0`. We verified the signed checksum list and both file hashes. The 658-package [manifest](../iso/manifest.x86_64) changes the versions of the three Kazeni packages and adds power-profiles-daemon 0.30-1. The source, history and image checks passed, including 102,839 files on the image. The signing identities were disposable test keys.
+
+The Adaptec download returned HTTP 429. The builder used the fallback source RPM and verified the archive, licence and firmware hashes. The optional wd719x and Renesas files were absent. During the build, Glycin reported that Bubblewrap was unavailable in the container. This warning concerns image creation. The build used the pinned dependencies and copied to RAM without pv.
+
+The matching private test repository passed signature and inventory checks, including source archives. Staging refused a wrong key, a repeated release, an incomplete upload and a corrupted source archive. A later test release revoked the previous signing subkey. Replaying the old release then failed. We also rehearsed missed key rotation with `scripts/rehearse-release-key.py`. No package source was published.
+
+The live UEFI boot trial captured the desktop, launcher, applications and tiling changes. Live mode left the installed-system pressure settings off. A fresh encrypted installation completed in QEMU. The [hardware report](hardware.md#0590-virtual-hardware) covers power, displays and the Windows layout preview.
+
+On a separate fresh encrypted 0.58.0 installation, an unavailable source left all package versions, lists and server settings unchanged, with zero checkpoints. The signed update to 0.59.0 created one checkpoint. After reboot, declining a test-only urgent update left those same checks unchanged with one checkpoint. Accepting it installed 0.59.1-1 with the 11 December Arch set, including Linux 7.3.8.arch1-1. Pacman learned the old signing key's revocation. After restart the package comparison passed, no further updates were offered and both checkpoints were present. Every original package name was still installed.
+
+Booting the 0.59.0 checkpoint recovered the original 0.59 package set. On independent overlays of the upgraded disk we made that checkpoint permanent in Settings and restored the pre-upgrade 0.58.0 checkpoint using the manual steps. Both restarted on the main root with the expected version, the latest document and matching language and console keyboard settings. Early attempts stopped before the restore because the test connection closed. We repeated them with a working report channel.
+
+On the encrypted installation, the running kernel matched the boot files, wired networking connected and the updater made a complete checkpoint. The desktop opened and closed five Files windows, recorded a window, shared a window through Chromium, locked, suspended, resumed to the lock screen and unlocked. No crash, kernel memory kill or failed system service was reported in that session. The live desktop skipped the installed-only pressure settings.
+
+We interrupted restore and undo on separate overlays after the first root rename. Each time the default boot entry reached the recovery system, the interrupted action resumed, and the expected main system and latest document survived restart. These were controlled QEMU stops after a sync, not physical power cuts.
+
+We separately reduced free space below 256 MiB on the EFI partition and below 2 GiB on the system volume. Each restore refused to start, kept the checkpoint intact and left no pending operation. Both retries succeeded after we removed the temporary files.
+
+Removal refused the newest checkpoint and a selection that had changed since review. We stopped QEMU immediately after the older checkpoint's boot menu entry disappeared. After reboot, retrying removal reclaimed 37,384,192 bytes on the EFI partition. The surviving checkpoint booted with the latest document.
+
+All 38 container trials passed together after the tests were updated for the new confirmation point. These used real pacman with small fixture packages. The suite covered interrupted transactions, refusal of conflicting Store changes, repair, an interrupted repair, corrupt sources, signing-key changes and a declined downgrade followed by an interrupted downgrade and repair.
+
 ## 0.58.0 development image, 31 December 2026
 
 The x86-64 image and signed test packages came from `da441d1`. The image is 2,139,041,792 bytes. Its SHA-256 is `64b323728fe9d9b725dd6b4985698da13d29b4e40052d6b88dba69a80a89d5f9`. Both checksums, the test signature, the [657-package manifest](../iso/manifest.x86_64) and the release checks passed. The Adaptec archive returned HTTP 429. The builder verified the fallback archive, firmware and licence.

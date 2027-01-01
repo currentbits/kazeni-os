@@ -13,7 +13,7 @@ import firewall
 HELPER = "/usr/local/bin/kazeni-firewall"
 
 
-def admin_action(parent, command, title, action, callback):
+def admin_action(parent, command, title, action, callback, *, timeout=45000):
     """Prompt through sudo, including on desktops without a graphical policy agent."""
     password, accepted = QInputDialog.getText(parent, title, action + "\nEnter your account password.",
                                                QLineEdit.EchoMode.Password)
@@ -48,7 +48,8 @@ def admin_action(parent, command, title, action, callback):
         errors.extend(bytes(process.readAllStandardError()))
         message = errors.replace(prompt, b"").decode("utf-8", "replace").strip()
         process.deleteLater()
-        callback(ok, "" if ok else message or "The administrator command could not finish.")
+        output = bytes(process.readAllStandardOutput()).decode("utf-8", "replace").strip()
+        callback(ok, output if ok else message or "The administrator command could not finish.")
 
     process.readyReadStandardError.connect(read_error)
     process.errorOccurred.connect(
@@ -56,7 +57,8 @@ def admin_action(parent, command, title, action, callback):
     process.finished.connect(
         lambda code, status: finish(code == 0 and status == QProcess.ExitStatus.NormalExit))
     process.start("/usr/bin/sudo", ["-k", "-S", "-p", prompt.decode(), "--", *command])
-    timer.start(45000)
+    if timeout is not None:
+        timer.start(timeout)
 
 
 class FirewallPage:

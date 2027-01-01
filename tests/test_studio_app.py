@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from kazeni import studio_api, studio_projects, studio_peer
 from kazeni.controller import record
+from tests.qt_cleanup import close_window
 from tests.test_agent_studio import Project
 
 try:
@@ -57,8 +58,7 @@ class Standalone(Project):
 
     def start(self):
         shell = StudioApp(state_dir=self.mission.state_dir)
-        self.addCleanup(shell.deleteLater)
-        self.addCleanup(shell.close)
+        self.addCleanup(close_window, shell)
         shell.show()
         return shell
 

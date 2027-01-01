@@ -11,6 +11,7 @@ from .agent_panel import one_line, tip
 from .approvals_panel import requests
 from .fleet_panel import agent_step, is_live, task_detail, task_name, task_status
 from .mission_ui import Job
+from .quota_dialog import describe, queue_detail, status as quota_status
 from .studio_fleet import CI_LIMIT, ci_status, read_ci_runs
 
 GROUPS = ("Needs you", "CI failures", "Waiting", "Active", "Fleet progress")
@@ -31,8 +32,10 @@ class Operation:
     target: str
 
 
-def operations(tasks, runs, resources):
+def operations(tasks, runs, resources, queue=None):
     """Project next actions, ordered by group and source priority."""
+    queue = queue or {}
+    tickets = {job["task"]: job for job in queue.get("waiting", ())}
     rows = []
     fleets = defaultdict(list)
     tasks = [t for t in tasks if isinstance(t, dict) and isinstance(t.get("id"), str)]
@@ -65,7 +68,9 @@ def operations(tasks, runs, resources):
             continue
         waiting = task.get("state") in ("queued", "suspended") or task.get("paused")
         step, limit = agent_step(task)
-        detail = [task_status(task)[0], task_detail(task, resources, now)]
+        ticket = tickets.get(task_id)
+        detail = [task_status(task)[0], queue_detail(ticket, queue["queued"]) if ticket
+                  else task_detail(task, resources, now)]
         if limit:
             detail.append(f"Step {step} of {limit}")
         rows.append(Operation(("task", task_id), GROUPS[2 if waiting else 3], title,
@@ -92,7 +97,10 @@ def operations(tasks, runs, resources):
             passed = sum(job.get("state") == "success" for job in jobs.values())
             progress = f"{passed} of {len(jobs)} jobs passed"
             if waiting_jobs:
-                reason = next((job["waiting"] for job in waiting_jobs if job.get("waiting")), "")
+                ticket = next((tickets[job["task_id"]] for job in waiting_jobs
+                               if job.get("task_id") in tickets), None)
+                reason = (queue_detail(ticket, queue["queued"]) if ticket else
+                          next((job["waiting"] for job in waiting_jobs if job.get("waiting")), ""))
                 waiting_detail = f"{len(waiting_jobs)} of {len(jobs)} jobs waiting"
                 if reason:
                     waiting_detail += f" · {one_line(reason, 120)}"
@@ -175,6 +183,7 @@ class OperationsDialog(W.QDialog):
         self._rows = ()
         self._rendered = None
         self._status = ""
+        self._queue = {}
         layout = W.QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
@@ -327,8 +336,7 @@ class OperationsDialog(W.QDialog):
 
         def read():
             runs, _ = read_ci_runs(directory / "runs", cache, CI_LIMIT) if directory is not None else ([], 0)
-            from .quota_dialog import describe, status
-            return runs, mission.resources(), describe(status(mission)) if directory else []
+            return runs, mission.resources(), quota_status(mission) if directory else {}
 
         self._job = Job("operations", read)
         self._job.signals.done.connect(self._loaded)
@@ -339,14 +347,15 @@ class OperationsDialog(W.QDialog):
         self._job = None
         self._status = "Local CI or capacity refresh failed." if error else ""
         if result is not None:
-            self._runs, self._resources, quota = result
-            self._status = "  ·  ".join(quota[:2])
+            self._runs, self._resources, self._queue = result
+            if self._queue:
+                self._status = describe(self._queue)[0]
         if self.isVisible():
             self._refresh()
 
     def _refresh(self):
         tasks = getattr(self.parent(), "tasks", {})
-        self._rows = tuple(operations(tasks.values(), self._runs, self._resources))
+        self._rows = tuple(operations(tasks.values(), self._runs, self._resources, self._queue))
         self._render()
 
     def _clear_filters(self):
@@ -368,8 +377,15 @@ class OperationsDialog(W.QDialog):
         counts = Counter(row.group for row in self._rows)
         stats = []
         limit = self._resources.get("limit")
-        if limit:
+        if limit is not None:
             stats.append(f"{self._resources.get('active', 0)} / {limit} VM slots")
+        if queued := self._resources.get("queued"):
+            stats.append(f"{queued} waiting for local VMs")
+        if "headroom_mib" in self._resources:
+            headroom = self._resources["headroom_mib"] / 1024
+            stats.append(f"{headroom:g} GiB desktop headroom")
+        if hold := (self._resources.get("pressure") or {}).get("reason"):
+            stats.append(hold)
         if self._status:
             stats.append(self._status)
         matches = [row for row in self._rows if (group == "All activity" or row.group == group)

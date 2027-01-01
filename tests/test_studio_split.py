@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 
+from tests.qt_cleanup import delete_widget
 from tests.test_agent_studio_desktop import A, B, FakeService, W, frame
 
 if W is not None:
@@ -29,7 +30,7 @@ class SplitDesktopsTests(unittest.TestCase):
         self.view.resize(900, 550)
         self.view.set_tasks([task(A), task(B), task("c" * 24, state="closed"), task("d" * 24, mode="report")])
         self.view.show()
-        self.addCleanup(self.view.deleteLater)
+        self.addCleanup(delete_widget, self.view)
         self.addCleanup(self.view.shutdown)
         self.left, self.right = self.view.panels
 

@@ -2,6 +2,16 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.59.0
+
+Published as source code on 1 January 2027.
+
+- Restore the running checkpoint from [Updates & recovery](docs/recovery.md#restore-and-undo-in-settings). Undo a restore when the previous system passes its checks. Review the space an older checkpoint uses before removing it. Your home folder stays current.
+- Review package changes before accepting an update. A [private package source](docs/package-source.md#stage-a-release-locally) can verify the signed file list before making a new release available. There is no public update source.
+- [Preview a Windows disk layout](docs/install.md#preview-a-windows-layout) without changing the disk. Installation alongside Windows remains disabled. **Erase the whole disk** destroys the existing system and files.
+- Choose a [power profile](docs/settings.md#power) when the computer supports it. Remember monitor placement across reconnections. Reject display changes if the target disappears before confirmation.
+- [Protect the desktop under load](docs/desktop-pressure.md) with compressed swap on installed systems, CPU and memory limits for compute jobs in supported logins, and automatic queue holds when CPU or memory pressure is severe.
+
 ## 0.58.0
 
 Published as source code on 31 December 2026.

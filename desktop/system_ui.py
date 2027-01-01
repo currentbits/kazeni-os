@@ -1,5 +1,6 @@
 """Desktop settings for an installed Kazeni session."""
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -23,10 +24,11 @@ from setup_region import (  # noqa: E402 - an isolated interpreter does not sear
     FORMATS_NOTE, DiskKeyEdit, Picker, format_sample, paired_note, region, switch_layout, zone_sample,
 )
 from settings_pages import POSITION_CHOICES, UserPages  # noqa: E402
-from firewall_settings import FirewallPage  # noqa: E402
+from firewall_settings import FirewallPage, admin_action  # noqa: E402
 from printing_settings import PrintersPage  # noqa: E402
 from default_apps import DefaultAppsPage  # noqa: E402
-from display_settings import DisplayArrangement, match_profile, mirror_sources  # noqa: E402
+from power_settings import PowerPage  # noqa: E402
+from display_settings import DisplayArrangement, match_profile, mirror_sources, topology  # noqa: E402
 import user_settings  # noqa: E402
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
@@ -68,6 +70,7 @@ ICONS = {
     "Bluetooth": "M6 6l12 12-6 4V2l6 4L6 18",
     "Audio": "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
     "Display": "M2 4h20v13H2z M12 17v4 M8 21h8",
+    "Power": "M12 2v10 M6 6a9 9 0 1 0 12 0",
     "Shortcuts": "M3 6h18v12H3z M6 9h2 M10 9h2 M14 9h2 M18 9h.1 M6 12h.1 M9 12h6 M18 12h.1 M7 15h10",
     "Keyboard & pointer": "M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6 M12 3v7 M6 10h12",
     "Startup apps": "M5 3l14 9-14 9z",
@@ -99,6 +102,8 @@ WALLPAPERS = ("Theme", *THEMES)
 HARDWARE = "/usr/local/bin/kazeni-hardware"
 
 UPDATE = "/usr/local/bin/kazeni-update"
+RECOVERY = "/usr/local/bin/kazeni-recovery"
+RECOVERY_BUTTONS = {"restore": "Make this system permanent", "undo": "Undo restore"}
 SUDO = "/usr/bin/sudo"
 SUDO_PROMPT = "kazeni-account-password:"
 REGION = "/usr/local/bin/kazeni-region"
@@ -138,6 +143,64 @@ def installed_session(root=Path("/")):
 
 def recovery_command(action):
     return ["/usr/bin/foot", "--hold", "--", "/usr/bin/sudo", *ACTIONS[action][1]]
+
+
+def checkpoint_date(boot):
+    match = re.fullmatch(r"kazeni-recovery-(\d{8}T\d{6}Z)-[a-f0-9]{8}", boot)
+    if match:
+        try:
+            return datetime.strptime(match[1], "%Y%m%dT%H%M%SZ").strftime("%-d %B %Y at %H:%M UTC")
+        except ValueError:
+            pass
+    return boot
+
+
+def recovery_space(size):
+    if size < 1024:
+        return f"{size} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        size /= 1024
+        if size < 1024 or unit == "TiB":
+            return f"{size:.1f} {unit}"
+
+
+def checkpoint_inventory(result):
+    inventory = json.loads(result)
+    if not isinstance(inventory, dict):
+        raise ValueError("Invalid checkpoint inventory")
+    for key in ("root_free", "boot_free"):
+        size = inventory[key]
+        if type(size) is not int or size < 0:
+            raise ValueError("Invalid partition space")
+    rows = inventory["checkpoints"]
+    if not isinstance(rows, list):
+        raise ValueError("Invalid checkpoint list")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid checkpoint")
+        key, token = row["id"], row["token"]
+        if (not isinstance(key, str)
+                or not re.fullmatch(r"kazeni-recovery-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}", key)
+                or key in seen
+                or type(row["running"]) is not bool or type(row["complete"]) is not bool
+                or not isinstance(row["reason"], str)
+                or (row["version"] is not None and not isinstance(row["version"], str))
+                or (token is not None and (not isinstance(token, str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", token) or row["running"]))):
+            raise ValueError("Invalid checkpoint")
+        for field in ("boot_bytes", "exclusive_bytes"):
+            size = row[field]
+            if size is not None and (type(size) is not int or size < 0):
+                raise ValueError("Invalid checkpoint size")
+        seen.add(key)
+    return inventory
+
+
+def checkpoint_sizes(row):
+    boot, root = row["boot_bytes"], row["exclusive_bytes"]
+    return (f"EFI boot files · {recovery_space(boot) if boot is not None else 'Unavailable'}\n"
+            f"Btrfs exclusive estimate · {recovery_space(root) if root is not None else 'Unavailable'}")
 
 
 def networks(raw):
@@ -184,11 +247,12 @@ def monitor_rule(output, mode, position, scale, mirror=None, monitor_id=None):
     return "{ " + ", ".join(fields) + " }"
 
 
-def monitor_command(output, mode, position, scale, mirror=None, monitor_id=None, token=None):
+def monitor_command(output, mode, position, scale, mirror=None, monitor_id=None, token=None, expected=None):
     rule = monitor_rule(output, mode, position, scale, mirror, monitor_id)
     if token is not None:
         return ["/usr/bin/hyprctl", "eval",
-                f'assert(kazeni_trial_displays); (kazeni_display or hl.monitor)({rule}, "{token}")']
+                f'assert(kazeni_trial_displays); (kazeni_display or hl.monitor)({rule}, "{token}"'
+                + (f", {expected}" if expected is not None else "") + ")"]
     return ["/usr/bin/hyprctl", "eval",
             f"(kazeni_display or hl.monitor)({rule})"]
 
@@ -201,7 +265,7 @@ def label(value, name="detail"):
     return widget
 
 
-class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
+class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages, QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Kazeni · System settings")
@@ -250,6 +314,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
         self.build_agents()
         self.build_firewall()
         self.build_printers()
+        self.build_power()
         self.build_appearance()
         self.build_region()
         self.build_hardware()
@@ -322,8 +387,8 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
             lambda error: finish(False) if error == QProcess.ProcessError.FailedToStart else None)
         proc.finished.connect(
             lambda code, status: finish(code == 0 and status == QProcess.ExitStatus.NormalExit))
-        proc.start(args[0], list(args[1:]))
         deadline.start(timeout)
+        proc.start(args[0], list(args[1:]))
 
     def change(self, args, refresh):
         def completed(ok, result):
@@ -652,8 +717,10 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
     def describe_saved_displays(self):
         """Saved monitors that are not here now keep their settings until they come back."""
         connected = self.connected_monitors()
-        missing = [entry.get("description") or entry.get("connector") for entry in self.user.values()[0]["displays"]
-                   if not any(self.saved_display(m, {"displays": [entry]}) for m in connected)]
+        values = self.user.values()[0]
+        entries = values["displays"] + [entry for setup in values["display_arrangements"] for entry in setup]
+        missing = sorted({entry.get("description") or entry.get("connector") for entry in entries
+                          if not any(self.same_display(entry, monitor) for monitor in connected)})
         self.missing_note.setText("Kazeni keeps settings for monitors that are not connected now: "
                                   + ", ".join(missing) + "." if missing else "")
         self.missing_note.setVisible(bool(missing))
@@ -873,7 +940,13 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
 
     def try_display_changes(self, changes):
         token = uuid.uuid4().hex
+        expected = topology(self.connected_monitors())
         try:
+            if any(not user_settings.CONNECTOR.fullmatch(name) for name in expected):
+                raise ValueError("Invalid monitor output")
+            outputs = ", ".join(f'["{name}"] = {identifier if type(identifier) is int else "false"}'
+                                for name, identifier in expected.items())
+            expected_lua = "{" + outputs + "}"
             for _, entry in changes:
                 if problem := user_settings.display_problem(entry):
                     raise ValueError(problem)
@@ -881,10 +954,10 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
                           entry["scale"], entry.get("mirror", ""), monitor.get("id"))
                          for monitor, entry in changes]
             if len(arguments) == 1:
-                requested = monitor_command(*arguments[0], token=token)
+                requested = monitor_command(*arguments[0], token=token, expected=expected_lua)
             else:
                 rules = ", ".join(monitor_rule(*argument) for argument in arguments)
-                requested = ["/usr/bin/hyprctl", "eval", f'kazeni_trial_displays({{{rules}}}, "{token}")']
+                requested = ["/usr/bin/hyprctl", "eval", f'kazeni_trial_displays({{{rules}}}, "{token}", {expected_lua})']
         except ValueError as error:
             self.feedback.setText(str(error))
             return
@@ -901,17 +974,37 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
             self.query(["/usr/bin/hyprctl", "eval", f'kazeni_cancel_displays("{token}")'],
                        lambda *_: refresh())
 
-        def confirm(ok, result):
+        def confirm(ok, result, entries, monitors):
             if not ok or result != "ok":
                 self.feedback.setText(result.removeprefix("error: ") if result.startswith("error: ") else
                                       "The display change reverted or could not be verified. Refresh displays "
                                       "and try again.")
                 cancel()
-            elif self.save_displays(changes):
-                self.report("Saved. Kazeni uses these settings whenever these displays are connected.")
+            elif self.save_displays(entries, monitors):
+                self.report("Saved. Kazeni restores this arrangement when this display set reconnects.")
                 refresh()
             else:
                 cancel()
+
+        def snapshot(ok, result):
+            try:
+                if not ok:
+                    raise ValueError
+                monitors = [monitor for monitor in json.loads(result)
+                            if not monitor.get("disabled") and monitor.get("id") != -1]
+                if topology(monitors) != expected:
+                    raise ValueError
+                sources = mirror_sources(monitors)
+                outputs = {monitor["name"]: monitor for monitor in monitors}
+                changed = {monitor["name"]: entry for monitor, entry in changes}
+                entries = [changed.get(name) or self.current_display_preferences(monitor, outputs.get(sources.get(name)))
+                           for name, monitor in outputs.items()]
+            except (AttributeError, KeyError, TypeError, ValueError):
+                self.feedback.setText("Could not verify the connected displays. Refresh displays and try again.")
+                cancel()
+                return
+            self.query(["/usr/bin/hyprctl", "eval", f'kazeni_confirm_displays("{token}")'],
+                       lambda ok, result: confirm(ok, result, entries, monitors))
 
         def applied(ok, result):
             if not ok or result != "ok":
@@ -940,7 +1033,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
             self.display_question = None
             dialog.deleteLater()
             if answer == QMessageBox.StandardButton.Yes:
-                self.query(["/usr/bin/hyprctl", "eval", f'kazeni_confirm_displays("{token}")'], confirm)
+                self.query(["/usr/bin/hyprctl", "-j", "monitors", "all"], snapshot)
             else:
                 cancel()
 
@@ -1302,7 +1395,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
         self.tell_region(message, self.nav if ok else self.account_key if self.disk_key.isHidden() else self.disk_key)
 
     def closeEvent(self, event):
-        if self.region_process is not None:
+        if self.region_process is not None or self.recovery_operation:
             event.ignore()
             return
         self.undo_keyboard()
@@ -1421,6 +1514,53 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
         # This only looks. Installing is the button below.
         self.look = self.button(card, "Check now", self.look_for_updates)
         self.look.setEnabled(False)
+        card = self.card(page, "Restore a system")
+        card.addWidget(label("Restore system packages, settings in /etc and data under /var. "
+                             "Files in /home stay current. Keep a separate backup of your files."))
+        self.recovery_notice = label("Check which recovery actions are available. Administrator access is required.")
+        card.addWidget(self.recovery_notice)
+        self.recovery_storage = label("")
+        self.recovery_storage.hide()
+        card.addWidget(self.recovery_storage)
+        self.recovery_check = self.button(card, "Check recovery status", self.check_recovery)
+        self.recovery_choices = {
+            action: self.button(card, title, lambda checked=False, action=action: self.confirm_recovery(action))
+            for action, title in RECOVERY_BUTTONS.items()
+        }
+        self.recovery_snapshot = None
+        self.recovery_request = None
+        self.recovery_operation = False
+        self.recovery_interrupted = None
+        self.recovery_restart_pending = False
+        self.recovery_boot = None
+        self.recovery_boot_request = None
+        card = self.card(page, "Recovery checkpoints")
+        card.addWidget(label("Review saved systems and the storage they use. Administrator access is required."))
+        self.checkpoint_notice = label("")
+        self.checkpoint_notice.setObjectName("checkpointNotice")
+        self.checkpoint_notice.setAccessibleName("Checkpoint manager status")
+        card.addWidget(self.checkpoint_notice)
+        self.checkpoint_refresh = self.button(card, "List checkpoints", self.list_checkpoints)
+        self.checkpoint_refresh.setObjectName("checkpointRefresh")
+        self.checkpoint_storage = label("")
+        self.checkpoint_storage.setObjectName("checkpointStorage")
+        card.addWidget(self.checkpoint_storage)
+        self.checkpoint_list = QListWidget()
+        self.checkpoint_list.setObjectName("checkpointList")
+        self.checkpoint_list.setAccessibleName("Recovery checkpoints, newest first")
+        self.checkpoint_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.checkpoint_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.checkpoint_list.setFixedHeight(144)
+        card.addWidget(self.checkpoint_list)
+        self.checkpoint_details = label("")
+        self.checkpoint_details.setObjectName("checkpointDetails")
+        self.checkpoint_details.setAccessibleName("Selected checkpoint details")
+        card.addWidget(self.checkpoint_details)
+        self.checkpoint_remove = self.button(card, "Review removal…", self.confirm_checkpoint_removal)
+        self.checkpoint_remove.setObjectName("checkpointRemove")
+        self.checkpoints = []
+        self.checkpoint_list.currentRowChanged.connect(self.show_checkpoint_details)
+        self.clear_checkpoints()
         self.recovery_buttons = {}
         for title, names in (
             ("Package updates", ("Install updates", "Create checkpoint")),
@@ -1432,24 +1572,314 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
                 self.recovery_buttons[name] = self.button(
                     card, name, lambda checked=False, name=name: self.confirm_action(name))
                 self.recovery_buttons[name].setEnabled(False)
+        self.update_recovery_choices()
         self.build_update_check(page)
         page.addStretch()
 
     def refresh_recovery(self):
         self.refresh_update_check()
+        boot_request = self.recovery_boot_request = object()
 
         def received(ok, result):
-            main = ok and result == "btrfs /@"
-            recovery = ok and result.startswith("btrfs /kazeni-recovery-")
-            self.system_state.setText(
-                "Booted into the main Kazeni system." if main
-                else "Booted into a Kazeni recovery checkpoint." if recovery
-                else "The current root is unavailable for system updates.")
-            for name, button in self.recovery_buttons.items():
-                button.setEnabled(main or (recovery and ACTIONS[name][1][0] != UPDATE))
+            if boot_request != self.recovery_boot_request:
+                return
+            boot = result.removeprefix("btrfs /") if ok and result.startswith("btrfs /") else None
+            if boot and re.fullmatch(r"@kazeni-restored-[0-9a-f]{32}", boot):
+                boot = "@"
+            self.show_recovery_boot(boot)
 
+        if self.recovery_request is None and not self.recovery_restart_pending:
+            self.recovery_snapshot = None
+            self.recovery_storage.hide()
+            self.recovery_notice.setText("Check which recovery actions are available. Administrator access is required.")
+            if self.checkpoints:
+                self.clear_checkpoints("List checkpoints again for current storage and removal options.")
+            self.update_recovery_choices()
         self.read_kazeni()
         self.query(["/usr/bin/findmnt", "-nro", "FSTYPE,FSROOT", "--mountpoint", "/"], received)
+
+    def show_recovery_boot(self, boot):
+        self.recovery_boot = boot
+        self.system_state.setText(
+            "Running from the main Kazeni system." if boot == "@"
+            else f"Running from recovery · {checkpoint_date(boot)}" if boot and boot.startswith("kazeni-recovery-")
+            else "The current root is unavailable for system updates.")
+        self.update_recovery_boot_buttons()
+
+    def update_recovery_boot_buttons(self):
+        boot = self.recovery_boot or ""
+        for name, button in self.recovery_buttons.items():
+            if ACTIONS[name][1][0] == UPDATE:
+                allowed = boot == "@" and not self.recovery_restart_pending and not self.recovery_interrupted
+            else:
+                allowed = boot == "@" or boot.startswith("kazeni-recovery-")
+            button.setEnabled(allowed and self.recovery_request is None)
+
+    def update_recovery_choices(self):
+        self.recovery_check.setEnabled(self.recovery_request is None and not self.recovery_restart_pending)
+        for action, button in self.recovery_choices.items():
+            available = bool(self.recovery_snapshot and self.recovery_snapshot[action])
+            button.setText(f"Finish interrupted {action}" if self.recovery_interrupted == action
+                           else RECOVERY_BUTTONS[action])
+            button.setVisible(available)
+            button.setEnabled(available and self.recovery_request is None)
+        self.checkpoint_refresh.setEnabled(self.recovery_request is None and not self.recovery_restart_pending)
+        self.show_checkpoint_details()
+        self.update_recovery_boot_buttons()
+
+    def clear_checkpoints(self, message=""):
+        self.checkpoints = []
+        self.checkpoint_list.clear()
+        self.checkpoint_list.hide()
+        self.checkpoint_storage.hide()
+        self.checkpoint_notice.setText(message)
+        self.checkpoint_notice.setVisible(bool(message))
+        self.show_checkpoint_details()
+
+    def selected_checkpoint(self):
+        index = self.checkpoint_list.currentRow()
+        return self.checkpoints[index] if 0 <= index < len(self.checkpoints) else None
+
+    def show_checkpoint_details(self):
+        row = self.selected_checkpoint()
+        self.checkpoint_details.setVisible(row is not None)
+        if row is not None:
+            self.checkpoint_details.setText(
+                f"{checkpoint_date(row['id'])}\n"
+                f"Checkpoint reference · {row['id'].rsplit('-', 1)[-1]}\n"
+                f"Kazeni version · {row['version'] or 'Unavailable'}\n"
+                f"{checkpoint_sizes(row)}\n"
+                f"{self.checkpoint_status(row)}"
+                + (f"\n{row['reason']}" if row["reason"] else ""))
+        self.checkpoint_remove.setVisible(bool(self.checkpoints))
+        self.checkpoint_remove.setEnabled(bool(
+            row and row["token"] and self.recovery_request is None
+            and not self.recovery_restart_pending and not self.recovery_interrupted))
+
+    @staticmethod
+    def checkpoint_status(row):
+        statuses = []
+        if row["running"]:
+            statuses.append("Running")
+        if not row["complete"]:
+            statuses.append("Incomplete")
+        if row["token"] is None:
+            statuses.append("Protected")
+        return " · ".join(statuses) or "Available"
+
+    def list_checkpoints(self):
+        if not self.checkpoint_refresh.isEnabled() or not installed_session():
+            return
+        request = self.recovery_request = object()
+        self.clear_checkpoints("Reading recovery checkpoints…")
+        self.update_recovery_choices()
+
+        def received(ok, result):
+            if request is not self.recovery_request:
+                return
+            self.recovery_request = None
+            if ok:
+                try:
+                    self.show_checkpoints(checkpoint_inventory(result))
+                except (KeyError, TypeError, ValueError):
+                    self.clear_checkpoints("Kazeni returned an unreadable checkpoint list. List checkpoints again.")
+            else:
+                self.clear_checkpoints(f"Could not list checkpoints. {result}" if result
+                                       else "Checkpoint list cancelled.")
+            self.update_recovery_choices()
+
+        admin_action(self, [RECOVERY, "list"], "List checkpoints",
+                     "Read saved systems and available storage.", received, timeout=120000)
+
+    def show_checkpoints(self, inventory):
+        self.checkpoints = inventory["checkpoints"]
+        self.checkpoint_storage.setText(
+            f"Free space\nSystem partition · {recovery_space(inventory['root_free'])}\n"
+            f"EFI boot partition · {recovery_space(inventory['boot_free'])}")
+        self.checkpoint_storage.show()
+        self.checkpoint_notice.setText("No recovery checkpoints found." if not self.checkpoints else "")
+        self.checkpoint_notice.setVisible(not self.checkpoints)
+        for row in self.checkpoints:
+            self.checkpoint_list.addItem(f"{checkpoint_date(row['id'])} · {self.checkpoint_status(row)}")
+        self.checkpoint_list.setVisible(bool(self.checkpoints))
+        if self.checkpoints:
+            self.checkpoint_list.setCurrentRow(0)
+
+    def confirm_checkpoint_removal(self):
+        row = self.selected_checkpoint()
+        if not self.checkpoint_remove.isEnabled() or not installed_session():
+            return
+        dialog = QMessageBox(self)
+        dialog.setObjectName("checkpointConfirmation")
+        dialog.setWindowTitle("Remove recovery checkpoint")
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(f"Remove the checkpoint from {checkpoint_date(row['id'])}?")
+        dialog.setInformativeText(
+            f"Checkpoint reference · {row['id'].rsplit('-', 1)[-1]}\n"
+            f"Kazeni version · {row['version'] or 'Unavailable'}\n"
+            f"{checkpoint_sizes(row)}\n\n"
+            "This permanently deletes any remaining boot menu entry, EFI boot files and Btrfs snapshot "
+            "for this checkpoint. The Btrfs estimate counts exclusive data. "
+            "Space may take time to become available. Files in /home stay current. "
+            "Administrator access is required.")
+        remove = dialog.addButton("Remove checkpoint", QMessageBox.ButtonRole.DestructiveRole)
+        remove.setObjectName("checkpointConfirmRemove")
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+        dialog.exec()
+        if (dialog.clickedButton() != remove or row is not self.selected_checkpoint()
+                or not self.checkpoint_remove.isEnabled() or not installed_session()):
+            return
+
+        self.recovery_operation = True
+        request = self.recovery_request = object()
+        self.recovery_snapshot = None
+        self.recovery_storage.hide()
+        self.recovery_notice.setText("Check which recovery actions are available. Administrator access is required.")
+        self.clear_checkpoints("Removing the recovery checkpoint… Keep this window open until it finishes.")
+        self.update_recovery_choices()
+
+        def received(ok, result):
+            if request is not self.recovery_request:
+                return
+            self.recovery_request = None
+            self.recovery_operation = False
+            if ok:
+                message = result or "Recovery checkpoint removed."
+            elif result:
+                message = f"Could not complete checkpoint removal. {result}"
+            else:
+                message = "Checkpoint removal cancelled."
+            self.clear_checkpoints(f"{message}\n\nList checkpoints again for current storage and removal options.")
+            self.update_recovery_choices()
+            if self.checkpoint_refresh.isVisible():
+                self.checkpoint_refresh.setFocus(Qt.FocusReason.OtherFocusReason)
+
+        # The helper rechecks this token under its lock. An interrupted deletion may need resuming.
+        admin_action(self, [RECOVERY, "remove", row["id"], row["token"]], "Remove recovery checkpoint",
+                     "Remove the selected recovery checkpoint.", received, timeout=None)
+
+    def check_recovery(self):
+        if not self.recovery_check.isEnabled() or not installed_session():
+            return
+        request = self.recovery_request = object()
+        self.recovery_snapshot = None
+        self.recovery_storage.hide()
+        self.recovery_notice.setText("Checking recovery status…")
+        self.update_recovery_choices()
+
+        def received(ok, result):
+            if request != self.recovery_request:
+                return
+            self.recovery_request = None
+            if ok:
+                try:
+                    self.show_recovery_status(json.loads(result))
+                except (KeyError, TypeError, ValueError):
+                    self.recovery_notice.setText("Kazeni returned an unreadable recovery status. Check again.")
+            elif result:
+                self.recovery_notice.setText(f"Could not check recovery status. {result}")
+            else:
+                self.recovery_notice.setText("Recovery check cancelled.")
+            self.update_recovery_choices()
+
+        admin_action(self, [RECOVERY, "status"], "Check recovery status",
+                     "Check the system and its saved boot files.", received, timeout=120000)
+
+    def show_recovery_status(self, status):
+        boot, restore, undo = (status[key] for key in ("booted", "restore", "undo"))
+        message, root_free, boot_free = (status[key] for key in ("message", "root_free", "boot_free"))
+        pending, restart = status.get("pending"), status.get("restart", False)
+        if (not isinstance(boot, str) or (boot != "@" and not boot.startswith("kazeni-recovery-"))
+                or not isinstance(message, str)
+                or any(type(size) is not int or size < 0 for size in (root_free, boot_free))
+                or any(target is not None and (not isinstance(target, str)
+                       or not re.fullmatch(r"[a-zA-Z0-9@][a-zA-Z0-9@_.-]*", target)) for target in (restore, undo))
+                or (restore is not None and undo is not None)
+                or pending not in (None, "restore", "undo") or type(restart) is not bool
+                or (restart and (pending or restore or undo))
+                or (restore and (pending == "undo" or (boot != restore and pending != "restore")))
+                or (undo and (pending == "restore" or (boot != "@" and pending != "undo")))):
+            raise ValueError("Invalid recovery status")
+        # A pending transaction can be resumed from either of the helper's eligible boot roots.
+        self.recovery_interrupted = pending
+        self.recovery_restart_pending = restart
+        self.recovery_boot_request = None
+        self.show_recovery_boot(boot)
+        self.recovery_snapshot = status
+        self.recovery_storage.setText(
+            f"Free space\nSystem partition · {recovery_space(root_free)}\n"
+            f"EFI boot partition · {recovery_space(boot_free)}")
+        self.recovery_storage.show()
+        self.recovery_notice.setText(message or "Recovery status checked.")
+
+    def confirm_recovery(self, action):
+        snapshot = self.recovery_snapshot
+        if snapshot is None or not self.recovery_choices[action].isEnabled() or not installed_session():
+            return
+        target = snapshot[action]
+        title = self.recovery_choices[action].text()
+        if action == "restore":
+            date = checkpoint_date(target)
+            if self.recovery_interrupted == action:
+                effect = f"Finish making the checkpoint ({date}) the main Kazeni system."
+            else:
+                effect = (f"The running checkpoint ({date}) will become the main Kazeni system. "
+                          "The previous system will be saved with its boot files.")
+        elif self.recovery_interrupted == action:
+            boot = snapshot["booted"]
+            detail = f" from the checkpoint ({checkpoint_date(boot)})" if boot != "@" else ""
+            effect = f"Finish the interrupted undo{detail}. The saved system will become the main Kazeni system again."
+        else:
+            effect = "The saved system will become the main Kazeni system again."
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle(title)
+        dialog.setIcon(QMessageBox.Icon.Warning)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setText(effect)
+        dialog.setInformativeText(
+            "This changes the installed packages, system settings and data under /var. "
+            "Files in /home stay current. Save your work before restarting. "
+            "Administrator access is required to continue.")
+        proceed = dialog.addButton(title, QMessageBox.ButtonRole.AcceptRole)
+        cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(cancel)
+        dialog.setEscapeButton(cancel)
+        dialog.exec()
+        if (dialog.clickedButton() != proceed or snapshot is not self.recovery_snapshot
+                or not self.recovery_choices[action].isEnabled() or not installed_session()):
+            return
+
+        self.recovery_operation = True
+        request = self.recovery_request = object()
+        self.recovery_snapshot = None
+        self.recovery_storage.hide()
+        self.recovery_notice.setText("Applying the recovery change… Keep this window open until it finishes.")
+        self.clear_checkpoints()
+        self.update_recovery_choices()
+
+        def received(ok, result):
+            if request != self.recovery_request:
+                return
+            self.recovery_request = None
+            self.recovery_operation = False
+            self.recovery_restart_pending = ok
+            if ok:
+                message = result or ("The recovery system is ready to boot." if action == "restore"
+                                     else "The previous system is ready to boot.")
+                self.recovery_notice.setText(
+                    f"{message}\n\nSave your work, choose Restart into boot menu, then select Kazeni OS.")
+            elif result:
+                self.recovery_notice.setText(f"Could not complete the recovery change. {result}\n\n"
+                                             "Check recovery status before trying again.")
+            else:
+                self.recovery_notice.setText("Cancelled. No changes were made.")
+            self.update_recovery_choices()
+
+        # Never kill a restore in the middle of switching the root or publishing boot files.
+        admin_action(self, [RECOVERY, action, target], title, title, received, timeout=None)
 
     def read_kazeni(self):
         self.query([UPDATE, "status", "--json"], self.show_kazeni, 20000)
@@ -1480,7 +1910,10 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, UserPages, QWidget):
             self, name, ACTIONS[name][0],
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel)
-        if reply == QMessageBox.StandardButton.Yes and installed_session():
+        if (reply == QMessageBox.StandardButton.Yes and self.recovery_buttons[name].isEnabled()
+                and installed_session()):
+            if ACTIONS[name][1][0] == UPDATE:
+                self.clear_checkpoints("List checkpoints again for current storage and removal options.")
             self.detached(*recovery_command(name))
 
 

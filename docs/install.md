@@ -15,11 +15,33 @@
 1. Open the launcher with **Super+Space**, search for **Install Kazeni**, press **↓** to select it and press **Enter**. Alternatively run `kazeni-setup` in a terminal.
 2. Select **Get started** and choose your [keyboard](#keyboard-and-startup). Type to search and press Enter. The installer uses the layout from that moment. Try it in the text field before you go on.
 3. Choose your time zone and formats. Setup suggests both from the keyboard. Formats set how dates, numbers and paper sizes look and which day starts the week. The interface stays in English.
-4. Select **Find disks**. Blank disks come first, then used disks. Nothing is selected for you. Choose the intended disk by path, capacity, model and serial number. Stop if anything is unclear. A disk that is missing from the list is shown below it with the reason. If you choose a used disk, the next page lists what will be lost. Continue only after you tick that you have a backup or need nothing on it.
+4. Select **Find disks**. Blank disks come first, then used disks. Nothing is selected for you. Choose the intended disk by path, capacity, model and serial number. Stop if anything is unclear. A disk that is missing from the list is shown below it with the reason. For a used disk, **Erase the whole disk** lists what will be lost. The [Windows preview](#preview-a-windows-layout) is a separate, read-only action. Continue only after you tick that you have a backup or need nothing on it.
 5. Choose storage protection. For encryption use a separate disk passphrase of 16–128 characters. Setup lists the symbols that your keyboard cannot type at startup and refuses them. Record the eight groups of digits with the dashes somewhere private off the machine. Anyone with that recovery key can unlock the volume. There is no remote escrow. Going back to the protection step generates a new key when you continue. Turning encryption off leaves the entire system readable from the disk.
 6. Choose an unused local username, hostname and a unique password. This user can administer the system through sudo. The live user has no installed login.
 7. Review the disk and account. Type the exact confirmation shown and select **Erase disk and install**. For a blank disk it is `ERASE` and the path, for example `ERASE /dev/sda`. For a used disk it also names the serial number, for example `ERASE /dev/sda S4EWNX0R123456`. The helper checks the compressed system checksum and disk identity again before it erases anything. Keep the machine powered on. Failure after partitioning leaves a partial installation. Do not retry on a different disk unless you intend to erase that disk too.
 8. When setup confirms completion, shut down, disconnect the installation media and select the target disk in firmware. Kazeni uses the fallback EFI boot path and leaves firmware boot order unchanged. If the disk held Windows before, see [old boot entries](#old-boot-entries). For encrypted installations, unlock at the early boot prompt with the disk passphrase or the recovery key including dashes. Then [sign in graphically](session.md) with your account password. Pick a theme with Kitsu, choose motion and companion preferences, then continue to [add your apps](session.md#first-start). Search **Welcome to Kazeni** to revisit setup, or **Add your apps** for the apps alone.
+
+## Preview a Windows layout
+
+The preview cannot install Kazeni. **Erase the whole disk** still destroys Windows, its boot files and its recovery partitions. Stop after the preview if you want to keep Windows.
+
+1. Choose **Find disks** and check the path, capacity, model and serial number. On an eligible used disk choose **Install alongside Windows · Preview** to open the read-only preview.
+2. Compare the current partitions with the proposed layout. **New** marks a separate 2 GiB Kazeni EFI partition and a Kazeni system partition using the remainder of the largest suitable gap. Toggling LUKS2 only changes the preview. There is no passphrase prompt or installation button.
+3. **Back to disk selection** or Escape clears the selection. **Cancel** closes Setup. Scan again after any disk change. The preview describes the last scan and gives no permission to write.
+
+The preview looks for matching primary and backup GPTs, a matching kernel partition map, a FAT EFI partition, a Microsoft reserved partition, one NTFS basic data partition and optionally one NTFS recovery partition. A single unallocated gap must contain at least 24 GiB after rounding inward to MiB boundaries. Free space inside a Windows volume does not count. Setup explains why it cannot propose a layout for unsupported disks, including BitLocker volumes. It never shrinks, decrypts or mounts a volume for this check.
+
+Partition types and signatures alone cannot establish that Windows will boot. The preview changes neither the Windows boot files nor the firmware boot order. [Secure Boot](secure-boot.md) remains a proposal.
+
+### Repeat the preview trial
+
+On a KVM host with OVMF, xorriso, sgdisk and QEMU, use a trusted 0.59.0 ISO and the project's standalone 32 GiB [Windows CI image](windows.md). Give the trial a new output directory.
+
+```sh
+python3 scripts/alongside-test.py out/kazeni-0.59.0-x86_64.iso "$KAZENI_WINDOWS_IMAGE" out/preview-trial
+```
+
+The trial verifies that the installer helper and Setup window on the ISO match the source checkout. It runs those files directly from the live system. It runs the Qt interface offscreen as the live user on two separate boots. The first uses the original disk size. The second uses a temporary backing layer with 32 GiB added beyond the existing partitions and a relocated backup GPT. Each boot gets a fresh writable overlay. The test checks guest write and discard counters and looks for changes in the overlay after shutdown. It then boots Windows from the second result on another disposable layer and checks the guest agent. Only the serial logs remain.
 
 ## Erase a used disk
 

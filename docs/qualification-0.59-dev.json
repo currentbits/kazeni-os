@@ -1,0 +1,127 @@
+{
+  "kernel": "6.12.113+deb13-amd64",
+  "cpu": "AMD Ryzen 7 2700X Eight-Core Processor",
+  "cpus": 10,
+  "image": "kazeni-0.58.0-x86_64.iso",
+  "image_sha256": "64b323728fe9d9b725dd6b4985698da13d29b4e40052d6b88dba69a80a89d5f9",
+  "limit_mib": 16384,
+  "initial_scope_bytes": 12292096,
+  "source": "7e444c15587492e7fe31b495d03f81a991fcc6f3",
+  "requested": 10,
+  "results": [
+    {
+      "id": "195c1f0be2831ba67b74d105",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 135.39805603027344,
+      "cleanup_s": 5.871456623077393,
+      "total_s": 153.6949977874756,
+      "screenshot_s": 0.36838785896543413,
+      "artifact_bytes": 122734
+    },
+    {
+      "id": "01f0747f3d6ad09137e8717a",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 128.4047975540161,
+      "cleanup_s": 5.943353176116943,
+      "total_s": 147.74720525741577,
+      "screenshot_s": 0.6670716019580141,
+      "artifact_bytes": 122894
+    },
+    {
+      "id": "dc1d418ff9731f50190a6ca4",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 109.22802686691284,
+      "cleanup_s": 5.647231817245483,
+      "total_s": 124.97779631614685,
+      "screenshot_s": 0.3689442879986018,
+      "artifact_bytes": 122890
+    },
+    {
+      "id": "05dad27ad3e028dfe7c4f4c7",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 124.05142092704773,
+      "cleanup_s": 5.692423582077026,
+      "total_s": 139.64760398864746,
+      "screenshot_s": 0.3479116269154474,
+      "artifact_bytes": 122720
+    },
+    {
+      "id": "deb894f48d620991963e8c79",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 99.06499290466309,
+      "cleanup_s": 5.707189559936523,
+      "total_s": 115.71620631217957,
+      "screenshot_s": 0.4925080860266462,
+      "artifact_bytes": 122833
+    },
+    {
+      "id": "cea72af3a49d2fd5b9d3e355",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 96.71341633796692,
+      "cleanup_s": 5.656901836395264,
+      "total_s": 116.23268866539001,
+      "screenshot_s": 0.3425055620027706,
+      "artifact_bytes": 122803
+    },
+    {
+      "id": "ed1109221d2dd692374b13fa",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 99.5086317062378,
+      "cleanup_s": 6.303516864776611,
+      "total_s": 118.31861615180969,
+      "screenshot_s": 0.584824510035105,
+      "artifact_bytes": 122758
+    },
+    {
+      "id": "1d5d7287a36f4a067280955f",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 114.76930713653564,
+      "cleanup_s": 6.032844066619873,
+      "total_s": 133.8860867023468,
+      "screenshot_s": 0.5202759810490534,
+      "artifact_bytes": 122851
+    },
+    {
+      "id": "ee5ec0e2e8147ad41c091a28",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 133.03151488304138,
+      "cleanup_s": 5.747450351715088,
+      "total_s": 149.44587516784668,
+      "screenshot_s": 0.28344465501140803,
+      "artifact_bytes": 122922
+    },
+    {
+      "id": "e16e2f29d2db0428aac2f92b",
+      "commit": "ee5947150880db20d13be9b354ae06322b8248c6",
+      "start_s": 103.58639550209045,
+      "cleanup_s": 5.8508689403533936,
+      "total_s": 123.59484148025513,
+      "screenshot_s": 0.4399736779741943,
+      "artifact_bytes": 123049
+    }
+  ],
+  "passed": true,
+  "peak_scope_bytes": 3615657984,
+  "timings": {
+    "start_s": {
+      "median": 111.99866700172424,
+      "maximum": 135.39805603027344
+    },
+    "cleanup_s": {
+      "median": 5.799159646034241,
+      "maximum": 6.303516864776611
+    },
+    "total_s": {
+      "median": 129.43194150924683,
+      "maximum": 153.6949977874756
+    },
+    "screenshot_s": {
+      "median": 0.40445898298639804,
+      "maximum": 0.6670716019580141
+    },
+    "artifact_bytes": {
+      "median": 122842.0,
+      "maximum": 123049
+    }
+  }
+}

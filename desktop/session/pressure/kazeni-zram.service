@@ -1,0 +1,13 @@
+[Unit]
+Description=Kazeni compressed desktop swap
+ConditionPathExists=/etc/kazeni-installed
+ConditionPathExists=!/run/archiso
+ConditionPathExists=!/dev/kazeni-task
+ConditionPathExists=!/dev/virtio-ports/org.kazeni.agent
+After=swap.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=20s
+ExecStart=/usr/lib/kazeni/pressure/kazeni-zram

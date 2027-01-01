@@ -408,8 +408,10 @@ class SourceFile(Temporary):
                 calls.append((name, *args) if name in ("transact", "switch") else (name,))
                 if isinstance(answer := changes.get(name, result), BaseException):
                     raise answer
-                return answer
+                return update_agreed(*args) if name == "agreed" and answer is None else answer
             return called
+
+        update_agreed = update.agreed
 
         @contextmanager
         def lists(source, release):
@@ -419,8 +421,8 @@ class SourceFile(Temporary):
         @contextmanager
         def previous():
             yield note("back")
-        parts = dict(check_package_signatures=None, renew_list=None, settle=False, pending_updates=([], []), planned_changes=([], []),
-                     matching_quickshell=[], installed_package="0.51.0-1", create_checkpoint="entry.conf", switch=None, offers={},
+        parts = dict(check_package_signatures=None, renew_list=None, settle=False, pending_updates=([], []), planned_changes=update.Plan({}, {}, []),
+                     matching_quickshell=[], agreed=True, installed_packages={}, installed_package="0.51.0-1", create_checkpoint="entry.conf", switch=None, offers={},
                      transact=True, arrive=None, finish=None, newest_release=self.new_release, distrust=[], known_key=[b"key"],
                      is_trusted=True, trust=None, check_newcomers=None, forget_downloads=None, leave_source=False,
                      keep_release=[update.Package("kazeni", "0.51.1-1", "", "", 0)])
@@ -431,7 +433,7 @@ class SourceFile(Temporary):
                 update.update("uuid")
             finally:
                 self.calls = [call[0] for call in calls if call[0] in
-                              ("create_checkpoint", "switch", "transact", "arrive", "finish", "back")]
+                              ("agreed", "create_checkpoint", "switch", "transact", "arrive", "finish", "back")]
                 self.asked = next((call[1:] for call in calls if call[0] == "transact"), None)
                 self.assertFalse(update.DB_LOCK.exists())
 
@@ -441,21 +443,23 @@ class SourceFile(Temporary):
         for source in (None, update.Source("https://example.org", FINGERPRINT, release=FOLDER)):
             update.set_source(source)
             linux, version = ["linux"], "0.51.1-1" if source else "0.51.0-1"
-            waiting = dict(pending_updates=(linux, []), planned_changes=(linux, []), installed_package=version)
+            waiting = dict(pending_updates=(linux, []), planned_changes=update.Plan({}, {"linux": "7.1-1"}, []), installed_package=version)
+            consent = ["agreed"] if source else []
+            args = ("-Su", "--noconfirm") if source else ("-Su",)
             with self.subTest(source=source):
                 self.updating()
                 self.assertEqual(self.calls, ["switch", "arrive", "finish"])
                 self.updating(**waiting)
-                self.assertEqual(self.calls, ["create_checkpoint", "switch", "transact", "arrive", "finish"])
-                self.assertEqual(self.asked, ({"linux"}, "entry.conf", "-Su"))
+                self.assertEqual(self.calls, consent + ["create_checkpoint", "switch", "transact", "arrive", "finish"])
+                self.assertEqual(self.asked, ({"linux"}, "entry.conf", *args))
                 with self.assertRaisesRegex(update.Unchanged, "No package was changed"):
                     self.updating(**waiting, transact=False)
-                self.assertEqual(self.calls, ["create_checkpoint", "switch", "transact", "back"])
+                self.assertEqual(self.calls, consent + ["create_checkpoint", "switch", "transact", "back"])
                 # Some packages can belong to the new lists now, so these stay.
                 for error in (KeyboardInterrupt(), subprocess.CalledProcessError(1, "x")):
                     with self.assertRaisesRegex(update.UpdateError, "\n.*choose entry.conf"):
                         self.updating(**waiting, transact=error)
-                    self.assertEqual(self.calls, ["create_checkpoint", "switch", "transact"])
+                    self.assertEqual(self.calls, consent + ["create_checkpoint", "switch", "transact"])
                 self.updating(settle=True)
                 self.assertEqual(self.calls, [])
                 for fault in (dict(refreshed_lists=update.UpdateError("other list")), dict(renew_list=update.UpdateError("other")),
@@ -467,28 +471,66 @@ class SourceFile(Temporary):
                 for error in (OSError("full"), KeyboardInterrupt()):
                     with self.assertRaises(type(error)):
                         self.updating(**waiting, switch=error)
-                    self.assertEqual(self.calls, ["create_checkpoint", "switch", "back"])
+                    self.assertEqual(self.calls, consent + ["create_checkpoint", "switch", "back"])
                 with self.assertRaises(update.UpdateError):
                     self.updating(**waiting, create_checkpoint=update.UpdateError("Reboot, and then try again."))
-                self.assertEqual(self.calls, ["create_checkpoint"])
+                self.assertEqual(self.calls, consent + ["create_checkpoint"])
         self.assertIn("Kazeni itself is not updated yet", self.output.getvalue())
         # Pacman went back to older packages for a release, or another version came than the one that was asked for.
-        self.updating(planned_changes=(["linux"], ["linux"]), installed_package="0.51.1-1", matching_quickshell=["kazeni/quickshell"])
-        self.assertEqual(self.asked, ({"linux", "quickshell"}, "entry.conf", "-Suu", "kazeni/quickshell"))
+        self.updating(planned_changes=update.Plan({"linux": "7.2-1"}, {"linux": "7.1-1", "quickshell": "0.3.2-1"},
+                                                  ["linux"]), installed_packages={"linux": "7.2-1"},
+                      installed_package="0.51.1-1", matching_quickshell=["kazeni/quickshell"])
+        self.assertEqual(self.asked, ({"linux", "quickshell"}, "entry.conf", "-Suu", "kazeni/quickshell", "--noconfirm"))
         with self.assertRaisesRegex(update.UpdateError, "Kazeni 0.51.1-1 was not installed"):
-            self.updating(planned_changes=(["linux"], []))
+            self.updating(planned_changes=update.Plan({}, {"linux": "7.1-1"}, []))
         self.assertNotIn("arrive", self.calls)
         for fault in ("newest_release", "keep_release"):  # Arch and Kazeni change together, or not at all.
             with self.assertRaisesRegex(update.UpdateError, "expired"):
-                self.updating(planned_changes=(["linux"], []), **{fault: update.UpdateError("expired")})
+                self.updating(planned_changes=update.Plan({}, {"linux": "7.1-1"}, []), **{fault: update.UpdateError("expired")})
             self.assertEqual(self.calls, [])
+
+    def test_signed_preview_is_complete_before_consent_and_cancellation(self):
+        update.set_source(update.Source("https://example.org", FINGERPRINT))
+        installed = {"kazeni": "0.51.0-1", "kazeni-desktop": "0.51.0-1", "quickshell": "0.3.2-1"}
+        targets = {name: "0.51.1-1" for name in ("kazeni", "kazeni-desktop")}
+        targets.update({"quickshell": "0.3.2-2", "new-dep": "1-1"})
+        downgrades = [f"arch-package-{index}" for index in range(7)]
+        installed.update(dict.fromkeys(downgrades, "2:7.2-1"))
+        targets.update(dict.fromkeys(downgrades, "2:7.1-1"))
+        plan = update.Plan(installed, targets, downgrades)
+
+        def decline(question):
+            self.assertIn("Proceed with installation", question)
+            shown = self.output.getvalue()
+            for line in ("Kazeni package: 0.51.0-1 → 0.51.1-1", "Tested Arch date: " + update.day(self.new_release.arch),
+                         "kazeni-desktop: 0.51.0-1 → 0.51.1-1", "new-dep: not installed → 1-1",
+                         "quickshell: 0.3.2-1 → 0.3.2-2", *(f"{name}: 2:7.2-1 → 2:7.1-1" for name in downgrades)):
+                self.assertIn(line, shown)
+            return "n"
+
+        with patch("builtins.input", side_effect=decline) as answer:
+            self.updating(planned_changes=plan, agreed=None)
+        answer.assert_called_once()
+        self.assertEqual(self.calls, ["agreed"])
+        self.assertIn("Update cancelled", self.output.getvalue())
+        with patch("builtins.input", side_effect=EOFError) as answer:
+            self.updating(planned_changes=plan, agreed=None)
+        answer.assert_called_once()
+        self.assertEqual(self.calls, ["agreed"])
+
+    def test_signed_update_requires_a_fresh_preview_if_installed_versions_changed(self):
+        update.set_source(update.Source("https://example.org", FINGERPRINT))
+        plan = update.Plan({"linux": "7.0-1"}, {"linux": "7.1-1"}, [])
+        with self.assertRaisesRegex(update.UpdateError, "Installed packages changed during the preview"):
+            self.updating(planned_changes=plan, installed_packages={"linux": "7.2-1"})
+        self.assertEqual(self.calls, ["agreed"])
 
     def test_packages_that_the_owner_holds_back_are_named(self):
         update.set_source(update.Source("https://example.org", FINGERPRINT))
         for held in (["kazeni"], ["linux", "kazeni-desktop"]):
             with self.assertRaisesRegex(update.UpdateError, f"holds back {held[-1]}, so Kazeni 0.51.1 with .* cannot be installed. "
                                                             "Nothing was changed"):
-                self.updating(pending_updates=([], held), planned_changes=(["linux"], []))
+                self.updating(pending_updates=([], held), planned_changes=update.Plan({}, {"linux": "7.1-1"}, []))
             self.assertEqual(self.calls, [])
         self.updating(pending_updates=([], ["linux"]))
         self.assertIn("holds back linux. So this computer does not get exactly the tested packages", self.output.getvalue())
@@ -513,8 +555,11 @@ class SourceFile(Temporary):
               patch.object(update, "installed_packages", return_value={"kazeni": "0.51.0-1", "linux": "7.2-1", "other": "1-1"}),
               patch.object(update, "output", side_effect=lambda *args: answers[args])):
             run.return_value.returncode, run.return_value.stdout = 0, plan
-            self.assertEqual(update.planned_changes(self.root), (["kazeni", "linux", "new-dep"], ["linux"]))
+            self.assertEqual(update.planned_changes(self.root, "kazeni/quickshell"), update.Plan(
+                {"kazeni": "0.51.0-1", "linux": "7.2-1", "other": "1-1"},
+                {"kazeni": "0.51.1-1", "linux": "7.1-1", "new-dep": "1-1"}, ["linux"]))
             self.assertIn("--print", run.call_args.args[0])
+            self.assertEqual(run.call_args.args[0][-1], "kazeni/quickshell")
             run.return_value.returncode = 1
             with self.assertRaisesRegex(update.UpdateError, "cannot bring this system to the release.*Nothing was changed"):
                 update.planned_changes(self.root)

@@ -29,7 +29,7 @@ from .ci_api import _interrupt_on_term, _pairs
 
 log = logging.getLogger(__name__)
 
-VERSION = "0.58.0"
+VERSION = "0.59.0"
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_SAVE_BYTES = 1024 * 1024
 MAX_RESULT_BYTES = 8 * 1024 * 1024

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window, delete_widget
 from tests.test_studio import Repo
 
 try:
@@ -28,7 +29,7 @@ class BufferTests(Repo):
 
     def dialog(self):
         dialog = StudioDialog(None, SimpleNamespace(repo=str(self.repo)))
-        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(delete_widget, dialog)
         return dialog
 
     def edit(self, dialog, path, text, at_end=False):
@@ -223,8 +224,7 @@ class DockTests(Project):
         workspaces.select(self.mission, self.workspace)
         self.win = Window(self.mission)
         self.win.timer.stop()
-        self.addCleanup(self.win.deleteLater)
-        self.addCleanup(self.win.close)
+        self.addCleanup(close_window, self.win)
         self.dialog = StudioDialog(self.win, self.mission)
         self.win.studio = self.dialog
         self.addCleanup(self.dialog.deleteLater)

@@ -52,6 +52,32 @@ class HostPressure(unittest.TestCase):
         self.assertEqual(missing, host_pressure.Sample())
         self.assertIsNone(host_pressure.hold_reason(missing, host_pressure.stalled(missing, ["io"])))
 
+    def test_cgroup_psi_windows_stay_within_the_same_scope(self):
+        group = self.proc / "group"
+        group.mkdir()
+        (self.pressure / "cpu").write_text("some avg10=40 avg60=4\n")
+        (group / "cpu.pressure").write_text("some avg10=4 avg60=40\n")
+        self.assertEqual(host_pressure.stalled(host_pressure.sample(proc=self.proc, groups=[group])), [])
+        (group / "cpu.pressure").write_text("some avg10=20 avg60=40\n")
+        reading = host_pressure.sample(proc=self.proc, groups=[group])
+        self.assertEqual(host_pressure.stalled(reading), ["cpu"])
+        self.assertEqual(host_pressure.hold_reason(reading, allow_psi=True),
+                         "Waiting for CPU pressure to ease")
+
+    def test_severe_cgroup_memory_uses_short_window_and_cannot_be_waived(self):
+        for short, held, expected in ((5, (), True), (2.5, ["severe_memory"], True),
+                                      (2.49, ["severe_memory"], False)):
+            with self.subTest(short=short, held=held):
+                reading = host_pressure.Sample(cgroup_memory=({"full": {"avg10": short, "avg60": 0}},))
+                holds = host_pressure.stalled(reading, held)
+                self.assertEqual(bool(host_pressure.hold_reason(reading, holds, allow_psi=True)), expected)
+
+    def test_host_emergency_headroom_does_not_depend_on_psi_or_swap(self):
+        reading = host_pressure.Sample(available_mib=511, swap_free_mib=8192)
+        self.assertEqual(host_pressure.stalled(reading, cgroup_available=8192), ["headroom"])
+        self.assertIsNotNone(host_pressure.hold_reason(reading, allow_psi=True))
+        self.assertEqual(host_pressure.stalled(host_pressure.Sample(available_mib=512)), [])
+
     def test_disk_floor_is_independent_of_psi_and_cannot_be_waived(self):
         floor = host_pressure.DISK_FLOOR_MIB * host_pressure.MIB
         below = host_pressure.Sample(disk_free_bytes=floor - 1)

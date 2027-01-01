@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.58.0
+pkgver=0.59.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'
@@ -33,7 +33,7 @@ package_kazeni() {
     ln -s ../kazeni-migrate.service "$pkgdir/usr/lib/systemd/user/basic.target.wants/"
     install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
     ln -s ../kazeni-update-check.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/"
-    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{update,migrate}
+    install -Dm755 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{update,recovery,migrate}
     install -Dm644 -t "$pkgdir/usr/share/kazeni" "$tree"/packaging/{source.conf,arch-date}
     install -d "$pkgdir"/usr/share/kazeni/migrations/{system,user}
     cp -R "$tree"/packaging/migrations/{system,user} "$pkgdir/usr/share/kazeni/migrations/"
@@ -60,7 +60,7 @@ package_kazeni-desktop() {
              brightnessctl cage cups ddcutil fastfetch ffmpeg ffmpegthumbnailer fish foot gdk-pixbuf2 glib2 glibc glycin greetd grim gsettings-desktop-schemas
              gtk-update-icon-cache hypridle hyprland hyprland-guiutils hyprlock hyprpolkitagent
              hyprsunset ipp-usb iproute2 jq kbd kazeni-portal-hyprland libglvnd libnotify libxkbcommon linux-firmware-qlogic mesa mkinitcpio networkmanager
-             nftables nm-connection-editor nss-mdns pavucontrol pipewire-audio pipewire-pulse python-gobject qt6-imageformats qt6-svg quickshell
+             nftables nm-connection-editor nss-mdns pavucontrol pipewire-audio pipewire-pulse power-profiles-daemon python-gobject qt6-imageformats qt6-svg quickshell
              ristretto slurp thunar ttf-dejavu tumbler udisks2 gvfs upower wireplumber wl-clipboard
              wf-recorder xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-user-dirs)
     optdepends=('mpv: play the selected part of a recording'
@@ -95,6 +95,8 @@ package_kazeni-desktop() {
     install -m440 "$tree/desktop/kazeni-region.sudoers" "$pkgdir/etc/sudoers.d/kazeni-region"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-region-repair.service"
     install -m644 -t "$share" "$tree"/desktop/{firewall,firewall_settings,printing,printing_settings}.py
+    install -m644 -t "$share" "$tree/desktop/power_settings.py"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/logind.conf.d" "$tree/desktop/session/60-kazeni-lid.conf"
     install -Dm755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-firewall"
     install -m440 "$tree/desktop/kazeni-firewall.sudoers" "$pkgdir/etc/sudoers.d/kazeni-firewall"
     install -Dm755 "$tree/desktop/session/kazeni-firewall-dispatcher" \
@@ -103,6 +105,11 @@ package_kazeni-desktop() {
     install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
     ln -s ../kazeni-firewall.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
     ln -s ../kazeni-region-repair.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+    local pressure="$tree/desktop/session/pressure"
+    install -Dm755 -t "$pkgdir/usr/lib/systemd/system-generators" "$pressure/kazeni-pressure-generator"
+    install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$pressure/kazeni-zram.service"
+    install -Dm755 -t "$pkgdir/usr/lib/kazeni/pressure" "$pressure/kazeni-zram"
+    install -Dm644 -t "$pkgdir/usr/lib/kazeni/pressure" "$pressure/40-kazeni-pressure.conf"
     # USB drives: udisks2 only on an installed system, and no RAID set is assembled because mdadm came with it.
     install -Dm644 "$tree/desktop/drives/udisks2.conf" "$pkgdir/usr/lib/systemd/system/udisks2.service.d/kazeni.conf"
     install -Dm644 "$tree/desktop/drives/gvfs-udisks2-volume-monitor.conf" \

@@ -1,0 +1,1022 @@
+#!/usr/bin/python3 -I
+"""Inspect, restore, undo or remove Kazeni recovery checkpoints."""
+import argparse
+from contextlib import contextmanager, redirect_stdout
+from dataclasses import dataclass
+from datetime import datetime
+import fcntl
+import filecmp
+import hashlib
+from importlib.machinery import SourceFileLoader
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+from types import ModuleType
+from uuid import uuid4
+
+BOOT = Path('/boot')
+ROOT = Path('/')
+RUN = Path('/run')
+RESTART = RUN / 'kazeni-recovery-restart'
+UPDATER = Path('/usr/local/bin/kazeni-update')
+CHECKPOINT = re.compile(r'kazeni-recovery-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}')
+TOKEN = re.compile(r'[0-9a-f]{32}')
+REMOVE_TOKEN = re.compile(r'[0-9a-f]{64}')
+REMOVAL = '.kazeni-remove-'
+ROOT_UID = 0
+UUID = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+IMAGE = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]*')
+MENU = ('kazeni.conf', 'software.conf')
+MIB = 1024**2
+DB_LOCK = Path('var/lib/pacman/db.lck')
+LOCK_MARK = re.compile(r'kazeni-update ([0-9a-f-]{36}) ([0-9]{1,10}) ([0-9]{1,20})\n')
+
+
+class RecoveryError(Exception):
+    pass
+
+
+def command(*args):
+    return subprocess.run(
+        [f'/usr/bin/{args[0]}', *args[1:]], check=True, text=True, errors='replace',
+        env={'PATH': '/usr/bin', 'LC_ALL': 'C'}, stdin=subprocess.DEVNULL, capture_output=True,
+    ).stdout.strip()
+
+
+def mount_info(path):
+    return command('findmnt', '-nro', 'FSTYPE,FSROOT,UUID', '--mountpoint', path).split()
+
+
+def root_id(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISDIR(info.st_mode) or info.st_ino != 256:
+        raise RecoveryError(f'Expected a Btrfs subvolume at {path.name}.')
+    return int(command('btrfs', 'inspect-internal', 'rootid', path))
+
+
+@dataclass(frozen=True)
+class Machine:
+    uuid: str
+    esp: str
+    mounted: str
+    running: int
+    unlock: tuple
+
+    @property
+    def booted(self):
+        return '@' if self.mounted.startswith('@') else self.mounted
+
+
+def unlock_options(options):
+    return tuple(word for word in options if word.startswith(('rd.luks.', 'luks.', 'cryptdevice=')))
+
+
+def installed():
+    if (os.geteuid() != 0 or not (ROOT / 'etc/kazeni-installed').is_file()
+            or not Path('/sys/firmware/efi').is_dir() or (RUN / 'archiso').exists()):
+        raise RecoveryError('Recovery requires administrator access on an installed Kazeni UEFI system.')
+    root, home, boot = (mount_info(path) for path in (ROOT, ROOT / 'home', BOOT))
+    if len(root) != 3 or root[0] != 'btrfs' or not UUID.fullmatch(root[2]):
+        raise RecoveryError('The running root must be on the installed Btrfs filesystem.')
+    mounted = root[1].removeprefix('/')
+    if mounted != '@' and not CHECKPOINT.fullmatch(mounted) and not re.fullmatch(
+            r'@kazeni-restored-[0-9a-f]{32}', mounted):
+        raise RecoveryError('Boot Kazeni or one of its recovery checkpoints.')
+    if home != ['btrfs', '/@home', root[2]]:
+        raise RecoveryError('Mount the installed @home subvolume at /home.')
+    if len(boot) != 3 or boot[:2] != ['vfat', '/'] or not re.fullmatch(r'[0-9a-fA-F]{4}-[0-9a-fA-F]{4}', boot[2]):
+        raise RecoveryError('Mount the installed EFI system partition at /boot.')
+    info = BOOT.stat()
+    if info.st_uid != 0 or info.st_mode & 0o022:
+        raise RecoveryError('The EFI partition must be writable only by root.')
+    machine = Machine(root[2], boot[2], mounted, root_id(ROOT),
+                      unlock_options(Path('/proc/cmdline').read_text().split()))
+    verify_fstab(ROOT, machine)
+    return machine
+
+
+def verify_fstab(root, machine):
+    if not (root / 'etc/kazeni-installed').is_file():
+        raise RecoveryError('The system root lacks the Kazeni installation marker.')
+    wanted = {'/': (machine.uuid, 'btrfs'), '/home': (machine.uuid, 'btrfs'), '/boot': (machine.esp, 'vfat')}
+    matched = set()
+    for line in (root / 'etc/fstab').read_text().splitlines():
+        fields = line.partition('#')[0].split()
+        if len(fields) < 4:
+            continue
+        source, target, fs, options = fields[:4]
+        if target in wanted:
+            uuid, kind = wanted[target]
+            subvol = [word for word in options.split(',') if word.startswith(('subvol=', 'subvolid='))]
+            if (target in matched or source.lower() != f'uuid={uuid.lower()}' or fs != kind
+                    or (target == '/home' and subvol != ['subvol=@home'])
+                    or (target == '/' and subvol)):
+                raise RecoveryError('The root, home or EFI entry in fstab does not match this installation.')
+            matched.add(target)
+        elif target in {'/var', '/usr', '/etc'} or target.startswith(('/var/', '/usr/', '/etc/', '/boot/')):
+            raise RecoveryError('Recovery requires system files on the root subvolume.')
+    if matched != wanted.keys():
+        raise RecoveryError('The system is missing a root, home or EFI entry in fstab.')
+
+
+@contextmanager
+def top_level(machine, writable):
+    top = Path(tempfile.mkdtemp(prefix='kazeni-recovery-', dir=RUN))
+    try:
+        command('mount', '-t', 'btrfs', '-o', 'subvolid=5' if writable else 'ro,subvolid=5',
+                f'UUID={machine.uuid}', top)
+        try:
+            if mount_info(top) != ['btrfs', '/', machine.uuid]:
+                raise RecoveryError('The Btrfs top-level mount does not match the running filesystem.')
+            yield top
+        finally:
+            command('umount', top)
+    finally:
+        # Never recursively clean a path that may still be mounted.
+        top.rmdir()
+
+
+@dataclass(frozen=True)
+class Entry:
+    options: tuple
+    images: tuple
+
+    def render(self, title, prefix='', software=False):
+        options = [word for word in self.options if word != 'kazeni.graphics=software']
+        if software:
+            options.append('kazeni.graphics=software')
+        return (f'title {title}\n' + ''.join(f'{kind} /{prefix}{name}\n' for kind, name in self.images)
+                + 'options ' + ' '.join(options) + '\n')
+
+    def main(self):
+        return Entry(tuple('rootflags=subvol=@' if word.startswith('rootflags=') else word
+                           for word in self.options), self.images)
+
+
+def read_entry(path, machine, subvol, prefix=''):
+    options = []
+    images = []
+    for line in path.read_text().splitlines():
+        fields = line.strip().split(maxsplit=1)
+        if not fields or fields[0].startswith('#'):
+            continue
+        if len(fields) != 2:
+            raise RecoveryError(f'Invalid boot entry {path.name}.')
+        key, value = fields
+        if key == 'title':
+            continue
+        if key == 'options':
+            options.append(tuple(value.split()))
+        elif key in ('linux', 'initrd') and value.startswith(f'/{prefix}'):
+            name = value[len(prefix) + 1:]
+            if not IMAGE.fullmatch(name):
+                raise RecoveryError(f'Invalid boot image path in {path.name}.')
+            images.append((key, name))
+        else:
+            raise RecoveryError(f'Unsupported boot directive in {path.name}.')
+    if (len(options) != 1
+            or [w for w in options[0] if w.startswith('root=')] != [f'root=UUID={machine.uuid}']
+            or [w for w in options[0] if w.startswith('rootflags=')] != [f'rootflags=subvol={subvol}']
+            or unlock_options(options[0]) != machine.unlock
+            or [name for kind, name in images if kind == 'linux'] != ['vmlinuz-linux']
+            or ('initrd', 'initramfs-linux.img') not in images
+            or len({name for _, name in images}) != len(images)
+            or any(name in MENU or name.endswith(('.tmp', '.conf')) for _, name in images)):
+        raise RecoveryError(f'Boot entry {path.name} does not match this installation.')
+    return Entry(options[0], tuple(images))
+
+
+def images_for(entry, folder):
+    return [folder / name for _, name in entry.images]
+
+
+def file_size(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISREG(info.st_mode):
+        raise RecoveryError(f'Expected a regular boot file at {path.name}.')
+    return info.st_size
+
+
+def package_locked(path):
+    if not os.path.lexists(path):
+        return False
+    if not stat.S_ISREG(path.lstat().st_mode):
+        return True
+    with path.open() as stream:
+        mark = LOCK_MARK.fullmatch(stream.read(200))
+    if not mark:
+        return True
+    if mark[1] != Path('/proc/sys/kernel/random/boot_id').read_text().strip():
+        return False
+    try:
+        state, *fields = (Path('/proc') / mark[2] / 'stat').read_text().rpartition(') ')[2].split()
+    except FileNotFoundError:
+        return False
+    return state not in ('Z', 'X') and fields[18] == mark[3]
+
+
+def package_system(root, entry, folder, *, check_lock=True):
+    """Check root and boot assets without running code from the saved root."""
+    state = root / 'var/lib/kazeni'
+    if (any(os.path.lexists(state / name) for name in ('unfinished', 'switched.json', 'removing'))
+            or (check_lock and package_locked(root / DB_LOCK))
+            or ((state / 'records').is_dir() and any((state / 'records').iterdir()))):
+        raise RecoveryError('The saved system has an incomplete package change and needs repair.')
+    local = root / DB_LOCK.parent / 'local'
+    for record in local.iterdir():
+        if record.is_dir() and (not file_size(record / 'desc') or not (record / 'files').is_file()):
+            raise RecoveryError('The saved system has an incomplete package record and needs repair.')
+    log = root / 'var/log/pacman.log'
+    if log.is_file():
+        last = None
+        with log.open(errors='replace') as stream:
+            for line in stream:
+                if match := re.search(r'\[ALPM\] transaction (started|completed|interrupted|failed)$', line.rstrip()):
+                    last = match[1]
+        if last not in (None, 'completed'):
+            raise RecoveryError('The saved system has an interrupted package transaction and needs repair.')
+
+    modules = []
+    for record in local.glob('linux-[0-9]*'):
+        match = re.search(r'^usr/lib/modules/([A-Za-z0-9_.+-]+)/vmlinuz$', (record / 'files').read_text(), re.M)
+        if match and match[1] not in {'.', '..'}:
+            modules.append(root / 'usr/lib/modules' / match[1])
+    if len(modules) != 1 or any(not file_size(path) for path in images_for(entry, folder)):
+        raise RecoveryError('The saved system is missing a kernel or boot image and needs repair.')
+    kernel = modules[0]
+    if (not file_size(kernel / 'vmlinuz') or not (kernel / 'modules.dep').is_file()
+            or not filecmp.cmp(kernel / 'vmlinuz', folder / 'vmlinuz-linux', shallow=False)):
+        raise RecoveryError('The saved boot kernel does not match its system and needs repair.')
+    for kind, name in entry.images:
+        if kind == 'initrd' and name.startswith('initramfs-'):
+            listed = command('lsinitcpio', '-l', folder / name)
+            if f'usr/lib/modules/{kernel.name}/' not in listed:
+                raise RecoveryError('The saved initramfs does not match its kernel and needs repair.')
+    return kernel.name
+
+
+def atomic_write(path, data):
+    draft = path.with_name(path.name + '.tmp')
+    with draft.open('wb') as stream:
+        if isinstance(data, bytes):
+            stream.write(data)
+        else:
+            with data.open('rb') as source:
+                shutil.copyfileobj(source, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    draft.replace(path)
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def preflight(root_free, boot_free, required):
+    if root_free < 2048 * MIB:
+        raise RecoveryError('Free at least 2 GiB on the Kazeni Btrfs filesystem.')
+    if boot_free < required + 256 * MIB:
+        raise RecoveryError('Free space on /boot for the saved images and at least 256 MiB of headroom.')
+
+
+def copy_space(paths, destination):
+    # Replacing one file at a time may temporarily need one more complete copy.
+    peak = added = 0
+    for path in paths:
+        size = file_size(path)
+        target = destination / path.name
+        peak = max(peak, added + size)
+        added += size - file_size(target)
+    return peak
+
+
+class Recovery:
+    def __init__(self, machine, top):
+        self.machine = machine
+        self.top = top
+        self.entries = BOOT / 'loader/entries'
+        self.state = BOOT / 'kazeni-recovery-actions'
+        self.pending = self.state / 'pending.json'
+        self.current = self.state / 'current.json'
+        self.main = top / '@'
+        self.free = (shutil.disk_usage(top).free, shutil.disk_usage(BOOT).free)
+
+    def journal(self, path):
+        if not path.exists():
+            return None
+        row = json.loads(path.read_text())
+        if (not isinstance(row, dict) or not TOKEN.fullmatch(str(row.get('id', '')))
+                or not CHECKPOINT.fullmatch(str(row.get('checkpoint', '')))
+                or row.get('uuid') != self.machine.uuid or row.get('esp') != self.machine.esp
+                or row.get('action') not in ('restore', 'undo') or type(row.get('old')) is not int
+                or (row.get('new') is not None and type(row['new']) is not int)
+                or (row.get('hashes') is not None and not isinstance(row['hashes'], dict))
+                or (row.get('hashes') is None and (path != self.pending or row['action'] != 'restore'))
+                or type(row.get('unsafe')) is not bool):
+            raise RecoveryError('The recovery journal is invalid.')
+        return row
+
+    def record(self, path, row):
+        atomic_write(path, json.dumps(row).encode())
+
+    def archive(self, row):
+        return self.state / row['id']
+
+    def previous(self, row):
+        return self.top / f"@kazeni-previous-{row['id']}"
+
+    def promoted(self, row):
+        return self.top / f"@kazeni-restored-{row['id']}"
+
+    def point(self, name, *, check_lock):
+        prefix = f'kazeni-recovery/{name}/'
+        entry = read_entry(self.entries / f'{name}.conf', self.machine, name, prefix)
+        folder = BOOT / prefix
+        root = self.top / name
+        identity = root_id(root)
+        if identity is None or (self.machine.booted == name and identity != self.machine.running):
+            raise RecoveryError('The running recovery root does not match its checkpoint.')
+        verify_fstab(root, self.machine)
+        kernel = package_system(root, entry, folder, check_lock=check_lock)
+        if self.machine.booted == name and kernel != os.uname().release:
+            raise RecoveryError('The saved boot files do not match the running recovery kernel.')
+        return entry, folder
+
+    def menu(self, folder):
+        main, software = (read_entry(folder / name, self.machine, '@') for name in MENU)
+        if software.images != main.images or set(software.options) != {*main.options, 'kazeni.graphics=software'}:
+            raise RecoveryError('The two Kazeni menu entries must use the same boot images.')
+        return main
+
+    def undo_target(self, row):
+        if row['unsafe']:
+            raise RecoveryError('The previous system has an incomplete update or missing boot files and needs repair.')
+        path = self.previous(row)
+        if root_id(path) is None and root_id(self.main) == row['old']:
+            path = self.main  # The root move completed before the journal was cleared.
+        if root_id(path) != row['old']:
+            raise RecoveryError('The saved previous system no longer matches this restore.')
+        if command('btrfs', 'property', 'get', '-ts', path, 'ro') != 'ro=false':
+            raise RecoveryError('The previous system must be a writable Btrfs subvolume.')
+        verify_fstab(path, self.machine)
+        archive = self.archive(row)
+        entry = self.menu(archive)
+        files = [*(archive / name for name in MENU), *images_for(entry, archive)]
+        if any(not file_size(path) or digest(path) != row['hashes'].get(path.name) for path in files):
+            raise RecoveryError('The saved boot files are missing or have changed. The previous system needs repair.')
+        package_system(path, entry, archive, check_lock=not (row['action'] == 'undo'
+                       and self.machine.running == row['old']))
+        return entry, archive
+
+    def archive_space(self, row=None):
+        entry = self.menu(self.entries)
+        files = [path for path in images_for(entry, BOOT) if file_size(path)]
+        if row is not None:
+            return copy_space(files, self.archive(row))
+        return sum(file_size(path) for path in files)
+
+    def status(self, *, locked_db=False):
+        booted = self.machine.booted
+        status = dict(booted=booted, restore=None, undo=None, message='',
+                      root_free=self.free[0], boot_free=self.free[1])
+        try:
+            pending = self.journal(self.pending)
+            current = None if pending else self.journal(self.current)
+            if not locked_db and package_locked(ROOT / DB_LOCK):
+                raise RecoveryError('The running system has a package database lock. Finish or repair the package change.')
+            if pending:
+                status['pending'] = pending['action']
+                point = pending['checkpoint']
+                valid_running = {pending['new']} if pending['action'] == 'restore' else {pending['old'], pending['new']}
+                if booted != point and (booted != '@' or self.machine.running not in valid_running):
+                    raise RecoveryError(f'Restart into {point} to finish the interrupted {pending["action"]}.')
+                entry, folder = self.point(point, check_lock=not locked_db or booted != point)
+                reserve = 0
+                if pending['action'] == 'undo':
+                    entry, folder = self.undo_target(pending)
+                elif pending['hashes'] is None:
+                    reserve = self.archive_space(pending)
+                preflight(*self.free, reserve + copy_space(images_for(entry, folder), BOOT))
+                status[pending['action']] = point if pending['action'] == 'restore' else pending['id']
+                status['message'] = f'Finish the interrupted {pending["action"]} before changing packages.'
+            elif RESTART.exists():
+                status['restart'] = True
+                status['message'] = 'Restart and choose Kazeni to finish undoing the restore.'
+            elif booted != '@':
+                if current and current['action'] == 'restore' and current['checkpoint'] == booted:
+                    raise RecoveryError('This restore is complete. Restart and choose Kazeni.')
+                if root_id(self.main) is None:
+                    raise RecoveryError('The main system root is missing.')
+                entry, folder = self.point(booted, check_lock=not locked_db)
+                preflight(*self.free, self.archive_space() + copy_space(images_for(entry, folder), BOOT))
+                status['restore'] = booted
+                status['message'] = 'Make this recovery system permanent and restart into Kazeni.'
+            elif current and current['action'] == 'restore':
+                if self.machine.mounted != '@' or root_id(self.main) != current['new']:
+                    raise RecoveryError('The running main system does not match the last restore.')
+                if self.machine.running != current['new']:
+                    raise RecoveryError('Restart and choose Kazeni before undoing the restore.')
+                entry, folder = self.undo_target(current)
+                self.point(current['checkpoint'], check_lock=True)
+                preflight(*self.free, copy_space(images_for(entry, folder), BOOT))
+                status['undo'] = current['id']
+                status['message'] = 'Undo the restore on the next restart into Kazeni.'
+            else:
+                status['message'] = 'No recovery action is available.'
+        except (OSError, ValueError, subprocess.CalledProcessError, RecoveryError) as exc:
+            status['message'] = problem(exc)
+        return status
+
+    def prepare_restore(self, point):
+        old = root_id(self.main)
+        if old is None:
+            raise RecoveryError('The main system root is missing.')
+        row = dict(id=uuid4().hex, action='restore', checkpoint=point, old=old, new=None,
+                   uuid=self.machine.uuid, esp=self.machine.esp, hashes=None, unsafe=False)
+        self.state.mkdir(exist_ok=True)
+        sync_directory(BOOT)
+        self.record(self.pending, row)
+        return row
+
+    def save_previous_boot(self, row):
+        if root_id(self.main) != row['old']:
+            raise RecoveryError('The main system root changed before its boot files could be saved.')
+        entry = self.menu(self.entries)
+        archive = self.archive(row)
+        archive.mkdir(exist_ok=True)
+        row['hashes'] = {}
+        for path in [*(self.entries / name for name in MENU), *images_for(entry, BOOT)]:
+            if file_size(path):
+                target = archive / path.name
+                atomic_write(target, path)
+                row['hashes'][path.name] = digest(target)
+            else:
+                row['unsafe'] = True
+        try:
+            verify_fstab(self.main, self.machine)
+            package_system(self.main, entry, archive)
+        except (OSError, ValueError, subprocess.CalledProcessError, RecoveryError):
+            row['unsafe'] = True
+        # The archive directory must survive before the journal can refer to it.
+        sync_directory(self.state)
+        self.record(self.pending, row)
+
+    def snapshot(self, row):
+        stage = self.promoted(row)
+        if root_id(stage) is None:
+            command('btrfs', 'subvolume', 'snapshot', self.top / row['checkpoint'], stage)
+        # A snapshot also contains our package lock. Pacman has never used this copy.
+        lock = stage / DB_LOCK
+        if os.path.lexists(lock):
+            if not LOCK_MARK.fullmatch(lock.read_text()):
+                raise RecoveryError('The staged system contains an unexpected package database lock.')
+            lock.unlink()
+        row['new'] = root_id(stage)
+        command('btrfs', 'filesystem', 'sync', self.top)
+        self.record(self.pending, row)
+
+    def publish(self, entry, prefix=''):
+        for index, name in enumerate(MENU):
+            title = 'Kazeni OS (software rendering)' if index else 'Kazeni OS'
+            atomic_write(self.entries / name, entry.render(title, prefix, software=bool(index)).encode())
+
+    def switch(self, source, retained, before, after):
+        # The menu already points to a separate, verified checkpoint. Both renames may be retried.
+        if root_id(self.main) == before and root_id(retained) is None and root_id(source) == after:
+            self.main.rename(retained)
+            command('btrfs', 'filesystem', 'sync', self.top)
+        if root_id(self.main) is None and root_id(retained) == before and root_id(source) == after:
+            source.rename(self.main)
+            command('btrfs', 'filesystem', 'sync', self.top)
+        if (root_id(self.main) != after or root_id(retained) != before or root_id(source) is not None):
+            raise RecoveryError('The main or retained root changed since this action began.')
+
+    def apply(self, action, identifier):
+        status = self.status(locked_db=True)
+        if status[action] != identifier:
+            raise RecoveryError(status['message'] if status[action] is None else 'That recovery selection has changed.')
+        row = self.journal(self.pending)
+        if row is None:
+            if action == 'restore':
+                row = self.prepare_restore(identifier)
+            else:
+                row = self.journal(self.current)
+                row['action'] = 'undo'
+                self.record(self.pending, row)
+        point = row['checkpoint']
+        bridge, recovery_images = self.point(point, check_lock=self.machine.booted != point)
+        if action == 'restore':
+            if row['hashes'] is None:
+                self.save_previous_boot(row)
+            if row['new'] is None:
+                self.snapshot(row)
+            entry, folder = bridge.main(), recovery_images
+            staged = self.main if root_id(self.main) == row['new'] else self.promoted(row)
+            package_system(staged, entry, folder, check_lock=self.machine.running != row['new'])
+            source, retained, before, after = self.promoted(row), self.previous(row), row['old'], row['new']
+        else:
+            entry, folder = self.undo_target(row)
+            source, retained, before, after = self.previous(row), self.promoted(row), row['new'], row['old']
+            RESTART.touch()
+        self.publish(bridge, f'kazeni-recovery/{point}/')
+        self.switch(source, retained, before, after)
+        for path in images_for(entry, folder):
+            atomic_write(BOOT / path.name, path)
+        # The firmware always sees a self-contained menu entry. The recovery copy is never overwritten.
+        if action == 'undo':
+            for name in MENU:
+                atomic_write(self.entries / name, folder / name)
+        else:
+            self.publish(entry)
+        self.record(self.current, row)
+        self.pending.unlink()
+        sync_directory(self.state)
+
+
+def dated_checkpoint(name):
+    if not CHECKPOINT.fullmatch(name):
+        return False
+    try:
+        datetime.strptime(name.split('-')[2], '%Y%m%dT%H%M%SZ')
+    except ValueError:
+        return False
+    return True
+
+
+def verify_live_package_path():
+    for directory in (ROOT / 'var', ROOT / 'var/lib', ROOT / DB_LOCK.parent):
+        owned(directory, stat.S_ISDIR)
+    owned(ROOT / DB_LOCK, stat.S_ISREG, optional=True)
+
+
+def mount_paths():
+    """Read mount points and filesystem roots without following a candidate path."""
+    def decode(value):
+        return Path(re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), value))
+
+    for line in Path('/proc/self/mountinfo').read_text().splitlines():
+        fields, _, filesystem = line.partition(' - ')
+        yield decode(fields.split()[4]), decode(fields.split()[3]), filesystem.split()[0]
+
+
+def owned(path, kind, *, optional=False, device=None):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if optional:
+            return None
+        raise RecoveryError(f'Missing {path.name}.') from None
+    if (not kind(info.st_mode) or info.st_uid != ROOT_UID or info.st_mode & 0o022
+            or (device is not None and info.st_dev != device)):
+        raise RecoveryError(f'Unexpected file type, filesystem or ownership for {path.name}.')
+    return info
+
+
+def file_identity(path, info):
+    if info.st_nlink != 1:
+        raise RecoveryError(f'Unexpected hard link at {path.name}.')
+    # FAT inode numbers can change after the EFI partition is remounted. Keep the
+    # portable identity in the journal and use the live inode in the list token.
+    return [info.st_size, info.st_mtime_ns, birth_time(path), digest(path)]
+
+
+def birth_time(path):
+    return command('stat', '--format=%w', '--', path)
+
+
+def snapshot_identity(path):
+    identity = root_id(path)
+    fields = dict(line.strip().split(':', 1) for line in
+                  command('btrfs', 'subvolume', 'show', path).splitlines() if ':' in line)
+    uuid = fields.get('UUID', '').strip()
+    if (identity is None or identity <= 5 or fields.get('Subvolume ID', '').strip() != str(identity)
+            or not UUID.fullmatch(uuid) or not UUID.fullmatch(fields.get('Parent UUID', '').strip())):
+        raise RecoveryError('The saved root is not a verified Btrfs snapshot.')
+    if command('btrfs', 'subvolume', 'list', '-o', path):
+        raise RecoveryError('The snapshot contains nested subvolumes.')
+    return [identity, uuid]
+
+
+def exclusive_usage(top):
+    """Read existing full quota accounting only. Never enable quotas or start a rescan."""
+    def reliable():
+        status = command('btrfs', 'quota', 'status', top)
+        fields = dict(re.findall(r'^\s*([^:\n]+):[ \t]*(.*)$', status, re.M))
+        return (fields.get('Enabled') == 'yes' and fields.get('Inconsistent') == 'no'
+                and fields.get('Mode') == 'qgroup (full accounting)')
+
+    try:
+        if not reliable():
+            return {}
+        lines = command('btrfs', 'qgroup', 'show', '--raw', top).splitlines()
+        if not lines or lines[0].split()[:3] != ['qgroupid', 'rfer', 'excl']:
+            return {}
+        usage = {}
+        for line in lines[1:]:
+            match = re.match(r'^\s*0/(\d+)\s+(\d+)\s+(\d+)(?:\s|$)', line)
+            if match:
+                identity, referenced, exclusive = map(int, match.groups())
+                if exclusive > referenced or identity in usage:
+                    return {}
+                usage[identity] = exclusive
+        return usage if reliable() else {}
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return {}
+
+
+def checkpoint_version(root):
+    local = root / DB_LOCK.parent / 'local'
+    versions = [path.name.removeprefix('kazeni-') for path in local.glob('kazeni-[0-9]*')
+                if re.fullmatch(r'kazeni-[0-9][A-Za-z0-9.+:_-]*-[0-9]+(?:\.[0-9]+)?', path.name)]
+    if len(versions) == 1:
+        return versions[0]
+    value = (root / 'etc/kazeni-installed').read_text().strip()
+    return value if re.fullmatch(r'[0-9]+(?:\.[0-9]+){2}(?:-[0-9]+)?', value) else None
+
+
+def verify_saved_paths(root):
+    """Check all paths the shared boot validator reads from the snapshot."""
+    for name in ('etc', 'var', 'var/lib', 'var/log', 'usr', 'usr/lib', 'usr/lib/modules',
+                 'var/lib/pacman', 'var/lib/pacman/local'):
+        owned(root / name, stat.S_ISDIR)
+    for name in ('etc/kazeni-installed', 'etc/fstab', 'var/log/pacman.log', str(DB_LOCK)):
+        owned(root / name, stat.S_ISREG, optional=name in ('var/log/pacman.log', str(DB_LOCK)))
+    state = root / 'var/lib/kazeni'
+    if owned(state, stat.S_ISDIR, optional=True):
+        owned(state / 'records', stat.S_ISDIR, optional=True)
+    for record in (root / DB_LOCK.parent / 'local').iterdir():
+        if not record.name.startswith('linux-') and record.is_file() and not record.is_symlink():
+            continue  # Pacman keeps its database version in a regular file here.
+        owned(record, stat.S_ISDIR)
+        owned(record / 'desc', stat.S_ISREG)
+        owned(record / 'files', stat.S_ISREG)
+    for kernel in (root / 'usr/lib/modules').iterdir():
+        # Only package directories can be consulted by package_system.
+        if kernel.is_symlink() or kernel.is_dir():
+            owned(kernel, stat.S_ISDIR)
+            for name in ('vmlinuz', 'modules.dep'):
+                owned(kernel / name, stat.S_ISREG, optional=True)
+
+
+@dataclass
+class CheckpointFiles:
+    name: str
+    root: Path
+    folder: Path
+    entry: Path
+    journal: Path
+    snapshot: list | None
+    files: dict
+    live: dict
+    folder_inode: int | None
+    folder_birth: str | None
+    boot_bytes: int
+
+    def manifest(self, machine, version):
+        return dict(uuid=machine.uuid, esp=machine.esp, id=self.name, version=version,
+                    snapshot=self.snapshot, files=self.files, folder_birth=self.folder_birth)
+
+
+class Cleanup(Recovery):
+    def __init__(self, machine, top):
+        super().__init__(machine, top)
+        self.images = BOOT / 'kazeni-recovery'
+        self.device = owned(BOOT, stat.S_ISDIR).st_dev
+        self.mounts = tuple(mount_paths())
+        for path in (BOOT / 'loader', self.entries, self.images, self.state):
+            self.efi(path, stat.S_ISDIR, optional=path in (self.images, self.state))
+        owned(self.top, stat.S_ISDIR)
+
+    def efi(self, path, kind, *, optional=False):
+        if any(mount == path for mount, _, _ in self.mounts):
+            raise RecoveryError(f'Unexpected mount at {path.name}.')
+        return owned(path, kind, optional=optional, device=self.device)
+
+    def names(self):
+        top = list(self.top.iterdir())
+        names = {path.name for path in top}
+        names.update(path.name.removeprefix(REMOVAL).removesuffix('.json') for path in top
+                     if path.name.startswith(REMOVAL) and path.name.endswith('.json'))
+        if self.images.exists():
+            names.update(path.name for path in self.images.iterdir())
+        names.update(path.stem for path in self.entries.iterdir() if path.suffix in ('.conf', '.tmp'))
+        if dated_checkpoint(self.machine.mounted):
+            names.add(self.machine.mounted)
+        return sorted((name for name in names if dated_checkpoint(name)), reverse=True)
+
+    def protections(self, *, locked_db):
+        for path in (self.pending, self.current):
+            self.efi(path, stat.S_ISREG, optional=True)
+        for draft in (self.state / 'pending.json.tmp', self.state / 'current.json.tmp'):
+            if os.path.lexists(draft):
+                return 'A recovery operation has an unfinished journal.', None
+        pending, current = self.journal(self.pending), self.journal(self.current)
+        if pending or os.path.lexists(RESTART):
+            return 'Finish the pending recovery operation and restart before removing checkpoints.', None
+        verify_live_package_path()
+        if not locked_db and package_locked(ROOT / DB_LOCK):
+            return 'A package change is in progress or needs repair.', None
+        if any(os.path.lexists(root / 'var/lib/kazeni' / name)
+               for root in (ROOT, self.main) for name in ('unfinished', 'switched.json', 'removing')):
+            return 'Finish or repair the last package change before removing checkpoints.', None
+        return '', current['checkpoint'] if current and current['action'] == 'restore' else None
+
+    def referenced(self, name, snapshot):
+        for path in self.entries.iterdir():
+            if path.suffix.casefold() != '.conf' or path.name == f'{name}.conf':
+                continue
+            self.efi(path, stat.S_ISREG)
+            text = path.read_text().casefold()
+            if name.casefold() in text or (snapshot and re.search(rf'\bsubvolid={snapshot[0]}\b', text)):
+                return True
+        return False
+
+    def items(self, name):
+        root, folder = self.top / name, self.images / name
+        entry, draft = (self.entries / f'{name}{suffix}' for suffix in ('.conf', '.tmp'))
+        journal = self.top / f'{REMOVAL}{name}.json'
+        folder_info = self.efi(folder, stat.S_ISDIR, optional=True)
+        files, live = {}, {}
+        # A separate namespace keeps entry keys from ever becoming image paths.
+        paths = {'entry': entry, 'draft': draft}
+        if folder_info:
+            paths.update({f'image/{path.name}': path for path in folder.iterdir()})
+        for key, path in paths.items():
+            info = self.efi(path, stat.S_ISREG, optional=key in ('entry', 'draft'))
+            if info:
+                files[key] = file_identity(path, info)
+                live[key] = [info.st_ino, info.st_ctime_ns]
+        return CheckpointFiles(name, root, folder, entry, journal, None, files, live,
+                               folder_info.st_ino if folder_info else None,
+                               birth_time(folder) if folder_info else None,
+                               sum(identity[0] for identity in files.values()))
+
+    def plan(self, items, *, locked_db):
+        """Return the verified deletion manifest, optional version and completion status."""
+        name = items.name
+        info = owned(items.journal, stat.S_ISREG, optional=True)
+        if info:
+            if info.st_nlink != 1 or info.st_size > 65536:
+                raise RecoveryError('The checkpoint removal record is invalid.')
+            plan = json.loads(items.journal.read_text())
+            self.check_resume(items, plan)
+            return plan, plan['version'], False
+        if not items.snapshot or 'entry' not in items.files or items.folder_inode is None:
+            raise RecoveryError('The snapshot, EFI images or boot entry are missing.')
+        prefix = f'kazeni-recovery/{name}/'
+        entry = read_entry(items.entry, self.machine, name, prefix)
+        if set(items.files) != {'entry', *(f'image/{image}' for _, image in entry.images)}:
+            raise RecoveryError('The checkpoint has missing or unexpected EFI files.')
+        verify_saved_paths(items.root)
+        verify_fstab(items.root, self.machine)
+        package_system(items.root, entry, items.folder,
+                       check_lock=not locked_db or items.snapshot[0] != self.machine.running)
+        version = checkpoint_version(items.root)
+        return items.manifest(self.machine, version), version, True
+
+    def check_resume(self, items, plan):
+        if (not isinstance(plan, dict)
+                or set(plan) != {'id', 'uuid', 'esp', 'version', 'snapshot', 'files', 'folder_birth'}
+                or (plan['id'], plan['uuid'], plan['esp']) != (items.name, self.machine.uuid, self.machine.esp)
+                or (plan['version'] is not None and not isinstance(plan['version'], str))
+                or not isinstance(plan['snapshot'], list) or len(plan['snapshot']) != 2
+                or type(plan['snapshot'][0]) is not int or plan['snapshot'][0] <= 5
+                or not UUID.fullmatch(str(plan['snapshot'][1]))
+                or not isinstance(plan['folder_birth'], str)
+                or not isinstance(plan['files'], dict)
+                or not {'entry', 'image/vmlinuz-linux', 'image/initramfs-linux.img'} <= plan['files'].keys()
+                or any(key != 'entry' and not (key.startswith('image/') and IMAGE.fullmatch(key[6:]))
+                       for key in plan['files'])):
+            raise RecoveryError('The checkpoint removal record is invalid.')
+        if ((items.snapshot is not None and items.snapshot != plan['snapshot'])
+                or (items.folder_birth is not None and items.folder_birth != plan['folder_birth'])
+                or any(plan['files'].get(key) != value for key, value in items.files.items())):
+            raise RecoveryError('The checkpoint changed after removal started.')
+        if ('entry' in items.files and (items.snapshot is None or items.files != plan['files'])
+                or items.snapshot is None and (items.files or items.folder_inode is not None)):
+            raise RecoveryError('The remaining checkpoint files do not match the recorded removal order.')
+
+    def inventory(self, *, locked_db=False):
+        inventory = dict(root_free=self.free[0], boot_free=self.free[1], checkpoints=[])
+        usage = {} if locked_db else exclusive_usage(self.top)
+        try:
+            blocked, undo = self.protections(locked_db=locked_db)
+            default = re.match(r'^ID ([0-9]+)\b', command('btrfs', 'subvolume', 'get-default', self.top))
+            if default is None:
+                raise RecoveryError('Cannot identify the default Btrfs subvolume.')
+            default = int(default[1])
+        except (OSError, ValueError, subprocess.CalledProcessError, RecoveryError) as exc:
+            blocked, undo, default = f'Cannot verify recovery state. {problem(exc)}', None, None
+        plans = {}
+        kept = False
+        for name in self.names():
+            row = dict(id=name, version=None, boot_bytes=None, exclusive_bytes=None,
+                       running=self.machine.mounted == name, complete=False, reason='', token=None)
+            inventory['checkpoints'].append(row)
+            try:
+                items = self.items(name)
+                row['boot_bytes'] = items.boot_bytes
+                if any(mount.is_relative_to(items.root) for mount, _, _ in self.mounts):
+                    raise RecoveryError('The checkpoint contains a mounted filesystem.')
+                if owned(items.root, stat.S_ISDIR, optional=True):
+                    items.snapshot = snapshot_identity(items.root)
+                    row['exclusive_bytes'] = usage.get(items.snapshot[0])
+                row['running'] |= bool(items.snapshot and items.snapshot[0] == self.machine.running)
+                plan, row['version'], complete = self.plan(items, locked_db=locked_db)
+                row['complete'] = complete
+                if complete and not kept:
+                    kept = True
+                    row['reason'] = 'This is the newest verified usable checkpoint.'
+                if not complete:
+                    row['reason'] = 'A confirmed removal was interrupted. You can finish removing this checkpoint.'
+                if row['running']:
+                    row['reason'] = 'This checkpoint is running.'
+                elif name == undo:
+                    row['reason'] = 'Undo restore still needs this checkpoint.'
+                elif blocked:
+                    row['reason'] = blocked
+                elif items.snapshot and items.snapshot[0] == default:
+                    row['reason'] = 'This is the default Btrfs subvolume.'
+                elif self.referenced(name, items.snapshot):
+                    row['reason'] = 'Another boot entry still refers to this checkpoint.'
+                elif not row['reason'] or not complete:
+                    mounted = any(kind == 'btrfs' and (root == Path('/') / name
+                                  or root.is_relative_to(Path('/') / name))
+                                  for _, root, kind in self.mounts)
+                    if mounted:
+                        row['reason'] = 'This checkpoint is mounted.'
+                    else:
+                        plans[name] = items, plan
+            except (OSError, ValueError, subprocess.CalledProcessError, RecoveryError) as exc:
+                prefix = 'This checkpoint is running. ' if row['running'] else ''
+                row['reason'] = f'{prefix}Cannot verify the checkpoint. {problem(exc)}'
+        for row in inventory['checkpoints']:
+            name = row['id']
+            if name in plans:
+                if kept:
+                    items, plan = plans[name]
+                    token = [plan, items.files, items.live, items.folder_inode, items.snapshot]
+                    row['token'] = hashlib.sha256(json.dumps(token, sort_keys=True).encode()).hexdigest()
+                    if not row['reason']:
+                        row['reason'] = 'Available to remove.'
+                else:
+                    row['reason'] = 'Keep the remaining checkpoints until a usable checkpoint is verified.'
+        return inventory, plans
+
+    def remove(self, name, token):
+        inventory, plans = self.inventory(locked_db=True)
+        row = next((row for row in inventory['checkpoints'] if row['id'] == name), None)
+        if row is None:
+            raise RecoveryError('That checkpoint no longer exists.')
+        if row['token'] is None:
+            raise RecoveryError(row['reason'])
+        if row['token'] != token:
+            raise RecoveryError('That checkpoint changed. Review it again before removing it.')
+        items, plan = plans[name]
+        if row['complete']:
+            # Publish the full allowlist before modifying either filesystem.
+            with tempfile.NamedTemporaryFile(dir=self.top, prefix=REMOVAL, delete=False) as stream:
+                draft = Path(stream.name)
+                try:
+                    stream.write(json.dumps(plan).encode())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    os.link(draft, items.journal)
+                finally:
+                    draft.unlink()
+        sync_directory(self.top)
+
+        # The updater lock covers the EFI paths. Recheck each selected file
+        # immediately before unlinking, and make the entry removal durable first.
+        def unlink(key, path):
+            if key in items.files:
+                info = self.efi(path, stat.S_ISREG)
+                if ([info.st_ino, info.st_ctime_ns] != items.live[key]
+                        or file_identity(path, info) != items.files[key]):
+                    raise RecoveryError(f'The checkpoint file {path.name} changed.')
+                path.unlink()
+
+        unlink('entry', items.entry)
+        sync_directory(self.entries)
+        if items.folder_inode is not None:
+            if self.efi(items.folder, stat.S_ISDIR).st_ino != items.folder_inode:
+                raise RecoveryError('The checkpoint image directory changed.')
+            for key in sorted(items.files.keys() - {'entry'}):
+                unlink(key, items.folder / key.removeprefix('image/'))
+            items.folder.rmdir()
+        if self.images.exists():
+            sync_directory(self.images)
+        if items.snapshot is not None:
+            if snapshot_identity(items.root) != items.snapshot:
+                raise RecoveryError('The checkpoint snapshot changed.')
+            command('btrfs', 'subvolume', 'delete', '--commit-after', '--subvolid',
+                    str(items.snapshot[0]), self.top)
+        command('btrfs', 'filesystem', 'sync', self.top)
+        items.journal.unlink()
+        sync_directory(self.top)
+
+
+def load_updater():
+    sys.dont_write_bytecode = True
+    module = ModuleType('kazeni_update')
+    SourceFileLoader(module.__name__, str(UPDATER)).exec_module(module)
+    return module
+
+
+def problem(exc):
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f'{Path(exc.cmd[0]).name} failed: {(exc.stderr or "").strip() or "could not verify or change the system"}'
+    return str(exc)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest='action', required=True)
+    actions.add_parser('status')
+    actions.add_parser('list')
+    remove = actions.add_parser('remove')
+    remove.add_argument('id')
+    remove.add_argument('token')
+    for action in ('restore', 'undo'):
+        actions.add_parser(action).add_argument('id')
+    args = parser.parse_args(argv)
+    update_error = RecoveryError
+    try:
+        # The updater shares the lock with the Store and protects the live Pacman database.
+        os.environ['PATH'] = '/usr/bin'
+        os.umask(0o077)
+        machine = installed()
+        updater = load_updater()
+        update_error = updater.UpdateError
+        with updater.private_lock(updater.UPDATE_LOCK) as lock:
+            writing = args.action in ('restore', 'undo', 'remove')
+            try:
+                fcntl.flock(lock, (fcntl.LOCK_EX if writing else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                if args.action != 'status':
+                    raise RecoveryError('An update or recovery action is in progress.') from exc
+                print(json.dumps(dict(booted=machine.booted, restore=None, undo=None,
+                                      message='An update or recovery action is in progress.',
+                                      root_free=shutil.disk_usage(ROOT).free, boot_free=shutil.disk_usage(BOOT).free)))
+                return 0
+            machine = installed()
+            with top_level(machine, writing) as top:
+                if args.action == 'list':
+                    print(json.dumps(Cleanup(machine, top).inventory()[0]))
+                    return 0
+                if args.action == 'remove':
+                    if not dated_checkpoint(args.id) or not REMOVE_TOKEN.fullmatch(args.token):
+                        raise RecoveryError('Invalid checkpoint removal selection.')
+                    cleanup = Cleanup(machine, top)
+                    with redirect_stdout(sys.stderr):
+                        verify_live_package_path()
+                        updater.recover_lock()
+                        with updater.package_db_lock(), updater.no_shutdown():
+                            cleanup.remove(args.id, args.token)
+                    print(f'Removed checkpoint {args.id}.')
+                    return 0
+                if not writing:
+                    print(json.dumps(Recovery(machine, top).status()))
+                    return 0
+                pattern = CHECKPOINT if args.action == 'restore' else TOKEN
+                if not pattern.fullmatch(args.id):
+                    raise RecoveryError('Invalid recovery selection.')
+                with redirect_stdout(sys.stderr):
+                    updater.recover_lock()
+                    status = Recovery(machine, top).status()
+                    if status[args.action] != args.id:
+                        raise RecoveryError(status['message'] if status[args.action] is None
+                                            else 'That recovery selection has changed.')
+                    with updater.package_db_lock(), updater.no_shutdown():
+                        Recovery(machine, top).apply(args.action, args.id)
+                print('Done. Restart and choose Kazeni.')
+    except (OSError, ValueError, subprocess.CalledProcessError, RecoveryError, update_error, KeyboardInterrupt) as exc:
+        print(f'Kazeni recovery stopped: {problem(exc) or "interrupted"}', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

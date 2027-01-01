@@ -372,6 +372,40 @@ local function check(data)
         end
     end
 
+    local arrangements = list("display_arrangements")
+    if arrangements then
+        clean.display_arrangements = {}
+        for index, entries in ipairs(arrangements) do
+            local problem, saved, connectors = nil, {}, {}
+            if index > 16 then
+                bad("display_arrangements", "only the first 16 are used.")
+                break
+            elseif not is_array(entries) or #entries < 1 or #entries > MAX_DISPLAYS then
+                problem = ("each arrangement needs 1–%d displays."):format(MAX_DISPLAYS)
+            else
+                for _, entry in ipairs(entries) do
+                    problem = display_problem(entry)
+                    if problem then break end
+                    saved[#saved + 1] = display_fields(entry)
+                end
+                if not problem then
+                    for _, entry in ipairs(saved) do
+                        if not entry.connector or entry.connector == "" or connectors[entry.connector] then
+                            problem = "each display in an arrangement needs a distinct connector."
+                            break
+                        end
+                        connectors[entry.connector] = true
+                    end
+                end
+            end
+            if problem then
+                bad("display_arrangements", problem)
+            else
+                clean.display_arrangements[#clean.display_arrangements + 1] = saved
+            end
+        end
+    end
+
     local profiles = object("display_profiles")
     if profiles then
         clean.display_profiles = {}
@@ -681,6 +715,29 @@ local function mirror_source(entry, monitors, counts)
     end
 end
 
+-- Match the whole set one-to-one. As with manual profiles, a unique serial lets a display change ports.
+local function match_arrangement(entries, monitors, counts)
+    if #entries ~= #monitors then return nil end
+    local matched = {}
+    for _, entry in ipairs(entries) do
+        local description = same_text(entry.description)
+        local found
+        for _, monitor in ipairs(monitors) do
+            if description == "" or same_text(monitor.description) == description then
+                if monitor.name == entry.connector then
+                    found = monitor
+                    break
+                elseif description ~= "" and counts[description] == 1 and (monitor.serial or "") ~= "" then
+                    found = monitor
+                end
+            end
+        end
+        if not found or matched[found.name] then return nil end
+        matched[found.name] = entry
+    end
+    return matched
+end
+
 local function display_box(monitor, x, y, width, height, scale)
     if (monitor.transform or 0) % 2 == 1 then width, height = height, width end
     return { x = x, y = y, right = x + math.floor(width / scale + 0.5),
@@ -714,17 +771,23 @@ local function connected_layout(boxes)
     return #pending >= #boxes
 end
 
-local function arrange_displays(displays, gone)
+local function arrange_displays(displays, arrangements, gone)
     local monitors = connected_displays(gone.name)
     local counts = {}
     for _, monitor in ipairs(monitors) do
         local description = same_text(monitor.description)
         counts[description] = (counts[description] or 0) + 1
     end
+    local remembered
+    for _, arrangement in ipairs(arrangements) do
+        remembered = match_arrangement(arrangement, monitors, counts)
+        if remembered then break end
+    end
     local entries, sources = {}, {}
     for _, monitor in ipairs(monitors) do
         local description = same_text(monitor.description)
-        local entry = display_entry(displays, description, monitor.name, (counts[description] or 0) > 1)
+        local entry = remembered and remembered[monitor.name]
+            or display_entry(displays, description, monitor.name, (counts[description] or 0) > 1)
         entries[monitor.name] = entry
         if not owned(monitor) then
             sources[monitor.name] = mirror_source(entry, monitors, counts)
@@ -735,7 +798,8 @@ local function arrange_displays(displays, gone)
         local entry, source = entries[monitor.name], sources[monitor.name]
         if (entry or given[monitor.name]) and not owned(monitor) then
             local rule = display_rule(entry, monitor)
-            if source and source.name ~= monitor.name and not sources[source.name] and not source.is_mirror then
+            if source and source.name ~= monitor.name and not sources[source.name]
+                and (not source.is_mirror or (not owned(source) and (entries[source.name] or given[source.name]))) then
                 rule.mirror = source.name
             end
             rules[monitor.name] = rule
@@ -754,15 +818,19 @@ local function arrange_displays(displays, gone)
         end
     end
     local recover = all_explicit and not connected_layout(boxes)
-    for _, monitor in ipairs(monitors) do
-        local rule = rules[monitor.name]
-        if rule then
-            if recover and rule.mirror == "" then rule.position = "auto" end
-            local old = given[monitor.name]
-            if not old or old.mode ~= rule.mode or old.position ~= rule.position or old.scale ~= rule.scale
-                or old.mirror ~= rule.mirror then
-                given[monitor.name] = rule
-                set_monitor(rule)
+    -- Extend surviving sources before assigning their sinks. A source may have been a mirror in
+    -- the previous arrangement, or its own source may just have disappeared.
+    for _, mirrors in ipairs({false, true}) do
+        for _, monitor in ipairs(monitors) do
+            local rule = rules[monitor.name]
+            if rule and (rule.mirror ~= "") == mirrors then
+                if recover and not mirrors then rule.position = "auto" end
+                local old = given[monitor.name]
+                if not old or old.mode ~= rule.mode or old.position ~= rule.position or old.scale ~= rule.scale
+                    or old.mirror ~= rule.mirror then
+                    given[monitor.name] = rule
+                    set_monitor(rule)
+                end
             end
         end
     end
@@ -776,13 +844,13 @@ local function arrange_displays(displays, gone)
 end
 
 local function apply_displays(clean)
-    local displays = clean.displays or {}
+    local displays, arrangements = clean.displays or {}, clean.display_arrangements or {}
     -- A reload clears Hyprland's rules, so every rule is new again. The global keeps Hyprland's own
     -- function, also if the Lua state outlives a reload.
     given, own, cancel_preview = {}, {}, nil
     set_monitor = kazeni_hyprland_monitor or hl.monitor
     kazeni_hyprland_monitor = set_monitor
-    arrange_displays(displays, {})
+    arrange_displays(displays, arrangements, {})
     -- From here on, every rule of somebody else is the user's own: the file that follows, and hyprctl eval.
     hl.monitor = own_monitor
     -- System settings tries a monitor's settings with this, so that the rule does not count as the user's.
@@ -805,13 +873,23 @@ local function apply_displays(clean)
         end
     end
 
-    kazeni_trial_displays = function(rules, token)
+    kazeni_trial_displays = function(rules, token, expected)
         if preview then error("There is already a display change awaiting confirmation.", 0) end
         local present, mirrors, changes, before = {}, {}, {}, {}
         for _, monitor in ipairs(connected_displays()) do
             present[monitor.name] = monitor
             for _, sink in ipairs(monitor.mirrors or {}) do
                 mirrors[sink.name] = monitor.name
+            end
+        end
+        if expected then
+            for name, monitor in pairs(present) do
+                if expected[name] == nil or (expected[name] ~= false and expected[name] ~= monitor.id) then
+                    error("The connected displays changed. Refresh displays and try again.", 0)
+                end
+            end
+            for name in pairs(expected) do
+                if not present[name] then error("A display was disconnected. Refresh displays and try again.", 0) end
             end
         end
         for _, rule in ipairs(rules) do
@@ -902,8 +980,8 @@ local function apply_displays(clean)
         if preview and preview.token == token then cancel_preview() end
     end
 
-    kazeni_display = function(rule, token)
-        if token then return kazeni_trial_displays({rule}, token) end
+    kazeni_display = function(rule, token, expected)
+        if token then return kazeni_trial_displays({rule}, token, expected) end
         for _, monitor in ipairs(connected_displays()) do
             if monitor.name == rule.output and owned(monitor) then
                 error("Your own hyprland.lua sets this monitor, and its rule wins. Change the monitor there.", 0)
@@ -913,14 +991,14 @@ local function apply_displays(clean)
     end
     hl.on("monitor.added", function()
         cancel_preview()
-        arrange_displays(displays, {})
+        arrange_displays(displays, arrangements, {})
     end)
     hl.on("monitor.removed", function(monitor)
         cancel_preview(monitor)
-        arrange_displays(displays, monitor or {})
+        arrange_displays(displays, arrangements, monitor or {})
     end)
     hl.on("monitor.layout_changed", function()
-        if not preview then arrange_displays(displays, {}) end
+        if not preview then arrange_displays(displays, arrangements, {}) end
     end)
 end
 

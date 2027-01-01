@@ -43,7 +43,7 @@ Arch Linux changes every day. A new version of Hyprland or Qt can break the desk
 
 **The tested packages are often some weeks old.** Whoever runs a source has to watch for security problems in Arch and publish a release when one matters. A release can say that it is urgent, and computers then show that.
 
-- **From the mirrors to a source.** The computer has packages that are newer than the tested ones. Arch does not support a mixture, so the first update from a source also goes back to the tested versions. The updater says how many packages go back, saves a checkpoint first, and pacman shows the complete list before it asks. Your home folder is not changed. A program can refuse settings that its newer version has written.
+- **From the mirrors to a source.** The computer may have packages that are newer than the tested ones. Arch does not support a mixture, so the first update from a source also goes back to the tested versions. Your home folder is not changed. A program can refuse settings that its newer version has written.
 - A package that Arch added after the tested day cannot go back. The updater names it and changes nothing until you remove the package or wait for a later release.
 - **From a source to the mirrors.** `sudo kazeni-update source remove` puts your own mirror list back. Run `sudo kazeni-update` after it, because the lists and the packages must fit.
 - While a source is set, `/etc/pacman.d/mirrorlist` holds only the archive. Your own list is kept in `/var/lib/kazeni/mirrorlist`.
@@ -88,6 +88,26 @@ The signed statement holds the version, the time of publication, the day of Arch
 - A key with `TEST ONLY` in its name needs `--test`. Never give such a source to others.
 - Use the same directory again for the next version. Computers that are in the middle of a download still need the files of the version before.
 
+### Stage a release locally
+
+The builder now signs an inventory of file hashes in the release statement. It includes the package indexes, four packages, the Kazeni source tree and the sources for Quickshell, the Hyprland portal and its protocols. The Kazeni tree includes the portal patch. Older clients can still read the statement.
+
+Use a private build directory and a separate staging directory. Get the main fingerprint from the key owner through an independent channel. This example uses a disposable key whose name contains `TEST ONLY`.
+
+```sh
+python3 scripts/stage_repository.py --test --fingerprint "$MAIN" ~/kazeni-packages ~/kazeni-staging
+```
+
+The command runs locally. It copies only the expected files, verifies their signatures and hashes on the copies, and replaces `release.json` last. If a file is missing or damaged, clients can still read the previous release. An interrupted attempt can reuse a version directory only when all its files match. Old directories remain available for downloads already in progress. Keep the staging directory private and writable only by its operator.
+
+The staging check requires a new version, a later publication time, the same or a later Arch day, and a release published within the last 45 days. Rebuild older releases that lack the inventory. Omit `--test` for a real signing key. Staging neither uploads files nor enables updates on installed systems. Keep test builds off the public server.
+
+For an encrypted upgrade rehearsal, use the [installation trial prerequisites](install.md#rehearse-on-a-disposable-disk). Supply an older ISO and two separate build directories with the same test main key. The first update must include the preview below. Sign the second with a replacement signing key after revoking the first. The trial uses a loopback server and contacts the Arch archive for the tested packages.
+
+```sh
+python3 scripts/staged-update-test.py IMAGE.iso FIRST SECOND --fingerprint "$MAIN" --output out/staged-trial
+```
+
 ### Serve it
 
 Any static web server can serve the directory. Upload the new version's directory first and `release.json` last. Until then, computers see the release before. If a file is missing or does not fit the release, the updater says so, changes nothing and asks you to try again later.
@@ -111,6 +131,8 @@ sudo kazeni-update source add https://packages.example.org/kazeni
 The address must start with `https://`. Plain `http://` works only for `localhost` and for private addresses, such as `http://192.168.1.20:8000/kazeni-packages`. The updater does not follow a redirect to another address.
 
 The updater shows the fingerprint of the key and asks you to **type the fingerprint that was printed where you built the source**. Copying it from the same screen proves nothing. In a script, give it with `--fingerprint`. This only records the source. Then run `sudo kazeni-update`, or choose **Install updates** in Settings or the Store.
+
+**Signed update preview.** Review the installed and proposed Kazeni versions, the tested Arch day and the package changes. Downgrades have their own list with both versions. Answer **n** to stop before creating a checkpoint, switching active package lists or installing packages. The updater may already have downloaded files and learned of a key revocation. If the installed packages change during the preview, start again to review the new plan. The first upgrade from 0.58 still uses that version's existing confirmation.
 
 > [!WARNING]
 > Pacman trusts a key for every repository, not only for the one of Kazeni. Whoever holds this key can install anything as an administrator.
@@ -211,7 +233,7 @@ The programs inside the image and the ones on your computer talk to each other. 
 To replace the image, [build an ISO](live.md#build) and keep its `SHA256SUMS`, `SHA256SUMS.sig` and `build-key.asc` beside it:
 
 ```sh
-sudo kazeni-update guest-image out/kazeni-0.58.0-x86_64.iso
+sudo kazeni-update guest-image out/kazeni-0.59.0-x86_64.iso
 ```
 
 It checks the signature, the checksum and the protocol number, and asks for the fingerprint of the build key. That key expires a day after the build. The image stays usable, because the updater checks that it was signed before then. The old image stays in place until the new one is complete. [Suspended sessions](suspend.md) continue only with the image they started from, so finish or discard them first.

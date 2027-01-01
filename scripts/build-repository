@@ -41,7 +41,7 @@ engine=$(command -v docker || command -v podman) || { echo "Install Docker or Po
     pacman -Sy >/dev/null
     cp /var/lib/pacman/sync/{core,extra,multilib}.db /out/lists/
     /src/scripts/build-quickshell /src /out /previous
-    /src/scripts/build-portal /src /out
+    /src/scripts/build-portal /src /out --sources
     /src/scripts/build-packages /src /out kazeni kazeni-desktop
     cd /out
     repo-add --quiet kazeni.db.tar.zst ./*.pkg.tar.zst

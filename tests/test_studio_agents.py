@@ -6,6 +6,7 @@ from unittest.mock import patch
 from kazeni import ci, studio_forgejo as forgejo, workspaces
 from kazeni.controller import Controller
 from kazeni.mission import Mission
+from tests.qt_cleanup import close_window
 from tests.test_studio import Repo, git
 
 try:
@@ -101,8 +102,7 @@ class StudioIntegrationTests(Project):
         workspaces.select(self.mission, self.workspace)
         self.win = Window(self.mission)
         self.win.timer.stop()
-        self.addCleanup(self.win.deleteLater)
-        self.addCleanup(self.win.close)
+        self.addCleanup(close_window, self.win)
         self.dialog = StudioDialog(self.win, self.mission)
         self.win.studio = self.dialog
 

@@ -133,8 +133,86 @@ events["monitor.added"](b)
 assert(rules[a.name].position == "0x0" and rules[c.name].position == "3840x0")
 """)
 
+    def test_remembered_sets_restore_independently_and_unplug_recovers_a_mirror(self):
+        self.run_script({"display_arrangements": [
+            [{"connector": "DP-1", "description": "Panel A", "position": "0x0"},
+             {"connector": "DP-2", "description": "Panel B", "position": "1920x0", "mirror": "DP-1",
+              "mirror_description": "Panel A"}],
+            [{"connector": "DP-2", "description": "Panel B", "position": "0x0"},
+             {"connector": "HDMI-A-1", "description": "Panel C", "position": "-1920x0"}],
+        ]}, RUNTIME + r"""
+-- An unknown three-display set uses the normal rules.
+assert(rules[b.name] == nil)
+c.enabled = false
+events["monitor.removed"](c)
+assert(rules[b.name].mirror == a.name)
+a.enabled = false
+events["monitor.removed"](a)
+assert(rules[b.name].mirror == "" and rules[b.name].position == "auto")
+local remaining = hl.get_monitors({all = true})
+assert(#remaining == 1 and not remaining[1].is_mirror)
+c.enabled = true
+events["monitor.added"](c)
+assert(rules[b.name].mirror == "" and rules[c.name].position == "-1920x0")
+c.enabled = false
+events["monitor.removed"](c)
+local returned = monitor(4, "DP-3", "Panel A", 0)
+monitors[#monitors + 1] = returned
+events["monitor.added"](returned)
+assert(rules[b.name].mirror == returned.name)
+-- The personal rule remains in effect across unplug and replug.
+hl.monitor({output = b.name, position = "auto", mode = "preferred", scale = 1})
+returned.enabled = false
+events["monitor.removed"](returned)
+returned.enabled = true
+events["monitor.added"](returned)
+assert(rules[b.name].mirror == "" and rules[b.name].position == "auto")
+""")
+
+    def test_trial_rejects_stale_topology_even_for_an_unchanged_output(self):
+        self.run_script({}, RUNTIME + r"""
+local requested = {{output = b.name, id = b.id, mode = "preferred", scale = 1, position = "auto"}}
+local expected = {[a.name] = a.id, [b.name] = b.id, [c.name] = c.id}
+c.id = 42
+assert(not pcall(kazeni_trial_displays, requested, "stale", expected))
+assert(rules[b.name] == nil and #timers == 0)
+expected[c.name] = c.id
+kazeni_trial_displays(requested, "fresh", expected)
+a.enabled = false
+events["monitor.removed"](a)
+assert(not pcall(kazeni_confirm_displays, "fresh"))
+""")
+
+    def test_remembered_identity_does_not_match_an_impostor_or_move_unserialized_twins(self):
+        self.run_script({"display_arrangements": [
+            [{"connector": "DP-1", "description": "Twin", "position": "-1920x0"},
+             {"connector": "DP-2", "description": "Twin", "position": "0x0"}],
+        ]}, RUNTIME + r"""
+c.enabled = false
+a.description, b.description, a.serial, b.serial = "Twin", "Twin", "", ""
+events["monitor.removed"](c)
+assert(rules[a.name].position == "-1920x0" and rules[b.name].position == "0x0")
+a.enabled = false
+events["monitor.removed"](a)
+local other = monitor(4, "DP-3", "Twin", 0)
+other.serial = ""
+monitors[#monitors + 1] = other
+events["monitor.added"](other)
+assert(rules[other.name] == nil and rules[b.name].position == "auto")
+other.enabled = false
+events["monitor.removed"](other)
+a.description, a.enabled = "Different", true
+events["monitor.added"](a)
+assert(rules[a.name].position == "auto" and rules[b.name].position == "auto")
+""")
+
     def test_display_preferences_agree_in_python_and_lua(self):
-        data = {"display_profiles": {
+        data = {"display_arrangements": [
+            [{"connector": "DP-1", "position": "0x0"}],
+            [{"connector": "DP-1"}, {"connector": "DP-1"}],
+            [{"description": "Panel A"}],
+            [{"connector": "DP-1", "scale": 100}],
+        ], "display_profiles": {
             "Desk": [{"connector": "DP-1", "position": "-1280x0"},
                      {"connector": "DP-2", "mirror": "DP-1", "mirror_description": "Panel A"}],
             "Broken": [{"connector": "DP-1", "mirror": "DP-1"}],

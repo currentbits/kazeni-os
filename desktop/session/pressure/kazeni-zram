@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+
+# Preserve another zram configuration and allow a service restart.
+if awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/ { found=1 } END { exit !found }' /proc/swaps; then
+    exit 0
+fi
+
+# Disksize limits the uncompressed pages that can be stored. Round down
+# to MiB and cap at 4 GiB, even on a large machine.
+size=$(awk '/^MemTotal:/ { size=int($2/4096); print (size < 4096 ? size : 4096) }' /proc/meminfo)
+[ "$size" -gt 0 ] || exit 1
+
+modprobe zram num_devices=0
+# Allocate our own device. An unused-looking zram device may belong to a
+# separate administrator configuration.
+index=$(cat /sys/class/zram-control/hot_add)
+device=/dev/zram$index
+cleanup() {
+    # Never reset active swap. systemd discovers it from /proc/swaps and
+    # deactivates it with the other swaps at shutdown.
+    if ! awk -v device="$device" '$1 == device { found=1 } END { exit !found }' /proc/swaps; then
+        printf '%s\n' "$index" > /sys/class/zram-control/hot_remove
+    fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+udevadm wait --timeout=5 "$device"
+zramctl --size "${size}M" "$device"
+mkswap --label kazeni-zram "$device"
+swapon --priority 100 "$device"
+trap - EXIT

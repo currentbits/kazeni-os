@@ -74,6 +74,16 @@ time kazeni --repo "$trial_repo" run --window --hold 20
 
 While the guest window is open, switch host workspaces and type a line in a terminal. Record any hesitation and run `free -m` to sample memory. Record time to first guest frame, total elapsed time, task status and whether the window closes. Fetch the exported patch with [the local task CLI](tasks.md#run-locally) and use `git apply --check` in the same disposable repository. Repeat warm with the same commit, recording the same observations. Exercise queueing, cleanup and repeated failure trials as specified in the [first milestone](roadmap.md#first-milestone).
 
+## 0.59.0 virtual hardware
+
+On 1 January 2027 the [first 0.59.0 candidate](image-history.md#first-candidate) in UEFI live mode switched between Balanced and Battery Saver in Settings. QEMU did not offer Performance. The update helper held the sleep and shutdown inhibitor during the trial and released it afterward. The desktop remembered a simulated second display to the left of the first after reconnection. Removing it during confirmation left the first display usable without changing the saved configuration.
+
+We [checked the Windows preview](install.md#repeat-the-preview-trial) with the installer and Setup files on the ISO. Both matched the checkout by SHA-256. A 32 GiB Windows test disk had no suitable gap. An expanded copy showed proposed 2 GiB and 30 GiB partitions. Back and Cancel left both overlays empty with zero writes or discards. Windows started on a new overlay of the second result. Changed-layout rejection was tested separately with synthetic disk data. Installation alongside Windows remains disabled.
+
+The [rebuilt candidate](image-history.md#rebuilt-candidate) booted with UEFI, completed an encrypted installation and unlocked on restart. The 3 GiB QEMU guest connected to wired Ethernet, ran Linux 7.3.7-arch1-1 and created a complete checkpoint. The installed system activated 723 MiB of compressed swap and applied the [desktop resource settings](desktop-pressure.md).
+
+No physical computer was available. Battery runtime, lid close, physical docks, real power cuts and suspend on laptop hardware remain unverified.
+
 ## Development-host results
 
 The report ran from source on a virtual KVM host. It detected 64-bit UEFI, a usable KVM API version 12, 24,032 MiB of guest-visible RAM, QXL graphics with preferred software rendering, and a virtio Ethernet link. It found no Wi-Fi, Bluetooth or audio devices. This run exercised report collection. Physical boot, the installed desktop on bare metal, peripherals, suspend and the 16 GB reference workload remain open.

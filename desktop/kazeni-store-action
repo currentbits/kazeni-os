@@ -285,6 +285,8 @@ def changing(updater):
         except BlockingIOError as exc:
             raise StoreError('A Kazeni update is in progress. Try again when it finishes.') from exc
         try:
+            # A restore or undo may have switched the boot files since the plan was made.
+            updater.main_system()
             # The updater's own old lock says nothing about packages, so the Store works again after a power cut.
             updater.recover_lock()
             if updater.abandoned_lock() or UNFINISHED.exists():

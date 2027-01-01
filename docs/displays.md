@@ -12,7 +12,15 @@ Choose **Yes** within 15 seconds to keep the layout. Press **No** or close the q
 
 Select the display that should show a copy. Under **Show on this display**, choose **Mirror** followed by the source connector, then apply and confirm the change. To give that display its own desktop again, choose **Extend desktop** and apply. Extend a mirror before changing its source. Hyprland moves workspaces off an output when it becomes a mirror.
 
-If the source is unplugged, the remaining display runs independently. Kazeni restores the confirmed mirror when the source returns. If removing a display leaves a gap in a layout with explicit positions, Kazeni temporarily uses automatic positioning to keep that desktop reachable. The confirmed positions return when the displays form a connected layout again.
+If the source is unplugged, the remaining display runs independently. If removing a display leaves a gap in a layout with explicit positions, Kazeni temporarily uses automatic positioning to keep the desktop reachable.
+
+## Reconnect a dock
+
+When you confirm a display change, Kazeni remembers the arrangement for the full set of enabled displays. You can keep different modes, scales, positions and mirror sources for the same laptop with each dock and on its own. Kazeni restores the most recent arrangement for the matching set, including when you sign in with those displays already connected. It keeps up to 16 sets. A uniquely identified display with a serial number can return on a different connector. Displays without a unique serialised identity use their saved connectors.
+
+If you unplug a monitor during a trial, the trial reverts and the settings for the remaining set take effect. For a set you have never confirmed, Kazeni uses your existing per-monitor settings and Hyprland defaults. If a saved mode is no longer offered, Kazeni uses the display's preferred mode.
+
+**Use the monitor’s own settings** clears the selected monitor's preferences for the current set and any older per-monitor entry for that monitor. **Forget monitors that are not connected** also removes remembered arrangements that contain those monitors.
 
 ## Use monitor profiles
 
@@ -24,4 +32,4 @@ An output-specific rule in your own `hyprland.lua`, including a `desc:` rule, ta
 
 ## Settings file
 
-Confirmed settings live in `displays` in Kazeni's `settings.json`. An entry can use logical coordinates such as `"-1920x0"` for its `position`. Mirror entries use `mirror` for the source connector and, when available, `mirror_description` for the source identity. The optional `display_profiles` object maps profile names to lists of display entries. Choosing a profile copies its entries for the connected displays into `displays` after confirmation.
+Kazeni stores confirmed sets in `display_arrangements` in `settings.json`, with the most recently confirmed set first. Each set is a list of display entries. The older `displays` list supplies per-monitor settings when there is no matching set. An entry can use logical coordinates such as `"-1920x0"` for its `position`. Mirror entries use `mirror` for the source connector and, when available, `mirror_description` for the source identity. The optional `display_profiles` object maps profile names to lists of display entries. Confirming a profile application remembers its arrangement for that connected set.

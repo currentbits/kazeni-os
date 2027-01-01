@@ -15,6 +15,16 @@ def status(mission):
     return scheduler.project_status(base, project)
 
 
+def queue_detail(job, queued):
+    """Position, wait time and current admission reason for one live ticket."""
+    minutes = job["waited"] // 60
+    waited = f"{minutes} min" if minutes else "under a minute"
+    position = f"#{job['position']} of {queued}, waiting {waited}"
+    held = "Backfill limit reached" if job["protected"] else None
+    reason = job["reason"] or "Ready on the next admission check"
+    return " · ".join(filter(None, (position, reason, held)))
+
+
 def describe(data):
     """Owner-facing lines for a ``project_status`` result."""
     quota, used = data["quota"], data["usage"]
@@ -26,10 +36,7 @@ def describe(data):
     lines = ["Project quota: " + " · ".join(
         (part("vms", "VMs"), part("cpus", "CPU threads"), part("mib", "MiB")))]
     for job in data["waiting"]:
-        minutes = job["waited"] // 60
-        waited = f"{minutes} min" if minutes else "under a minute"
-        note = " · capacity held for it" if job["protected"] else ""
-        lines.append(f"Queued {job['kind']} #{job['position']} of {data['queued']}, waiting {waited}{note}")
+        lines.append(f"Queued {job['kind']} {queue_detail(job, data['queued'])}")
     return lines
 
 

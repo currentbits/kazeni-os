@@ -98,7 +98,8 @@ def launch(work, image, window, *, coding=False, restore=False, disks=()):
     with (work / "qemu.log").open("ab" if restore else "xb") as log:
         return confine.launch(args, work, readonly=[code, image, *(d.path for d in disks if not d.writable)],
                               file_limit=ci_disks.file_limit(disks, FILE_LIMIT), log=log,
-                              window=window, before_exec=lambda: _die_with_worker(parent))
+                              window=window, memory_mib=MEMORY_GIB * 1024,
+                              before_exec=lambda: _die_with_worker(parent))
 
 
 @contextmanager

@@ -123,6 +123,10 @@ def capacity(resources):
         resources.get("available_mib", 0) / 1024,
         f" of {total / 1024:.1f} GiB" if total else "",
         resources.get("reserved_mib", 0) / 1024))
+    if "guest_resident_mib" in resources:
+        lines.append("Guests: {:.1f} GiB resident, {:.1f} GiB still committed · {:g} GiB desktop headroom".format(
+            resources["guest_resident_mib"] / 1024, resources["pending_mib"] / 1024,
+            resources["headroom_mib"] / 1024))
     lines.append("CPU threads: {} of {} reserved".format(resources.get("reserved_cpus", 0),
                                                          resources.get("cpus", 0)))
     return lines

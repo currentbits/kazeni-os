@@ -2,8 +2,8 @@
 iso_name=kazeni
 iso_label=KAZENI_M0
 iso_publisher="Kazeni Project"
-iso_application="Kazeni 0.58.0, guest protocol 1"
-iso_version=0.58.0
+iso_application="Kazeni 0.59.0, guest protocol 1"
+iso_version=0.59.0
 install_dir=kazeni
 bootmodes=('uefi.systemd-boot')
 pacman_conf=pacman.conf

@@ -48,6 +48,7 @@ CAPS_LOCK = {"caps": "", "ctrl": "ctrl:nocaps", "escape": "caps:escape", "compos
 POSITIONS = ("auto", "auto-right", "auto-left", "auto-up", "auto-down")
 DISPLAY_COORDINATES = re.compile(r"-?[0-9]{1,6}x-?[0-9]{1,6}")
 MAX_DISPLAY_PROFILES = 16
+MAX_DISPLAY_ARRANGEMENTS = 16
 DISPLAY_FIELDS = ("description", "connector", "mode", "scale", "position", "mirror", "mirror_description")
 MODIFIERS = ("SUPER", "CTRL", "ALT", "SHIFT")
 # Keys that need a modifier, because alone they type or move. Their names as Hyprland knows them.
@@ -260,6 +261,28 @@ def check_display_profiles(value, problems):
     return clean
 
 
+def check_display_arrangements(value, problems):
+    if not isinstance(value, list):
+        problems.append("display_arrangements: must be a list.")
+        return []
+    clean = []
+    for entries in value[:MAX_DISPLAY_ARRANGEMENTS]:
+        if not isinstance(entries, list) or not 1 <= len(entries) <= MAX_DISPLAYS:
+            problem = f"each arrangement needs 1–{MAX_DISPLAYS} displays."
+        else:
+            problem = next((issue for entry in entries if (issue := display_problem(entry))), "")
+            if not problem and (any(not entry.get("connector") for entry in entries)
+                                or len({entry["connector"] for entry in entries}) != len(entries)):
+                problem = "each display in an arrangement needs a distinct connector."
+        if problem:
+            problems.append(f"display_arrangements: {problem}")
+        else:
+            clean.append([{key: entry[key] for key in DISPLAY_FIELDS if key in entry} for entry in entries])
+    if len(value) > MAX_DISPLAY_ARRANGEMENTS:
+        problems.append(f"display_arrangements: only the first {MAX_DISPLAY_ARRANGEMENTS} are used.")
+    return clean
+
+
 def display_problem(item):
     if not isinstance(item, dict):
         return "must be an object."
@@ -379,6 +402,8 @@ def check(data, defaults=None):
             part = check_section(name, data[name], problems, defaults)
             if part is not None:
                 clean[name] = part
+    if "display_arrangements" in data:
+        clean["display_arrangements"] = check_display_arrangements(data["display_arrangements"], problems)
     if "display_profiles" in data:
         clean["display_profiles"] = check_display_profiles(data["display_profiles"], problems)
     if clean.get("shortcuts") is not None or clean.get("commands") is not None:
@@ -436,6 +461,7 @@ def effective(clean):
             else:
                 result[name][key] = value
     result["displays"] = clean.get("displays") or []
+    result["display_arrangements"] = clean.get("display_arrangements") or []
     result["display_profiles"] = clean.get("display_profiles") or {}
     result["shortcuts"] = clean.get("shortcuts") or {}
     result["commands"] = clean.get("commands") or []
@@ -665,7 +691,7 @@ def prune(data):
                 del part[key]
         if not part:
             del data[name]
-    for name in ("shortcuts", "displays", "display_profiles", "commands"):
+    for name in ("shortcuts", "displays", "display_profiles", "display_arrangements", "commands"):
         if name in data and not data[name]:
             del data[name]
     return data
@@ -717,12 +743,12 @@ def main(argv=sys.argv[1:]):
         return 0
     if action == "reset" and len(argv) <= 2:
         section = argv[1] if len(argv) == 2 else None
-        if section and section not in (*DEFAULTS, "displays", "display_profiles", "shortcuts", "commands"):
+        if section and section not in (*DEFAULTS, "displays", "display_profiles", "display_arrangements", "shortcuts", "commands"):
             print(f"Unknown section {section}.", file=sys.stderr)
             return 2
         settings.change(lambda data: [data.pop(name, None) for name in list(data)
                                       if name != "version" and name in ([section] if section else
-                                      (*DEFAULTS, "displays", "display_profiles", "shortcuts", "commands"))])
+                                      (*DEFAULTS, "displays", "display_profiles", "display_arrangements", "shortcuts", "commands"))])
         print("Reset.")
         return 0
     print(__doc__.strip().splitlines()[-1], file=sys.stderr)

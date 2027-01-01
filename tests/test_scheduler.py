@@ -35,6 +35,22 @@ class Scheduler(unittest.TestCase):
             host.start()
             self.addCleanup(host.stop)
 
+    def test_headless_priority_only_changes_on_desktop_hosts(self):
+        with patch.object(os, "getpriority", return_value=0) as priority, patch.object(os, "setpriority") as set_nice:
+            scheduler.background_priority(self.base, window=True)
+            scheduler.set_profile(self.base, "dedicated")
+            scheduler.background_priority(self.base, window=False)
+            set_nice.assert_not_called()
+            for profile in ("automatic", "desktop-first"):
+                scheduler.set_profile(self.base, profile)
+                scheduler.background_priority(self.base, window=False)
+                set_nice.assert_called_once_with(os.PRIO_PROCESS, 0, 5)
+                set_nice.reset_mock()
+            for inherited in (5, 10):
+                priority.return_value = inherited
+                scheduler.background_priority(self.base, window=False)
+            set_nice.assert_not_called()
+
     def test_mixed_guests_share_the_budget_and_keep_pids_private(self):
         self.available.return_value = 12 * 1024
         with patch.object(scheduler, "total_mib", return_value=15872):
@@ -70,6 +86,55 @@ class Scheduler(unittest.TestCase):
         self.assertIsNotNone(second)
         self.addCleanup(second.close)
         read.assert_called_once_with(Path("/proc/12345/status"), "RssAnon")
+
+    def test_guest_overage_holds_queue_until_memory_is_available_again(self):
+        self.available.return_value = 10 * 1024
+        with patch.object(scheduler, "total_mib", return_value=15872), \
+                patch.object(scheduler, "_memory_mib", return_value=6 * 1024) as resident:
+            first, _ = scheduler.reserve(self.base)
+            self.addCleanup(first.close)
+            first.attach(12345)
+            project = "a" * 64
+            queued = scheduler.enqueue(self.base, "next", project=project)
+            self.addCleanup(queued.close)
+            reason = "Waiting for existing guests to release reserved memory"
+
+            forecast = scheduler.summary(self.base)
+            self.assertEqual((forecast["guest_resident_mib"], forecast["pending_mib"]), (6144, 0))
+            self.assertEqual(forecast["reason"], reason)
+            self.assertEqual(scheduler.project_status(self.base, project)["waiting"][0]["reason"], reason)
+            self.assertEqual(scheduler.forecast_fleet(self.base, [False])["reason"], reason)
+            self.assertEqual(scheduler.reserve(self.base, project=project, ticket=queued), (None, reason))
+            self.assertFalse(first.lock.closed)
+            resident.return_value = scheduler.VM_MIB
+            second, reason = scheduler.reserve(self.base, project=project, ticket=queued)
+            self.assertIsNone(reason)
+            self.addCleanup(second.close)
+            self.assertEqual(scheduler.summary(self.base)["queued"], 0)
+
+    def test_guest_overage_does_not_pay_another_guests_pending_memory(self):
+        self.available.return_value = 20 * 1024
+        first, _ = scheduler.reserve(self.base, device_model=True)
+        self.addCleanup(first.close)
+        second, _ = scheduler.reserve(self.base)
+        self.addCleanup(second.close)
+        first.attach(12345)
+        with patch.object(scheduler, "_memory_mib", return_value=10 * 1024):
+            self.available.return_value = 7 * 1024 + 1023
+            report = scheduler.summary(self.base)
+            self.assertEqual(report["pending_mib"], scheduler.MODEL_MIB + scheduler.VM_MIB)
+            self.assertEqual(report["available"], 0)
+            self.assertIsNone(scheduler.reserve(self.base)[0])
+
+    def test_restore_ticket_explains_the_same_disk_floor_as_admission(self):
+        self.sample.return_value = host_pressure.Sample(disk_free_bytes=1024 * host_pressure.MIB)
+        project = "a" * 64
+        ticket = scheduler.enqueue(self.base, "resume", project=project, restoring=True)
+        self.addCleanup(ticket.close)
+        self.assertIsNone(scheduler.project_status(self.base, project)["waiting"][0]["reason"])
+        slot, reason = scheduler.reserve(self.base, project=project, ticket=ticket, restoring=True)
+        self.assertIsNone(reason)
+        self.addCleanup(slot.close)
 
     def test_windows_reserves_four_gib_and_shares_headroom(self):
         self.available.return_value = 5 * 1024 - 1
@@ -196,11 +261,25 @@ class Scheduler(unittest.TestCase):
         forecast = scheduler.summary(self.base)
         self.assertEqual((forecast["active"], forecast["available"], forecast["reason"]),
                          (1, 0, reason))
-        self.assertEqual(forecast["pressure"], {"memory": None, "io": io, "disk_free_mib": None,
+        self.assertEqual(forecast["pressure"], {"memory": None, "io": io, "cpu": None, "disk_free_mib": None,
+                                                "cgroup_cpu": (), "cgroup_memory": (),
                                                 "swap_mib": 1024, "reason": reason})
         self.assertEqual(scheduler.forecast_fleet(self.base, [False]),
                          {"available": 0, "reason": reason})
         self.assertFalse(slot.lock.closed)
+
+        project = "a" * 64
+        ticket = scheduler.enqueue(self.base, "pressure", project=project)
+        self.addCleanup(ticket.close)
+        self.assertEqual(scheduler.project_status(self.base, project)["waiting"][0]["reason"], reason)
+        self.assertEqual(scheduler.reserve(self.base, project=project, ticket=ticket), (None, reason))
+        self.sample.return_value = host_pressure.Sample(io={"full": {"avg10": 2, "avg60": 2}})
+        self.assertIsNone(scheduler.project_status(self.base, project)["waiting"][0]["reason"])
+        admitted, reason = scheduler.reserve(self.base, project=project, ticket=ticket)
+        self.assertIsNone(reason)
+        self.addCleanup(admitted.close)
+        self.assertFalse(slot.lock.closed)
+        self.assertEqual(scheduler.summary(self.base)["queued"], 0)
 
     def test_disk_floor_depends_on_the_job_and_never_strands_a_restore(self):
         def free(mib):
@@ -280,8 +359,8 @@ class Scheduler(unittest.TestCase):
                        disk=16 * gib)
             observation = scheduler.host_pressure.Sample(available_mib=65536, disk_free_bytes=free * gib)
             resources = scheduler._resources(self.base, jobs, observation)
-            return scheduler._queue_reason([older.data], {}, list(jobs), resources, lambda target: True, [None, None],
-                                           observation, own)
+            return scheduler._queue_reason([older.data], {}, list(jobs), resources, lambda target: True,
+                                           scheduler._Pressure(None, None, None), observation, own)
 
         running = dict(disks=str(self.base / "c"), memory=3328, cpus=2, pid=None, vm_mib=3072)
         self.assertEqual(attempt(20), (None, []))  # Waiting would not help the older job.
@@ -365,10 +444,65 @@ class Scheduler(unittest.TestCase):
 
     def test_pressure_latch_is_shared_and_releases_below_half_thresholds(self):
         reason = "Waiting for host memory pressure to ease"
-        for short, long, expected in ((8, 2, reason), (1, 1, reason), (0.9, 0.9, None)):
+        for short, long, expected in ((4, 2, reason), (1, 1, reason), (0.9, 0.9, None)):
             self.sample.return_value = host_pressure.Sample(
                 memory={"full": {"avg10": short, "avg60": long}})
             self.assertEqual(scheduler.summary(self.base)["pressure"]["reason"], expected)
+
+    def test_cpu_pressure_blocks_all_admission_views_until_recovered(self):
+        self.available.return_value = 32 * 1024
+        clock = self.enterContext(patch.object(scheduler.time, "monotonic", return_value=100))
+        project = "a" * 64
+        ticket = scheduler.enqueue(self.base, "a" * 24, project=project)
+        self.addCleanup(ticket.close)
+
+        def reading(short, long):
+            self.sample.return_value = host_pressure.Sample(cpu={"some": {"avg10": short, "avg60": long}})
+
+        reading(30, 5)
+        self.assertGreater(scheduler.summary(self.base)["available"], 0)
+        reading(30, 20)
+        reason = "Waiting for CPU pressure to ease"
+        self.assertEqual(scheduler.reserve(self.base, project=project, ticket=ticket), (None, reason))
+        clock.return_value += 2 * host_pressure.IDLE_GRACE
+        self.assertEqual(scheduler.summary(self.base)["reason"], reason)
+        self.assertEqual(scheduler.forecast_fleet(self.base, [False]), {"available": 0, "reason": reason})
+        waiting, = scheduler.project_status(self.base, project)["waiting"]
+        self.assertEqual(waiting["reason"], reason)
+        self.assertFalse(waiting["protected"])
+        reading(5, 10)
+        self.assertEqual(scheduler.reserve(self.base, project=project, ticket=ticket), (None, reason))
+        reading(5, 9)
+        slot, reason = scheduler.reserve(self.base, project=project, ticket=ticket)
+        self.assertIsNone(reason)
+        self.addCleanup(slot.close)
+
+    def test_emergency_headroom_cannot_be_waived_by_capacity_or_idle(self):
+        clock = self.enterContext(patch.object(scheduler.time, "monotonic", return_value=100))
+        group = {"memory_mib": 8192, "current_mib": 7800, "cpus": None}
+        self.sample.return_value = host_pressure.Sample(available_mib=8192)
+        reason = "Waiting for host or cgroup memory headroom to recover"
+        with patch.object(scheduler, "cgroup", return_value=group):
+            self.assertEqual(scheduler.reserve(self.base, capacity=lambda _: True), (None, reason))
+            clock.return_value += 2 * host_pressure.IDLE_GRACE
+            group["current_mib"] = 7500
+            self.assertEqual(scheduler.reserve(self.base, capacity=lambda _: True), (None, reason))
+            group["current_mib"] = 8192 - 768
+            slot, wait = scheduler.reserve(self.base, capacity=lambda _: True)
+            self.assertIsNone(wait)
+            self.addCleanup(slot.close)
+
+    def test_desktop_profiles_leave_cpu_capacity_and_keep_single_jobs_eligible(self):
+        self.available.return_value = 32 * 1024
+        self.cpus.return_value = 4
+        self.assertEqual(scheduler.summary(self.base)["available"], 1)
+        self.cpus.return_value = 2
+        self.assertEqual(scheduler.summary(self.base)["available"], 1)
+        self.cpus.return_value = 5
+        self.assertEqual(scheduler.summary(self.base, device_model=True)["available"], 1)
+        self.cpus.return_value = 4
+        scheduler.set_profile(self.base, "dedicated")
+        self.assertEqual(scheduler.summary(self.base)["available"], 2)
 
     def test_dedicated_preserves_cgroup_and_environment_caps(self):
         scheduler.set_profile(self.base, "dedicated")
@@ -477,7 +611,7 @@ class Budget(unittest.TestCase):
         (group / "cpu.max").write_text("250000 100000\n")
         with patch.object(scheduler, "CGROUP_ROOT", root), \
                 patch.object(scheduler, "_cgroup_dir", return_value=group.resolve()):
-            self.assertEqual(scheduler.cgroup(), {"memory_mib": 6144, "current_mib": 1024, "cpus": 3})
+            self.assertEqual(scheduler.cgroup(), {"memory_mib": 6144, "current_mib": 1024, "cpus": 2})
             with patch.object(scheduler, "_memory_mib", return_value=20 * 1024):
                 self.assertEqual(scheduler.available_mib(), 5 * 1024)
                 # A snapshot that was just written fills the page cache. The kernel can drop it,
@@ -488,7 +622,7 @@ class Budget(unittest.TestCase):
                     f"anon 4096\ninactive_file {3 * 1024 ** 3}\nactive_file {1024 ** 3}\n")
                 self.assertEqual(scheduler.available_mib(), 5 * 1024)
             with patch.object(scheduler.os, "sched_getaffinity", return_value=set(range(16))):
-                self.assertEqual(scheduler._cpus(), 3)
+                self.assertEqual(scheduler._cpus(), 2)
 
     def test_busy_parent_can_have_less_free_memory_than_child(self):
         with tempfile.TemporaryDirectory() as work:

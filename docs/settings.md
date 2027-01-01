@@ -6,6 +6,7 @@ On an installed Kazeni desktop, press **Super+Space** and open **System settings
 - **Bluetooth** shows the adapter’s power state. **Manage Bluetooth devices** opens Blueman for discovery, pairing and connecting. The controls need a supported Bluetooth adapter.
 - **Audio** controls default output volume and mute. **Audio devices and applications** opens the PipeWire audio mixer for device selection and per-application levels.
 - **Display** sets the mode and scale of each active output, and with several monitors where each one goes. See [Displays](#displays).
+- **Power** shows the active system power profile and lets you select a supported mode.
 - **Agents** opens the [Agents panel](mission.md#agents-panel), [Kazeni Connect](connect.md) or [Usage](usage.md) after you choose a project.
 
 The choices on the pages Shortcuts, Keyboard & pointer and Display, and the update check, are kept in [one readable file](#the-settings-file). Startup apps are kept in the [standard autostart folder](#startup-apps). Updates do not change either.
@@ -34,6 +35,14 @@ With several monitors, **Position** places the chosen monitor left of, right of,
 Select one connected external monitor, enable DDC/CI in the monitor’s own menu, then choose **Check selected display**. For a supported monitor, move the slider and choose **Set brightness**. Kazeni reads the result back from the monitor. Brightness changes take effect immediately and persist on the monitor itself.
 
 This uses `ddcutil` as your signed-in account. It needs a DisplayPort, DVI or HDMI connector with a readable display identity and an accessible I²C bus. Some cables and docks do not pass through these commands. If identification fails or two graphics cards have the same connected port name, use the monitor buttons. The keyboard brightness controls still target the built-in panel.
+
+## Power
+
+Choose **Performance**, **Balanced** or **Battery saver** under **Power**. Settings shows the mode reported by the system power service, which can change it automatically. The page marks modes that the service does not offer, and shows when the service reports that Performance is limited. The service manages this system-wide choice. For a terminal check use `powerprofilesctl list` and `powerprofilesctl get`. [Power profiles service](https://upower.pages.freedesktop.org/power-profiles-daemon/gdbus-org.freedesktop.UPower.PowerProfiles.html)
+
+With the Kazeni lid policy, logind alone handles lid-triggered suspend. Closing the lid requests suspend on an undocked laptop. When logind detects a docked session, such as a laptop driving an external monitor, closing the lid keeps the session awake. The desktop locks before suspend and reopening the lid relies on the laptop's wake support. [Logind lid policy](https://www.freedesktop.org/software/systemd/man/latest/logind.conf.html)
+
+Logind honors the updater's sleep inhibitor while packages change or their repair runs. If the updater warns that it could not acquire the inhibitor, keep the lid open until it finishes. To check for the inhibitor during a test transaction, run `systemd-inhibit --list` in another terminal. Physical lid, dock and resume behavior still needs laptop qualification.
 
 ## Default apps and input
 
@@ -138,6 +147,10 @@ The PCI firmware check looks for detected devices that match the drivers named i
 Select **Qualification report…** to review virtualization detection, UEFI, CPU, memory, graphics and drivers, PCI firmware, KVM, storage, and network and audio capabilities. Use **Save JSON…** to write the report to a file you choose. To collect an equivalent report from the live ISO, or to run the physical test procedure, see [Hardware qualification](hardware.md).
 
 ## Updates and recovery
+
+Choose **Check recovery status** for free space and available actions. From a booted checkpoint, **Make this system permanent** saves the previous system. After restarting, **Undo restore** is available if the saved system passes the recovery checks. See [restore and undo](recovery.md#restore-and-undo-in-settings) for the effects on files, interrupted changes and older checkpoints.
+
+**List checkpoints** shows the available recovery points and their boot file sizes. Select a point to see why it is protected or choose **Review removal…** to [manage checkpoints](recovery.md#manage-checkpoints-in-settings).
 
 **Install updates** starts the guarded Kazeni updater in a terminal with an administrator prompt. It saves a bootable checkpoint, then runs the full package upgrade after you confirm the package transaction. **Create checkpoint** saves a recovery point independently of package mirrors. Both actions require the main system.
 

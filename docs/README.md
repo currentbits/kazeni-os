@@ -51,7 +51,7 @@ A few pages describe plans and not finished features. They are listed under [Des
 ### One computer
 
 - [Security and remote access](security.md), [isolation review](isolation-review.md)
-- [Workers and capacity](workers.md), [scheduling and quotas](scheduling.md), [storage](storage.md), [CI retention](retention.md)
+- [Workers and capacity](workers.md), [scheduling and quotas](scheduling.md), [desktop under load](desktop-pressure.md), [storage](storage.md), [CI retention](retention.md)
 - [Vault for provider keys](vault.md)
 - [Windows CI images](windows.md)
 - [Forgejo connector](forgejo.md)
@@ -85,5 +85,6 @@ A few pages describe plans and not finished features. They are listed under [Des
 These pages describe the agreed direction. Resource budgets, names and release gates in them are proposals to test, and many parts do not exist yet. The [roadmap](roadmap.md) says what works today.
 
 - [Product](product.md), [architecture](architecture.md), [desktop and design](design.md), [distribution](distribution.md)
+- [Secure Boot proposal](secure-boot.md) for signing, key replacement and rescue
 - [Roadmap](roadmap.md) with the [first milestone](roadmap.md#first-milestone)
 - [Design studies](../design/README.md)

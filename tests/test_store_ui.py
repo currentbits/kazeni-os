@@ -318,6 +318,15 @@ class HelperTests(unittest.TestCase):
                 # The lists do not matter for a removal.
                 self.assertEqual(self.plan("remove", ["mpv"], FakePacman())[0]["name"], "mpv")
 
+    def test_recovery_between_the_plan_and_the_lock_stops_install_and_removal(self):
+        for kind, name in (("install", "firefox"), ("remove", "mpv")):
+            with self.subTest(kind=kind):
+                parts = updater(main_system=Mock(side_effect=[None, Refused("Finish the recovery action")]))
+                with self.assertRaisesRegex(action.StoreError, "Finish the recovery action"):
+                    self.execute(kind, name, parts)
+                parts.recover_lock.assert_not_called()
+                parts.transact.assert_not_called()
+
     def test_an_update_between_the_plan_and_the_lock_stops_the_store(self):
         for name in ("UNFINISHED", "SWITCHED"):
             with tempfile.TemporaryDirectory() as tmp, patch.object(action, name, Path(tmp) / "marker"):

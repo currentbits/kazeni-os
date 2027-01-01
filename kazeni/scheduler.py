@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import time
+from typing import NamedTuple
 
 from . import ci_disks, host_pressure, quotas, scheduling
 from .controller import acquire, atomic
@@ -79,15 +80,23 @@ def _cache_mib(path):
     return 0
 
 
+def _cgroup_paths():
+    path = _cgroup_dir()
+    root = CGROUP_ROOT.resolve()
+    while path is not None and path.is_relative_to(root):
+        yield path
+        if path == root:
+            break
+        path = path.parent
+
+
 def cgroup():
     """Return the tightest cgroup v2 memory and CPU limits along the hierarchy.
 
     Reads only local pseudo-files. Missing files or "max" mean no limit.
     """
     memory = current = cpus = None
-    path = _cgroup_dir()
-    root = CGROUP_ROOT.resolve()
-    while path is not None and path.is_relative_to(root) and path != root:
+    for path in _cgroup_paths():
         try:
             value = (path / "memory.max").read_text().strip()
             if value != "max":
@@ -103,11 +112,15 @@ def cgroup():
         try:
             quota, period = (path / "cpu.max").read_text().split()
             if quota != "max":
-                count = max(1, -(-int(quota) // int(period)))
+                quota, period = int(quota), int(period)
+                if quota <= 0 or period <= 0:
+                    continue
+                count = quota // period
+                # Preserve one standard guest on a fractional quota between one and two CPUs.
+                count = VM_CPUS if period < quota < VM_CPUS * period else max(1, count)
                 cpus = count if cpus is None else min(cpus, count)
         except (OSError, ValueError):
             pass
-        path = path.parent
     if memory is None and cpus is None:
         return None
     return {"memory_mib": memory, "current_mib": current, "cpus": cpus}
@@ -163,10 +176,15 @@ def _memory_mib(path, field):
 def available_mib(observation=None):
     available = (_memory_mib(Path("/proc/meminfo"), "MemAvailable") if observation is None
                  else observation.available_mib or 0)
+    free = _cgroup_available_mib()
+    return available if free is None else min(available, free)
+
+
+def _cgroup_available_mib():
     group = cgroup()
     if group and group["memory_mib"] is not None and group["current_mib"] is not None:
-        available = min(available, max(0, group["memory_mib"] - group["current_mib"]))
-    return available
+        return max(0, group["memory_mib"] - group["current_mib"])
+    return None
 
 
 def _cpus():
@@ -182,6 +200,12 @@ def _mutex(base):
         yield
 
 
+class _Pressure(NamedTuple):
+    idle: str | None
+    busy: str | None
+    hard: str | None
+
+
 def _pressure(base, observation, active):
     """Return idle and busy hold reasons using the latch shared by supervisors."""
     path = base / "scheduler-pressure.json"
@@ -192,10 +216,12 @@ def _pressure(base, observation, active):
     if not isinstance(prior, dict):
         prior = {}
     held = prior.get("held")
-    holds = host_pressure.stalled(observation, held if isinstance(held, list) else ())
+    holds = host_pressure.stalled(observation, held if isinstance(held, list) else (),
+                                  cgroup_available=_cgroup_available_mib())
+    hard = host_pressure.hold_reason(observation, holds, allow_psi=True)
     now = time.monotonic()
     since = prior.get("idle_since")
-    if not holds or active:
+    if not holds or active or hard:
         since = None
     elif not isinstance(since, (int, float)) or not 0 <= since <= now:
         since = now
@@ -209,8 +235,8 @@ def _pressure(base, observation, active):
         # A full filesystem can prevent updating the latch. Report the disk hold.
         pass
     allow_psi = since is not None and now - since >= host_pressure.IDLE_GRACE
-    return (host_pressure.hold_reason(observation, holds, allow_psi=allow_psi),
-            host_pressure.hold_reason(observation, holds))
+    return _Pressure(host_pressure.hold_reason(observation, holds, allow_psi=allow_psi),
+                     host_pressure.hold_reason(observation, holds), hard)
 
 
 def _profile(base):
@@ -219,6 +245,16 @@ def _profile(base):
     except FileNotFoundError:
         return DEFAULT_PROFILE
     return profile if profile in PROFILES else DEFAULT_PROFILE
+
+
+def background_priority(base, *, window):
+    """Let foreground work run first. Call only in the new supervisor process."""
+    if window or _profile(base) == "dedicated":
+        return
+    # QEMU inherits this before it creates vCPU threads. Never raise an
+    # existing nice priority or compound the change in nested workers.
+    if os.getpriority(os.PRIO_PROCESS, 0) < 5:
+        os.setpriority(os.PRIO_PROCESS, 0, 5)
 
 
 def set_profile(base, profile):
@@ -238,12 +274,17 @@ def _allocations(base):
                 yield path, json.load(lock)
 
 
-def _pending_memory(allocation):
-    # MemAvailable already reflects QEMU's anonymous resident pages. Keep
-    # charging the remaining VM budget and the full optional model budget.
-    pid = allocation["pid"]
-    resident = _memory_mib(Path(f"/proc/{pid}/status"), "RssAnon") if pid else 0
-    return allocation["memory"] - min(resident, allocation.get("vm_mib", VM_MIB))
+def _guest_memory(jobs):
+    """Sample anonymous QEMU memory once, retaining all unobserved commitments."""
+    resident = pending = 0
+    for job in jobs:
+        pid = job["pid"]
+        used = _memory_mib(Path(f"/proc/{pid}/status"), "RssAnon") if pid else 0
+        resident += used
+        # The live available-memory reading already accounts for these pages.
+        # Excess QEMU memory must never offset another guest or the model budget.
+        pending += job["memory"] - min(used, job.get("vm_mib", VM_MIB))
+    return resident, pending
 
 
 def _promised(allocation):
@@ -273,7 +314,7 @@ def promised(base, besides=None):
 
 def _observe(base, jobs):
     """Sample the host. Space that is promised to running CI jobs does not count as free."""
-    observation = host_pressure.sample(base)
+    observation = host_pressure.sample(base, _cgroup_paths())
     promised = sum(map(_promised, jobs))
     if not promised or observation.disk_free_bytes is None:
         return observation
@@ -312,11 +353,16 @@ def _resources(base, jobs, observation):
     env_limit = _env_limit()
     # Other clients may have a lower environment cap or a tighter cgroup.
     limit = min([_limit(plan, env_limit)] + [job.get("limit", MAX_VMS) for job in jobs])
+    resident, pending = _guest_memory(jobs)
+    effective_cpus = _cpus()
+    desktop_reserve = int(profile != "dedicated" and effective_cpus >= 4)
     return {"active": len(jobs), "limit": limit, "profile": profile,
-            "cpus": _cpus(), "total_mib": plan["total_mib"], "budget_vms": plan["vms"],
+            "cpus": effective_cpus, "cpu_budget": effective_cpus - desktop_reserve,
+            "total_mib": plan["total_mib"], "budget_vms": plan["vms"],
             "budget_source": plan["source"], "ceiling_mib": plan["ceiling_mib"],
             "env_limit": env_limit, "cgroup_vms": plan["cgroup_vms"],
             "headroom_mib": _headroom(observation),
+            "guest_resident_mib": resident, "pending_mib": pending,
             "reserved_mib": sum(job["memory"] for job in jobs),
             "reserved_cpus": sum(job["cpus"] for job in jobs)}
 
@@ -338,12 +384,19 @@ def _wait_reason(resources, memory, cpus, enough, pressure, disk, additional=0):
     active = resources["active"] + additional
     count = additional + 1
     limit = resources["limit"]
+    if pressure.hard:
+        return pressure.hard
     if active >= limit:
         return f"Waiting for a VM slot ({active} active)"
-    if resources["reserved_cpus"] + count * cpus > resources["cpus"]:
+    cpu_budget = resources["cpu_budget"]
+    if not active:
+        # Keep a job that fits alone eligible, even if it needs the desktop thread.
+        cpu_budget = max(cpu_budget, min(cpus, resources["cpus"]))
+    if resources["reserved_cpus"] + count * cpus > cpu_budget:
         return f"Waiting for {cpus} available CPU threads"
     ceiling = resources["ceiling_mib"]
-    if active and ceiling is not None and resources["reserved_mib"] + count * memory > ceiling:
+    committed = resources["guest_resident_mib"] + resources["pending_mib"]
+    if active and ceiling is not None and committed + count * memory > ceiling:
         return "Waiting for existing guests to release reserved memory"
     headroom = resources["headroom_mib"]
     if not enough(count * memory + headroom):
@@ -374,7 +427,7 @@ def _queue_reason(tickets, limits, jobs, resources, enough, pressure, observatio
             hopeless = disk and not (job.get("disk") and free + held >= floor * host_pressure.MIB)
             return reason, bool(hopeless or pressure[bool(simulated["active"])])
         simulated["active"] += 1
-        simulated["reserved_mib"] += job["memory"]
+        simulated["pending_mib"] += job["memory"]
         simulated["reserved_cpus"] += job["cpus"]
         extra[0] += job["memory"]
         taken[0] += job.get("disk") or 0
@@ -395,13 +448,15 @@ def _job_reason(own, limits, jobs, resources, enough, pressure, observation):
     return _wait_reason(resources, memory, cpus, enough, pressure, disk)
 
 
-def enqueue(base, task_id, *, project=None, device_model=False, windows=False, mode=None, disks=None, staged=0):
+def enqueue(base, task_id, *, project=None, device_model=False, windows=False, mode=None,
+            restoring=False, disks=None, staged=0):
     """Register a waiting job so admission can order it fairly. Close the ticket when done."""
     vm_mib, memory, cpus = _workload(device_model, windows)
+    floor = host_pressure.RESTORE_FLOOR_MIB if restoring else _floor(vm_mib, disks, staged)
     with _mutex(base):
         return scheduling.Ticket(base, task_id, project=project, memory=memory, cpus=cpus,
                                  vm_mib=vm_mib, kind=scheduling.label(device_model, windows, mode),
-                                 floor=None if disks is None else _floor(vm_mib, disks, staged),
+                                 floor=floor,
                                  disk=None if disks is None else ci_disks.SCRATCH + staged)
 
 
@@ -422,7 +477,7 @@ def reserve(base, *, device_model=False, capacity=None, windows=False, project=N
         observation = _observe(base, jobs)
         resources = _resources(base, jobs, observation)
         pressure = _pressure(base, observation, len(jobs))
-        pending = sum(_pending_memory(item) for item in jobs)
+        pending = resources["pending_mib"]
         available = available_mib(observation) if not capacity else None
 
         def enough(target):
@@ -477,7 +532,7 @@ def _summary(base, jobs, device_model, windows, queued=0):
     resources = _resources(base, jobs, observation)
     pressure = _pressure(base, observation, len(jobs))
     resources["available_mib"] = available_mib(observation)
-    pending = sum(_pending_memory(job) for job in jobs)
+    pending = resources["pending_mib"]
     vm_mib, memory, cpus = _workload(device_model, windows)
     disk = host_pressure.disk_reason(observation, _floor(vm_mib))
 
@@ -487,9 +542,10 @@ def _summary(base, jobs, device_model, windows, queued=0):
     available = 0
     while (reason := _wait_reason(resources, memory, cpus, enough, pressure, disk, available)) is None:
         available += 1
-    detail = dict(memory=observation.memory, io=observation.io,
+    detail = dict(memory=observation.memory, io=observation.io, cpu=observation.cpu,
+                  cgroup_cpu=observation.cgroup_cpu, cgroup_memory=observation.cgroup_memory,
                   disk_free_mib=observation.disk_free_mib, swap_mib=observation.swap_mib,
-                  reason=disk or pressure[bool(jobs)])
+                  reason=pressure.hard or disk or pressure[bool(jobs)])
     return dict(resources, available=available, reason=reason, queued=queued, pressure=detail)
 
 
@@ -509,7 +565,7 @@ def forecast_fleet(base, device_models):
         observation = _observe(base, jobs)
         resources = _resources(base, jobs, observation)
         pressure = _pressure(base, observation, len(jobs))
-        remaining = available_mib(observation) - sum(_pending_memory(job) for job in jobs)
+        remaining = available_mib(observation) - resources["pending_mib"]
         for index, on_device in enumerate(device_models):
             _, memory, cpus = _workload(on_device, False)
             reason = _wait_reason(resources, memory, cpus, lambda target: target <= remaining,
@@ -517,7 +573,7 @@ def forecast_fleet(base, device_models):
             if reason:
                 return dict(available=index, reason=reason)
             resources["active"] += 1
-            resources["reserved_mib"] += memory
+            resources["pending_mib"] += memory
             resources["reserved_cpus"] += cpus
             remaining -= memory
         return dict(available=len(device_models), reason=None)
@@ -545,7 +601,7 @@ def project_status(base, project):
         observation = _observe(base, jobs)
         resources = _resources(base, jobs, observation)
         pressure = _pressure(base, observation, len(jobs))
-        remaining = available_mib(observation) - sum(_pending_memory(job) for job in jobs)
+        remaining = available_mib(observation) - resources["pending_mib"]
         limits = quotas.policies(base)
 
         def enough(target):

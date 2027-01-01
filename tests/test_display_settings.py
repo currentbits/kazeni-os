@@ -47,7 +47,7 @@ class DisplaySettingsTests(unittest.TestCase):
         self.assertIn('output = "DP-2", mode = "1920x1080@60.00", position = "-1920x0"', trials[0])
         self.assertIn('output = "DP-1", mode = "1920x1080@60.00", position = "0x0"', trials[0])
         self.assertTrue(trials[1].startswith("kazeni_confirm_displays("))
-        self.assertEqual({entry["connector"]: entry["position"] for entry in self.data()["displays"]},
+        self.assertEqual({entry["connector"]: entry["position"] for entry in self.data()["display_arrangements"][0]},
                          {"DP-1": "0x0", "DP-2": "-1920x0"})
 
     def test_mirror_revert_and_keep(self):
@@ -59,8 +59,9 @@ class DisplaySettingsTests(unittest.TestCase):
             if answer != base.YES:
                 self.assertFalse(self.file.exists())
                 self.assertTrue(any("kazeni_cancel_displays" in args[2] for args in self.calls if len(args) > 2))
-        self.assertEqual(self.data()["displays"][0]["mirror"], "DP-1")
-        self.assertEqual(self.data()["displays"][0]["mirror_description"], "Dell Inc. U2720Q A")
+        entries = {entry["connector"]: entry for entry in self.data()["display_arrangements"][0]}
+        self.assertEqual(entries["DP-2"]["mirror"], "DP-1")
+        self.assertEqual(entries["DP-2"]["mirror_description"], "Dell Inc. U2720Q A")
 
     def test_profile_includes_mirrored_output_and_rebinds_ports(self):
         self.two_displays(mirrored=True)
@@ -73,7 +74,19 @@ class DisplaySettingsTests(unittest.TestCase):
         self.window.refresh_display()
         with patch.object(base.QMessageBox, "exec", return_value=base.YES):
             self.window.apply_display_profile()
-        self.assertEqual(self.data()["displays"][1]["mirror"], "HDMI-A-1")
+        self.assertEqual(self.data()["display_arrangements"][0][1]["mirror"], "HDMI-A-1")
+
+    def test_topology_change_while_confirming_is_not_saved(self):
+        self.two_displays()
+
+        def unplug():
+            self.answers["monitors"].pop(0)
+            return base.YES
+
+        with patch.object(base.QMessageBox, "exec", side_effect=unplug):
+            self.window.change_display()
+        self.assertFalse(self.file.exists())
+        self.assertTrue(any("kazeni_cancel_displays" in args[2] for args in self.calls if len(args) > 2))
 
     def test_expired_preview_is_not_saved(self):
         self.two_displays()

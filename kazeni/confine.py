@@ -14,6 +14,8 @@ import shutil
 import signal
 import subprocess
 
+from . import workload
+
 FILTER = ("-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
 SYSTEM = ("/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache")
 _NAMESPACES = ("--unshare-all", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL")
@@ -77,7 +79,7 @@ def _child(descriptor):
     return json.loads(data)["child-pid"]
 
 
-def launch(args, work, *, readonly=(), file_limit, log, window=False, before_exec=None):
+def launch(args, work, *, readonly=(), file_limit, log, window=False, before_exec=None, memory_mib=None):
     """Start ``args`` (QEMU first) in ``work``. Only that directory is writable for a headless guest."""
     work = Path(work).resolve()
     command = [shutil.which(args[0]) or args[0], *FILTER, *args[1:]]
@@ -86,12 +88,17 @@ def launch(args, work, *, readonly=(), file_limit, log, window=False, before_exe
     def prepare():
         if before_exec is not None:
             before_exec()
+        if memory_mib and not window:
+            workload.background_child()
         resource.setrlimit(resource.RLIMIT_FSIZE, (file_limit, file_limit))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
+    def bounded(argv):
+        return workload.command(argv, memory_mib, 2, window=window) if memory_mib else argv
+
     options = dict(cwd=work, stdin=subprocess.DEVNULL, stdout=log, stderr=log, preexec_fn=prepare)
     if binary is None:
-        guest = Guest(command, **options)
+        guest = Guest(bounded(command), **options)
         guest.vm_pid = guest.pid
         return guest
     reader, writer = os.pipe()
@@ -102,7 +109,7 @@ def launch(args, work, *, readonly=(), file_limit, log, window=False, before_exe
         for path in readonly:
             path = str(Path(path).resolve())
             sandbox += ["--ro-bind", path, path]
-        guest = Guest([*sandbox, "--chdir", str(work), "--", *command], pass_fds=(writer,), **options)
+        guest = Guest(bounded([*sandbox, "--chdir", str(work), "--", *command]), pass_fds=(writer,), **options)
         os.close(writer)
         writer = None
         guest.level = "namespaces"

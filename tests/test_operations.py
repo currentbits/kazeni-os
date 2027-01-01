@@ -48,6 +48,21 @@ class OperationsTest(unittest.TestCase):
                          [("CI failures", "error"), ("Waiting", "waiting")])
         self.assertIn("No slot", rows[1].detail)
 
+    def test_live_queue_explains_agent_and_ci_admission(self):
+        tasks = [self.tasks[4]]
+        runs = [{"id": "build", "state": "running",
+                 "jobs": {"unit": {"state": "queued", "task_id": "job", "waiting": "Old reason"}}}]
+        queue = {"queued": 3, "waiting": [
+            {"task": "pending", "position": 2, "waited": 45, "protected": False,
+             "reason": "Waiting for host memory pressure to ease"},
+            {"task": "job", "position": 3, "waited": 5, "protected": False, "reason": None},
+        ]}
+        agent, ci = operations(tasks, runs, {}, queue)
+        self.assertIn("#2 of 3", agent.detail)
+        self.assertIn("Waiting for host memory pressure to ease", agent.detail)
+        self.assertIn("#3 of 3", ci.detail)
+        self.assertIn("Ready on the next admission check", ci.detail)
+
     def test_filter_refresh_and_navigation(self):
         app = W.QApplication.instance() or W.QApplication([])
         parent = W.QWidget()

@@ -86,6 +86,18 @@ class Region(unittest.TestCase):
                 state = region.current()
                 self.assertEqual((state["keyboard"], state["locale"]), ("gr", "de_DE.UTF-8"))
 
+    def test_pending_recovery_or_undo_before_reboot_protects_the_boot_image(self):
+        for marker in ("kazeni-recovery-actions/pending.json", "kazeni-recovery-restart"):
+            with self.subTest(marker=marker):
+                root = self.system()
+                path = root / marker
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+                with self.assertRaisesRegex(region.RegionError, "Finish recovery"):
+                    region.apply({"keyboard": "de"})
+                self.assertUnchanged(root)
+                self.assertEqual(self.calls, [])
+
     def system(self, **results):
         """A small system in a folder. Its boot image is the text of vconsole.conf when it was made."""
         folder = tempfile.TemporaryDirectory()

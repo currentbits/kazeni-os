@@ -2,6 +2,7 @@
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
 from tests.test_studio import Repo, git
 from kazeni.mission import Mission
 
@@ -27,8 +28,7 @@ class HomeTests(Repo):
         self.mission = Mission(self.repo, state_dir=self.root / "state")
         self.window = Window(self.mission)
         self.window.timer.stop()
-        self.addCleanup(self.window.deleteLater)
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.plan = self.enterContext(patch.object(self.window, "studio_plan", create=True))
         self.profiles = self.enterContext(patch.object(self.window, "studio_profiles", create=True))
         self.studio = self.window.studio = StudioDialog(self.window, self.mission)

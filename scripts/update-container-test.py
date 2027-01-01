@@ -592,7 +592,7 @@ def source_trials(main):
     run("pacman", "-Sy")
     add_source(says=("for tests only", "Run sudo kazeni-update to install it"))
     require(store("install", "app") == ["app"], "The Store cannot plan an installation")
-    update(YES, says=("Kazeni 0.52.0-1 to 0.52.1-1", "Update complete"))
+    update(YES, says=("Kazeni package: 0.52.0-1 → 0.52.1-1", "Update complete"))
     runs("0.52.1-1")
     status, output = terminal([STORE, "install", "app"], YES)
     require(status == 0 and installed("app"), "The Store cannot install", output)
@@ -614,14 +614,14 @@ def source_trials(main):
     require(store("install", "app") == ["app"], "The Store waits for the key")
     gpg("--quick-set-expire", main, "1d", fingerprints("kazeni")[1])
     publish_key()
-    update(YES, says=("news about its key", "to 0.52.2-1", "Update complete"))
+    update(YES, says=("news about its key", "Kazeni package: 0.52.1-1 → 0.52.2-1", "Update complete"))
     runs("0.52.2-1")
 
     step("A new signing key, and the old one is revoked and stolen")
     shutil.copytree("/root/keys", "/root/stolen", ignore=shutil.ignore_patterns("S.*"))
     gpg("--quick-add-key", main, "ed25519", "sign", "1d")
     release("0.52.3-1")
-    update(YES, says=("news about its key", "to 0.52.3-1"))
+    update(YES, says=("news about its key", "Kazeni package: 0.52.2-1 → 0.52.3-1"))
     revoke(main, 1)
     publish_key()
     update(says=("news about its key", "No updates are waiting"))
@@ -721,7 +721,17 @@ def killed_release():
     """The power is cut during a release, before it and in its repair, and the keyring of pacman is a new one"""
     with server():
         with_release()
-        terminal([UPDATE], ("Proceed with installation", kill))
+        # Confirmation now happens before the checkpoint and package lock.
+        # Pause pacman itself just before it starts replacing files.
+        pause = Path("/etc/pacman.d/hooks/00-test-before-upgrade.hook")
+        pause.parent.mkdir(parents=True, exist_ok=True)
+        pause.write_text("[Trigger]\nOperation = Upgrade\nType = Package\nTarget = la\n"
+                         "[Action]\nDescription = Paused before package changes\n"
+                         "When = PreTransaction\nExec = /usr/bin/sleep 10\n")
+        try:
+            terminal([UPDATE], YES, ("Paused before package changes", kill))
+        finally:
+            pause.unlink()
         require(LOCK.exists() and MARKER.exists() and SWITCHED.exists(), "Pacman was not killed in time")
         refuses_all_but_the_repair()
         update((QUESTION, "\n"), says=("It had not changed any package",))
@@ -788,7 +798,16 @@ def killed_way_back():
     release("0.52.1-1", of=2)
     with server():
         add_source()
-        terminal([UPDATE], ("will go back to the tested version", ""), YES, ("downgrading la", kill))
+        def active():
+            return (run("pacman", "-Q"),
+                    {p.name: p.read_bytes() for p in Path("/var/lib/pacman/sync").iterdir()},
+                    set(Path("/boot/loader/entries").glob("*.conf")))
+
+        before = active()
+        update(DECLINE, says=("Package downgrades (installed → target version):",
+                              "la: 3-1 → 2-1", "lb: 3-1 → 2-1", "lc: 3-1 → 2-1", "Update cancelled"))
+        require(active() == before, "Declining a downgrade changed packages, lists or boot entries")
+        terminal([UPDATE], ("Package downgrades", ""), YES, ("downgrading la", kill))
         require(LOCK.exists() and MARKER.exists(), "Pacman was not killed in time")
         update((QUESTION, "\n"), YES, says=("Repaired.",))
         runs("0.52.1-1", 2)
@@ -846,7 +865,7 @@ def computer_of_051():
     with server():
         update((QUESTION, "\n"), YES, says=("Kazeni did not start it", "Repaired."))
         whole()
-        update(YES, says=("Kazeni 0.52.0-1 to 0.52.1-1", "Update complete"))
+        update(YES, says=("Kazeni package: 0.52.0-1 → 0.52.1-1", "Update complete"))
         runs("0.52.1-1")
         require(not (STATE / "source.asc").exists() and (STATE / f"keys/{main}.asc").exists(), "The old key was not kept")
 

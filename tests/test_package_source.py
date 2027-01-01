@@ -18,6 +18,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import package_source as source  # noqa: E402
+import stage_repository as staging  # noqa: E402
 
 COPIED = ("packaging/portal/PKGBUILD", "packaging/portal/window-capture.patch", "scripts/build-portal",
           "packaging/PKGBUILD", "packaging/arch-date", "scripts/release-check.py",
@@ -101,7 +102,8 @@ class PackageSource(unittest.TestCase):
         version = json.loads((args.work / "plan.json").read_text())["version"]
         for name in (f"kazeni-{version}-any.pkg.tar.zst", f"kazeni-desktop-{version}-x86_64.pkg.tar.zst",
                      "kazeni-portal-hyprland-1.5.0-1-x86_64.pkg.tar.zst", "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst",
-                     "quickshell-0.3.2.tar.gz", "kazeni.db", "kazeni.files"):
+                     "quickshell-0.3.2.tar.gz", "xdph-1.5.0.tar.gz", "hyprland-protocols-" + "0"*40 + ".tar.gz",
+                     "kazeni.db", "kazeni.files"):
             (output / name).write_text(name + version)
 
     def finish(self, args, home="build"):
@@ -121,7 +123,8 @@ class PackageSource(unittest.TestCase):
         files = {path.name for path in folder.iterdir() if path.suffix != ".sig"}
         self.assertEqual(files, {"kazeni-0.60.0-1-any.pkg.tar.zst", "kazeni-desktop-0.60.0-1-x86_64.pkg.tar.zst", "kazeni.asc",
                                  "kazeni-portal-hyprland-1.5.0-1-x86_64.pkg.tar.zst", "quickshell-0.3.2-1.612011-x86_64.pkg.tar.zst",
-                                 "quickshell-0.3.2.tar.gz", "kazeni.db", "kazeni.files", "kazeni-0.60.0-1-source.tar.gz"})
+                                 "quickshell-0.3.2.tar.gz", "xdph-1.5.0.tar.gz", "hyprland-protocols-" + "0"*40 + ".tar.gz",
+                                 "kazeni.db", "kazeni.files", "kazeni-0.60.0-1-source.tar.gz"})
         self.assertEqual({path.stat().st_mode & 0o777 for path in folder.iterdir()}, {0o644})
         updater = source.updater
         words, signature, key = updater.envelope((self.target / "release.json").read_bytes())
@@ -134,6 +137,83 @@ class PackageSource(unittest.TestCase):
         self.assertEqual(release.lists, {
             "kazeni": updater.digest(folder / "kazeni.db"),
             **{name: hashlib.sha256(name.encode()).hexdigest() for name in ("core", "extra", "multilib")}})
+        self.assertEqual(json.loads(words)["artifacts"],
+                         {name: updater.digest(folder / name) for name in files - {"kazeni.asc"}})
+
+    def test_stage_rejects_bad_uploads_and_keeps_old_downloads(self):
+        destination = self.root / "stage"
+        fingerprint = self.main["real"]
+        args = self.prepare()
+        self.build(args)
+        with patch.object(time, "time", return_value=time.time() - 2):
+            self.finish(args)
+        with self.assertRaises(source.updater.UpdateError):
+            staging.stage(self.target, destination, self.main["soon"])
+        with self.assertRaisesRegex(source.Refused, "stale"), patch.object(time, "time", return_value=time.time() + 46*86400):
+            staging.stage(self.target, destination, fingerprint)
+        self.assertFalse((destination / "release.json").exists())
+        first = staging.stage(self.target, destination, fingerprint)
+        old = (destination / "release.json").read_bytes()
+        self.commit("0.60.1", "2026-12-11")
+        args = self.prepare(urgent=True)
+        self.build(args)
+        self.finish(args)
+        folder = self.target / "0.60.1-1"
+        for name in ("kazeni.db", "kazeni.files.sig", "quickshell-0.3.2.tar.gz", "xdph-1.5.0.tar.gz",
+                     "kazeni-0.60.1-1-source.tar.gz", "kazeni-0.60.1-1-any.pkg.tar.zst"):
+            path = folder / name
+            data = path.read_bytes()
+            path.unlink()
+            with self.subTest(missing=name), self.assertRaises(OSError):
+                staging.stage(self.target, destination, fingerprint)
+            path.write_bytes(b"bad")
+            with self.subTest(corrupt=name), self.assertRaises((source.Refused, source.updater.UpdateError)):
+                staging.stage(self.target, destination, fingerprint)
+            path.write_bytes(data)
+            self.assertEqual((destination / "release.json").read_bytes(), old)
+            self.assertFalse((destination / folder.name).exists())
+        # A valid package and signature from a different release are still wrong.
+        path = folder / "quickshell-0.3.2.tar.gz"
+        for item in (path, path.with_name(path.name + ".sig")):
+            item.rename(item.with_suffix(".saved"))
+            shutil.copyfile(self.target / first.version / item.name, item)
+        with self.assertRaisesRegex(source.Refused, "differs"):
+            staging.stage(self.target, destination, fingerprint)
+        for item in (path, path.with_name(path.name + ".sig")):
+            item.with_suffix(".saved").replace(item)
+        (folder / "unpublished.txt").write_text("private build log")
+        replace = Path.replace
+        def interrupted(path, target):
+            if target == destination / "release.json":
+                raise OSError("interrupted upload")
+            return replace(path, target)
+        with patch.object(Path, "replace", interrupted), self.assertRaisesRegex(OSError, "interrupted upload"):
+            staging.stage(self.target, destination, fingerprint)
+        self.assertEqual((destination / "release.json").read_bytes(), old)
+        next_release = staging.stage(self.target, destination, fingerprint)
+        self.assertTrue(next_release.urgent)
+        self.assertFalse((destination / folder.name / "unpublished.txt").exists())
+        self.assertTrue((destination / first.version / "kazeni.db").is_file())
+        self.assertEqual(source.previous_release(destination), next_release)
+        (self.target / "release.json").write_bytes(old)
+        with self.assertRaisesRegex(source.Refused, "later release"):
+            staging.stage(self.target, destination, fingerprint)
+
+    def test_staging_requires_explicit_test_mode_and_checks_public_files(self):
+        args = self.prepare(home="TEST ONLY", test=True)
+        self.build(args)
+        self.finish(args, home="TEST ONLY")
+        destination = self.root / "stage"
+        fingerprint = self.main["TEST ONLY"]
+        with self.assertRaisesRegex(source.Refused, "TEST ONLY"):
+            staging.stage(self.target, destination, fingerprint)
+        path = self.target / "0.60.0-1" / "kazeni.db"
+        renamed = path.rename(self.root / "saved")
+        path.symlink_to(renamed)
+        with self.assertRaisesRegex(source.Refused, "regular file"):
+            staging.stage(self.target, destination, fingerprint, test=True)
+        renamed.replace(path)
+        self.assertEqual(staging.stage(self.target, destination, fingerprint, test=True).version, "0.60.0-1")
 
     def test_the_source_archive_has_only_committed_files(self):
         (self.repo / "notes.txt").write_text("not committed")

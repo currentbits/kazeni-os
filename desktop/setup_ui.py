@@ -39,6 +39,7 @@ QLabel#wordmark { font-size: 20px; font-weight: 800; }
 QLabel#heading { font-size: 34px; font-weight: 800; }
 QLabel#field { font-weight: 700; }
 QLabel#error { color: #ffba97; }
+QLabel#alongsideStatus { color: #92d8bd; font-weight: 750; }
 QLabel#note { background: #1c2729; border: 1px solid #334043; border-radius: 12px;
               padding: 13px; color: #ddede8; }
 QLabel#illustrationTitle { color: #fff5eb; font-size: 29px; font-weight: 800; }
@@ -161,6 +162,44 @@ def valid_disks(value):
                for item in value["hidden"])
 
 
+def alongside_layout(disk):
+    unavailable = "Scan again to check whether this disk can be previewed."
+    preview = disk.get("alongside")
+    if not isinstance(preview, dict) or type(disk["size"]) is not int or disk["size"] <= 0:
+        return unavailable, [], []
+    reason, existing, proposed = (preview.get(key) for key in ("reason", "existing", "proposed"))
+    if not (isinstance(reason, str) and isinstance(existing, list) and isinstance(proposed, list)):
+        return unavailable, [], []
+    for part in existing + proposed:
+        if not (isinstance(part, dict)
+                and all(isinstance(part.get(key), str) and part[key].strip() for key in ("name", "kind"))
+                and type(part.get("start")) is int and type(part.get("size")) is int
+                and part["start"] >= 0 and part["size"] > 0
+                and part["start"] + part["size"] <= disk["size"]):
+            return unavailable, [], []
+    existing = sorted(existing, key=lambda part: part["start"])
+    if reason.strip():
+        return reason, existing, []
+    if reason or not existing or len(proposed) != 2:
+        return unavailable, existing, []
+    proposed = sorted(proposed, key=lambda part: part["start"])
+    efi, system = proposed
+    ordered = sorted(existing + proposed, key=lambda part: part["start"])
+    if (efi["kind"] != "Kazeni EFI" or system["kind"] != "Kazeni system"
+            or efi["size"] != 2**31 or efi["start"] + efi["size"] != system["start"]
+            or len({part["name"] for part in ordered}) != len(ordered)
+            or any(left["start"] + left["size"] > right["start"]
+                   for left, right in zip(ordered, ordered[1:]))):
+        return unavailable, existing, []
+    return "", existing, proposed
+
+
+def partition_map(parts, proposed=()):
+    return "\n".join(f"{isolate(part['name'])} · {isolate(part['kind'])} · {size_text(part['size'])}"
+                     f"{' · New' if part in proposed else ''}\n"
+                     f"Starts at byte {part['start']:,}" for part in parts)
+
+
 def valid_password(value):
     return 12 <= len(value) <= 128 and ":" not in value and value.isprintable() and bool(value.strip())
 
@@ -226,6 +265,7 @@ class SetupWindow(AppsPage, QWidget):
         self.operation = ""
         self.output = bytearray()
         self.disks = []
+        self.preview_disk = None
         self.hidden = []
         self.failure = ""
         self.busy = False
@@ -236,7 +276,8 @@ class SetupWindow(AppsPage, QWidget):
         self.page = "apps" if apps else "welcome" if welcome else "intro"
         self.steps = {"intro": "Overview", "keyboard": "Keyboard", "region": "Region", "disk": "Destination", "loss": "Destination", "account": "Account",
                       "storage": "Disk protection", "backup": "Recovery",
-                      "review": "Confirmation", "progress": "Installation", "done": "Complete"}
+                      "review": "Confirmation", "progress": "Installation", "done": "Complete",
+                      "alongside": "Disk preview"}
         self.art = ArtPanel(welcome)
         self.form = QScrollArea()
         self.form.setWidgetResizable(True)
@@ -270,9 +311,19 @@ class SetupWindow(AppsPage, QWidget):
         if self.welcome and not self.apps_only:
             size = event.size()
             self.art.setVisible(size.width() >= self.ART_WIDTH and size.height() >= 440)
+        elif not self.welcome:
+            self.art.setVisible(self.page != "alongside" or event.size().width() >= 850)
         super().resizeEvent(event)
 
     def keyPressEvent(self, event):
+        if self.page == "alongside":
+            if event.key() == Qt.Key.Key_Escape:
+                self.leave_alongside()
+                return
+            if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                    and isinstance(self.focusWidget(), QPushButton)):
+                self.focusWidget().click()
+                return
         if self.page == "welcome" and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             control = self.focusWidget()
             if (isinstance(control, QPushButton) and control.isEnabled()
@@ -282,6 +333,11 @@ class SetupWindow(AppsPage, QWidget):
         super().keyPressEvent(event)
 
     def render(self):
+        if not self.welcome:
+            self.art.setVisible(self.page != "alongside" or self.width() >= 850)
+            self.form.setFocusPolicy(Qt.FocusPolicy.StrongFocus if self.page == "alongside"
+                                     else Qt.FocusPolicy.NoFocus)
+            self.form.setAccessibleName("Alongside Windows preview" if self.page == "alongside" else "")
         old = self.form.takeWidget()
         if old is not None:
             old.hide()
@@ -436,7 +492,7 @@ class SetupWindow(AppsPage, QWidget):
         self.navigate("disk")
 
     def show_disk(self):
-        self.heading("Choose a disk", "Kazeni erases the whole disk that you choose. Blank disks come first.")
+        self.heading("Choose a disk", "Choose a blank disk for installation or see the options for a used disk.")
         self.disk = QComboBox()
         self.disk.setAccessibleName("Installation disk")
         self.disk.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -466,6 +522,10 @@ class SetupWindow(AppsPage, QWidget):
         self.retry = button("Scan again", self.scan)
         self.body.addWidget(self.retry, alignment=Qt.AlignmentFlag.AlignLeft)
         self.actions(("Back", lambda: self.navigate("region")), ("Continue", self.select_disk))
+        self.alongside = button("Install alongside Windows · Preview", self.open_alongside, "alongsidePreview")
+        self.body.addWidget(self.alongside, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.alongside.hide()
+        self.setTabOrder(self.next, self.alongside)
         self.next.setEnabled(False)
         self.disk.currentIndexChanged.connect(self.describe_disk)
         self.disk.setEnabled(bool(self.disks))
@@ -478,16 +538,72 @@ class SetupWindow(AppsPage, QWidget):
 
     def describe_disk(self):
         disk = self.disk.currentData()
+        used = disk is not None and disk["state"] == "used"
+        self.alongside.setVisible(used)
         self.next.setEnabled(disk is not None)
+        self.next.setText("Erase the whole disk" if used else "Continue")
         self.disk_detail.setVisible(disk is not None)
         if disk is not None:
             self.disk_detail.setText(disk_title(disk) + "\n" + (
                 "Blank: no partitions or known file systems were found." if disk["state"] == "blank"
-                else "Used. Everything on it will be erased:\n" + disk_contents(disk)))
+                else "Used disk. Everything on it will be erased if you choose whole-disk erasure.\n"
+                + disk_contents(disk)))
 
     def select_disk(self):
+        if self.page != "disk" or self.disk.currentData() is None:
+            return
         self.target = self.disk.currentData()
         self.navigate("loss" if self.target["state"] == "used" else "storage")
+
+    def open_alongside(self):
+        if self.page != "disk":
+            return
+        disk = self.disk.currentData()
+        if disk is not None and disk["state"] == "used":
+            self.preview_disk = disk
+            self.disk.setCurrentIndex(0)
+            self.navigate("alongside")
+
+    def leave_alongside(self):
+        self.preview_disk = None
+        self.navigate("disk")
+
+    def show_alongside(self):
+        disk = self.preview_disk
+        reason, existing, proposed = alongside_layout(disk)
+        self.heading("Install alongside Windows", "Read-only preview. Installation is unavailable from this page.")
+        self.body.addWidget(label(disk_title(disk), "note"))
+        self.body.addWidget(label("Layout unavailable" if reason else "Layout fits in existing unallocated space",
+                                  "error" if reason else "alongsideStatus"))
+        if reason:
+            self.body.addWidget(label(reason))
+        self.body.addWidget(label("Before · Existing partitions", "field"))
+        self.body.addWidget(label(
+            partition_map(existing) if existing else disk_contents(disk) or "No partition details available.",
+            "note"))
+        if proposed:
+            self.body.addWidget(label("After · Proposed partition map", "field"))
+            after = sorted(existing + proposed, key=lambda part: part["start"])
+            self.body.addWidget(label(partition_map(after, proposed), "note"))
+            self.body.addWidget(label(f"Uses {size_text(sum(part['size'] for part in proposed))} of existing "
+                                      "unallocated space. All existing partitions, including Windows and recovery, "
+                                      "would be preserved without resizing."))
+            self.body.addWidget(label("Boot plan", "field"))
+            self.body.addWidget(label("Kazeni would use its own EFI partition and leave Windows boot files alone. "
+                                      "This preview makes no startup or boot-order changes."))
+            self.preview_encrypt = QCheckBox("Encrypt the proposed Kazeni system (LUKS2)")
+            self.preview_encrypt.setObjectName("alongsideEncryption")
+            self.preview_encrypt.setChecked(True)
+            self.body.addWidget(self.preview_encrypt)
+            self.body.addWidget(label("This choice is for the preview only. The proposed EFI partition is unencrypted.",
+                                      "muted"))
+        self.body.addWidget(label("A Windows-like partition layout does not verify that Windows can start.", "muted"))
+        self.back = button("Back to disk selection", self.leave_alongside, "alongsideBack")
+        self.cancel = button("Cancel", self.close, "alongsideCancel")
+        self.footer.addWidget(self.back)
+        self.footer.addStretch()
+        self.footer.addWidget(self.cancel)
+        self.form.setFocus()
 
     def show_loss(self):
         disk = self.target
@@ -661,6 +777,8 @@ class SetupWindow(AppsPage, QWidget):
         self.confirmation.setFocus()
 
     def start_install(self):
+        if self.page != "review":
+            return
         confirm = self.confirmation.text()
         if confirm != self.expected:
             return
@@ -880,6 +998,8 @@ class SetupWindow(AppsPage, QWidget):
         elif self.page == "welcome" and not self.welcome_complete and not self.complete_welcome():
             event.ignore()
         else:
+            if self.page == "alongside":
+                self.leave_alongside()
             if self.page == "apps":
                 self.stop_app_checks()
             if self.apps_only:

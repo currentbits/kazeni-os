@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from kazeni.controller import git_env
 from kazeni.studio_store import Conflict, Refused, Store, split
+from tests.qt_cleanup import delete_widget
 
 try:
     from PySide6 import QtCore as C, QtGui as G, QtTest as T, QtWidgets as W
@@ -132,7 +133,7 @@ class DialogTests(Repo):
 
     def dialog(self):
         dialog = StudioDialog(None, SimpleNamespace(repo=str(self.repo)))
-        self.addCleanup(dialog.deleteLater)
+        self.addCleanup(delete_widget, dialog)
         return dialog
 
     def test_showing_empty_editor_does_not_create_unsaved_changes(self):

@@ -60,6 +60,38 @@ def match_profile(entries, monitors, identity):
     return matches
 
 
+def find_arrangement(arrangements, monitors, identity):
+    for entries in arrangements:
+        try:
+            matches = match_profile(entries, monitors, identity)
+        except ValueError:
+            continue
+        return [(entry, matches[entry["connector"]]) for entry in entries]
+    return []
+
+
+def display_has_preferences(entry):
+    return any(key in entry for key in ("mode", "scale", "position", "mirror"))
+
+
+def topology(monitors):
+    """The output instances participating in a trial, independent of list order."""
+    return {monitor["name"]: monitor.get("id") for monitor in monitors}
+
+
+def remember_arrangement(data, entries, monitors, identity):
+    arrangements = data.get("display_arrangements", [])
+    if not isinstance(arrangements, list):
+        arrangements = []
+    previous = []
+    for arrangement in arrangements:
+        if user_settings.check_display_arrangements([arrangement], []) and find_arrangement(
+                [arrangement], monitors, identity):
+            continue
+        previous.append(arrangement)
+    data["display_arrangements"] = [entries, *previous][:user_settings.MAX_DISPLAY_ARRANGEMENTS]
+
+
 class DisplayArrangement(QWidget):
     selected = Signal(str)
     positioned = Signal(str, str)

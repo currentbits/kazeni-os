@@ -24,6 +24,12 @@ You need:
 
 The passphrase of the main key is typed on the offline computer only. If the build computer ever asks for it, something went wrong: stop there.
 
+## Rehearse a replacement
+
+Run `python3 scripts/rehearse-release-key.py` with GnuPG installed. The rehearsal creates temporary test keys and simulates two clients, including one that misses a replacement. It checks expiry, loss of a signing key, revocation, replay and recovery with a new signing key. It uses a simulated package state and changes the time only for the test GnuPG commands. For installation and reboot checks use the [staged upgrade trial](package-source.md#stage-a-release-locally).
+
+Before any public activation, record who holds the offline main key and backups, who publishes urgent Arch fixes and who can announce a compromise. Compare the entire main fingerprint against a copy distributed independently of the package server, such as a printed copy from the offline key ceremony. A replacement main key requires a new independent announcement and explicit confirmation on each computer. See [loss of the main key](#if-the-main-key-is-lost-or-stolen).
+
 ## Make the main key
 
 On the offline computer:

@@ -8,7 +8,7 @@ import tarfile
 import tempfile
 import time
 
-from . import model_install, vm
+from . import model_install, vm, workload
 from .controller import ROOT
 from .providers import ProviderError, _UnixHTTP
 
@@ -70,14 +70,21 @@ def serve():
             raise ProviderError(f"Unable to verify the on-device model: {exc}") from exc
         directory = stack.enter_context(tempfile.TemporaryDirectory(prefix="kazeni-model-", dir="/tmp"))
         path = Path(directory) / "model.sock"
+
+        def prepare():
+            vm._die_with_worker(parent)
+            workload.background_child()
+
+        args = [bundle / model_install.SERVER, "-m", bundle / model_install.WEIGHTS,
+                "--alias", MODEL, "--host", path, "--offline",
+                "--no-ui", "--no-agent", "--reasoning", "off", "--temp", "0",
+                "-t", str(min(3, os.cpu_count() or 1)), "--poll", "0", "--poll-batch", "0",
+                "-np", "1", "-c", "8192"]
         proc = subprocess.Popen(
-            [bundle / model_install.SERVER, "-m", bundle / model_install.WEIGHTS, "--alias", MODEL, "--host", path, "--offline",
-             "--no-ui", "--no-agent", "--reasoning", "off", "--temp", "0",
-             "-t", str(min(3, os.cpu_count() or 1)), "--poll", "0", "--poll-batch", "0",
-             "-np", "1", "-c", "8192"],
+            workload.command(args, 3072, 3),
             env={"PATH": os.defpath, "HOME": directory}, cwd=directory,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            preexec_fn=lambda: vm._die_with_worker(parent))
+            preexec_fn=prepare)
         try:
             deadline = time.monotonic() + 60
             while not ready(path):

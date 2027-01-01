@@ -9,6 +9,7 @@ from unittest.mock import patch
 from kazeni import agent, ci, fleet, providers, team_chat
 from kazeni.controller import Controller, read, record
 from kazeni.mission import Mission
+from tests.qt_cleanup import close_window
 from tests.test_studio import Repo, StudioDialog
 
 if StudioDialog:
@@ -258,8 +259,7 @@ class TeamUiTests(Project):
         self.enterContext(patch.object(self.mission, "tasks", return_value=[]))
         self.win = Window(self.mission)
         self.win.timer.stop()
-        self.addCleanup(self.win.deleteLater)
-        self.addCleanup(self.win.close)
+        self.addCleanup(close_window, self.win)
         self.studio = self.win.studio = StudioDialog(self.win, self.mission)
         self.panel = self.studio.agents
         self.addCleanup(self.studio.deleteLater)

@@ -121,7 +121,7 @@ kind: home
     </figure>
     <dl class="facts">
       <div><dt>Encrypted</dt><dd>The installer encrypts your system and files by default and gives you a recovery key. It needs no network. <a href="{{file docs/install.md}}">Installation</a></dd></div>
-      <div><dt>Reversible</dt><dd>Every guided update first saves a checkpoint. If the update goes wrong, start the computer from the checkpoint. Your home folder stays as it is. <a href="{{file docs/recovery.md}}">Recovery</a></dd></div>
+      <div><dt>Reversible</dt><dd>Boot a checkpoint and make it permanent in Settings. Your home folder keeps its latest files. You can undo the restore if the previous system passes its checks. <a href="{{file docs/recovery.md}}">Recovery</a></dd></div>
       <div><dt>Locked</dt><dd>The screen locks when you ask for it, after five minutes without input, and before sleep. <a href="{{file docs/session.md}}">Sign-in and lock</a></dd></div>
       <div><dt>Open</dt><dd>Below the desktop is Arch Linux with pacman and its normal packages. All of Kazeni's own code is there to read and change. <a href="{{repository}}">Source</a></dd></div>
     </dl>
@@ -177,6 +177,7 @@ kind: home
           <li>Basic apps at first sign-in and shortcuts for your favourite web apps.</li>
           <li>Screen sharing, safe USB removal and printing to driverless printers. We tested printing with a simulated printer.</li>
           <li>Updates of Arch and Kazeni that were tested together, with a checkpoint to go back to. For now you build the Kazeni packages yourself.</li>
+          <li>When the computer is overloaded, new jobs wait. On an installed desktop, Kazeni uses compressed swap and can limit each virtual machine’s CPU and memory use. <a href="{{file docs/desktop-pressure.md}}">How the limits work</a></li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>
           <li>CI jobs on Linux and on Windows Server 2022.</li>

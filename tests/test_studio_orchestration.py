@@ -4,6 +4,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import delete_widget
 from tests.test_studio_agents import Project, StudioDialog
 
 if StudioDialog is not None:
@@ -33,7 +34,7 @@ class OrchestrationTests(Project):
         self.window = Window(self.mission)
         self.window.timer.stop()
         self.dialog = StudioDialog(self.window, self.mission)
-        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(delete_widget, self.window)
         self.addCleanup(self.dialog.deleteLater)
         self.addCleanup(self.dialog.shutdown)
         self.view = self.dialog.orchestration

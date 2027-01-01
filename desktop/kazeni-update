@@ -104,6 +104,7 @@ OLD = 45  # Say so when the newest release is this many days old.
 YEAR_3000 = 32503680000  # Dates after it have no meaning, and Python cannot print all of them.
 Release = namedtuple('Release', 'version published arch urgent lists')
 Package = namedtuple('Package', 'name version file checksum size')
+Plan = namedtuple('Plan', 'installed targets downgrades')
 # Pacman's fields for the same, then what the package replaces, provides and conflicts with, and its groups.
 FIELDS = '\t'.join(('offer', '%n', '%v', '%f', '%h', '%s', '%R', '%P', '%H', '%G', 'end'))
 VERSION = re.compile(r'[0-9]{1,4}(?:\.[0-9]{1,4}){2}-[0-9]{1,4}')
@@ -173,6 +174,12 @@ def installed_root():
     return main_system()
 
 
+def recovery_idle():
+    if ((BOOT / 'kazeni-recovery-actions/pending.json').exists()
+            or (RUNTIME / 'kazeni-recovery-restart').exists()):
+        raise UpdateError('Finish the recovery action and restart into Kazeni before changing packages.')
+
+
 def main_system():
     """Return the UUID of the main system. A recovery system shares /boot with it, but has older packages. Changing
     packages there would put its older kernel into /boot, and then the main system would not start any more."""
@@ -186,6 +193,7 @@ def main_system():
         raise UpdateError('Boot the main Kazeni Btrfs root (@) before updating.')
     if output('findmnt', '-nro', 'FSTYPE', '--mountpoint', '/boot') != 'vfat':
         raise UpdateError('Mount the Kazeni EFI system partition at /boot before updating.')
+    recovery_idle()
     return root[2]
 
 
@@ -525,9 +533,12 @@ def no_shutdown():
     with guard:
         try:
             guard.stdin.write(b'\n')
-            guard.stdout.readline()  # The answer comes once the lock is held.
+            held = guard.stdout.readline() == b'\n'  # The answer comes once the lock is held.
         except OSError:
-            pass
+            held = False
+        if not held:
+            print('Do not turn this computer off now. Kazeni could not acquire the sleep and shutdown inhibitor.',
+                  flush=True)
         yield
 
 
@@ -2018,17 +2029,43 @@ def pending_updates(lists=None):
             [line.split()[0] for line in lines if line.endswith('[ignored]')])
 
 
-def planned_changes(lists):
+def planned_changes(lists, *extra):
     """What pacman would install to reach the release, and which of these packages are newer here than in it."""
-    result = subprocess.run(['pacman', '-Suu', '--print', '--print-format', 'plan %n %v', '--noconfirm', *options(lists)],
+    installed = installed_packages()
+    result = subprocess.run(['pacman', '-Suu', '--print', '--print-format', 'plan %n %v', '--noconfirm',
+                             *options(lists), *extra],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
     if result.returncode:
         raise UpdateError('Pacman cannot bring this system to the release. Its message above says why. '
                           'Nothing was changed.')
     planned = dict(line.split()[1:] for line in result.stdout.splitlines() if re.fullmatch(r'plan \S+ \S+', line))
-    installed = installed_packages()
     changed = [name for name, version in planned.items() if installed.get(name, version) != version]
-    return list(planned), [name for name in changed if compare(installed[name], planned[name]) > 0]
+    return Plan(installed, planned, [name for name in changed if compare(installed[name], planned[name]) > 0])
+
+
+def show_plan(release, before, plan):
+    print(f'\nKazeni package: {before} → {release.version}')
+    print(f'Tested Arch date: {day(release.arch)}')
+
+    def show_package(name):
+        version = plan.installed.get(name, 'not installed')
+        print(f'  {name}: {version} → {plan.targets[name]}')
+
+    ours = sorted(name for name in plan.targets if of_kazeni(name))
+    if ours:
+        print('Kazeni packages:')
+        for name in ours:
+            show_package(name)
+    if plan.downgrades:
+        print('Package downgrades (installed → target version):')
+        for name in sorted(plan.downgrades):
+            show_package(name)
+    others = sorted(plan.targets.keys() - set(ours) - set(plan.downgrades))
+    if others:
+        print(f'Other package changes ({len(others)}):')
+        for name in others:
+            show_package(name)
+    print(flush=True)
 
 
 def check_newcomers(lists, release):
@@ -2166,10 +2203,16 @@ def update(root_uuid):
         newer = []
         if release:
             check_held(held, release)
-            pending, newer = planned_changes(lists)
+            plan = planned_changes(lists)
+            pending = list(plan.targets)
+        extra = matching_quickshell(offers(*options(lists)), pending)
+        if release:
+            if extra:
+                plan = planned_changes(lists, *extra)
+                pending = list(plan.targets)
+            newer = plan.downgrades
             if newer:
                 check_newcomers(lists, release)
-        extra = matching_quickshell(offers(*options(lists)), pending)
         if not pending and not extra:
             with package_db_lock():
                 switch(source, release, lists)
@@ -2178,17 +2221,22 @@ def update(root_uuid):
             print('No updates are waiting. No checkpoint was needed.')
             return
         before, names = installed_package(), {*pending, *(name.rpartition('/')[2] for name in extra)}
-        others = len(names - offered.keys())
-        kazeni = f'Kazeni {before} to {release.version} and ' if release and release.version != before else ''
-        print(f'Updates: {kazeni}{others} package{"" if others == 1 else "s"} from Arch.', flush=True)
-        if newer:
-            print(f'{len(newer)} package{" is" if len(newer) == 1 else "s are"} newer here than in the tested set and '
-                  'will go back to the tested version, because Arch does not support a mixture. Files in your home '
-                  'folder stay as they are.', flush=True)
+        command = ['-Suu' if newer else '-Su', *extra]
+        if release:
+            show_plan(release, before, plan)
+            if not agreed('Proceed with installation? [Y/n] '):
+                print('Update cancelled.')
+                return
+            # Use pacman’s default package choices after the owner has approved the preview.
+            command.append('--noconfirm')
+        else:
+            print(f'Updates: {len(names)} package{"" if len(names) == 1 else "s"} from Arch.', flush=True)
         with previous_lists() as back:
             recovery = None
             try:
                 with package_db_lock():
+                    if release and installed_packages() != plan.installed:
+                        raise UpdateError('Installed packages changed during the preview. Run sudo kazeni-update again.')
                     recovery = create_checkpoint(root_uuid)
                     switch(source, release, lists)
             except BaseException:
@@ -2196,7 +2244,7 @@ def update(root_uuid):
                     back()  # No package was changed yet.
                 raise
             print(f'Recovery entry: {recovery}', flush=True)
-            install(release, offered, names, ['-Suu' if newer else '-Su', *extra], recovery, back)
+            install(release, offered, names, command, recovery, back)
     print(f'Update complete. This is Kazeni {installed_package()}. Reboot to use the updated system.')
 
 
@@ -2265,7 +2313,7 @@ def replace_image(path, given):
     """Install an ISO that the owner built, after checking who signed it, its checksum and its protocol."""
     folder, name = path.parent, path.name
     if not re.fullmatch(r'kazeni-[0-9.]+-x86_64\.iso', name):
-        raise UpdateError('Name an ISO such as kazeni-0.58.0-x86_64.iso.')
+        raise UpdateError('Name an ISO such as kazeni-0.59.0-x86_64.iso.')
     with tempfile.TemporaryDirectory(prefix='.guest-', dir=GUEST_IMAGE.parent) as temporary:
         work = Path(temporary)
         for file in ('SHA256SUMS', 'SHA256SUMS.sig', 'build-key.asc'):
@@ -2619,6 +2667,7 @@ def main(arguments=None):
             # A closed terminal and a shutdown end this program like Ctrl+C, so that it cleans up after itself.
             for number in (signal.SIGHUP, signal.SIGTERM):
                 signal.signal(number, interrupt)
+            recovery_idle()
             sweep()
             adopt_key()
             if args.command == 'source':

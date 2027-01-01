@@ -152,11 +152,13 @@ class Queue(Base):
     def test_bounded_backfill_then_capacity_is_held(self):
         self.available.return_value = 4 * 1024 + 512  # Fits Linux (4 GiB), not Windows (5 GiB).
         # Running guests are already resident, so each small job sees the same free memory.
-        self.enterContext(patch.object(scheduler, "_pending_memory", return_value=0))
+        self.enterContext(patch.object(scheduler, "_memory_mib", return_value=scheduler.VM_MIB))
         old = self.ticket("1" * 24, windows=True, mode="ci")
         for index in range(scheduling.MAX_BYPASS):
             small = self.ticket(f"{index + 2}" * 24)
-            self.assertIsNotNone(self.reserve(project=A, ticket=small)[0], index)
+            slot, _ = self.reserve(project=A, ticket=small)
+            self.assertIsNotNone(slot, index)
+            slot.attach(12345 + index)
         self.assertEqual(scheduling.waiting(self.base)[0]["bypassed"], scheduling.MAX_BYPASS)
         late = self.ticket("9" * 24)
         _, reason = self.reserve(project=A, ticket=late)

@@ -12,8 +12,13 @@ CI_FLOOR_MIB = 17 * 1024  # The scratch disk of a Linux CI job and the margin th
 RESTORE_FLOOR_MIB = 512
 IDLE_GRACE = 60
 # Percent stalled, applied to both the 10- and 60-second PSI averages.
-THRESHOLDS = {"memory": {"full": 2, "some": 10}, "io": {"full": 5, "some": 20}}
-REASONS = {"memory": "Waiting for host memory pressure to ease",
+THRESHOLDS = {"memory": {"full": 2, "some": 10}, "io": {"full": 5, "some": 20}, "cpu": {"some": 20}}
+SEVERE_MEMORY = {"full": 5, "some": 25}
+HARD_HOLDS = ("headroom", "severe_memory", "cpu")
+REASONS = {"headroom": "Waiting for host or cgroup memory headroom to recover",
+           "severe_memory": "Waiting for severe memory pressure to ease",
+           "cpu": "Waiting for CPU pressure to ease",
+           "memory": "Waiting for host memory pressure to ease",
            "io": "Waiting for host I/O pressure to ease"}
 
 
@@ -27,6 +32,9 @@ class Sample:
     swap_mib: int | None = None
     swap_free_mib: int | None = None
     disk_free_bytes: int | None = None
+
+    cgroup_cpu: tuple = ()
+    cgroup_memory: tuple = ()
 
     @property
     def disk_free_mib(self):
@@ -85,33 +93,44 @@ def _disk_free(directory):
     return None
 
 
-def sample(directory=None, *, proc=Path("/proc")):
+def sample(directory=None, groups=(), *, proc=Path("/proc")):
     """Sample PSI, memory and usable disk space. Unavailable readings are None."""
     proc = Path(proc)
     memory = _meminfo(proc / "meminfo")
+    groups = tuple(groups)
+    scoped = {kind: tuple(rows for path in groups if (rows := _psi(path / f"{kind}.pressure")))
+              for kind in ("cpu", "memory")}
     return Sample(**{key: _psi(proc / "pressure" / key) for key in ("memory", "io", "cpu")},
                   available_mib=memory.get("MemAvailable"), shmem_mib=memory.get("Shmem"),
                   swap_mib=memory.get("SwapTotal"), swap_free_mib=memory.get("SwapFree"),
+                  cgroup_cpu=scoped["cpu"], cgroup_memory=scoped["memory"],
                   disk_free_bytes=None if directory is None else _disk_free(Path(directory)))
 
 
-def stalled(observation, held=()):
-    """Enter on both windows above threshold, release on both below half."""
-    kinds = []
-    for kind, limits in THRESHOLDS.items():
-        rows = getattr(observation, kind)
-        if not rows:
-            continue
+def _above(sources, limits, held, windows=("avg10", "avg60")):
+    combine = any if held else all
+    for rows in sources:
         for row, threshold in limits.items():
-            if row not in rows:
-                continue
-            averages = rows[row].values()
-            sustained = (any(value >= threshold / 2 for value in averages) if kind in held
-                         else all(value >= threshold for value in averages))
-            if sustained:
-                kinds.append(kind)
-                break
-    return kinds
+            if row in rows and combine(rows[row][window] >= (threshold / 2 if held else threshold)
+                                       for window in windows):
+                return True
+    return False
+
+
+def stalled(observation, held=(), *, cgroup_available=None):
+    """Latch sustained stalls and react to severe reclaim or exhausted headroom."""
+    sources = {"cpu": (observation.cpu or {}, *observation.cgroup_cpu),
+               "memory": (observation.memory or {}, *observation.cgroup_memory),
+               "io": (observation.io or {},)}
+    floor = 768 if "headroom" in held else 512
+    holds = []
+    if any(value is not None and value < floor
+           for value in (observation.available_mib, cgroup_available)):
+        holds.append("headroom")
+    if _above(sources["memory"], SEVERE_MEMORY, "severe_memory" in held, ("avg10",)):
+        holds.append("severe_memory")
+    return holds + [kind for kind, limits in THRESHOLDS.items()
+                    if _above(sources[kind], limits, kind in held)]
 
 
 def disk_reason(observation, floor=DISK_FLOOR_MIB):
@@ -124,8 +143,8 @@ def disk_reason(observation, floor=DISK_FLOOR_MIB):
 
 def hold_reason(observation, holds=None, *, allow_psi=False):
     """Describe the PSI hold. Disk space depends on the job, so callers check it separately."""
-    if not allow_psi:
-        holds = stalled(observation) if holds is None else holds
-        if holds:
-            return REASONS[holds[0]]
-    return None
+    holds = stalled(observation) if holds is None else holds
+    for kind in HARD_HOLDS:
+        if kind in holds:
+            return REASONS[kind]
+    return REASONS[holds[0]] if holds and not allow_psi else None

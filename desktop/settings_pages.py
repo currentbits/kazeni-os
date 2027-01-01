@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autostart  # noqa: E402 - an isolated interpreter does not search this folder
 import user_settings  # noqa: E402
+from display_settings import display_has_preferences, find_arrangement, remember_arrangement  # noqa: E402
 
 HYPRCTL = "/usr/bin/hyprctl"
 RECORD_SECONDS = 9  # Hyprland ends the pause after ten seconds in any case.
@@ -1096,6 +1097,10 @@ class UserPages:
         if values is None:
             self.user.read()
             values = self.user.values()[0]
+        connected = self.connected_monitors() if connected is None else connected
+        for entry, output in find_arrangement(values.get("display_arrangements", []), connected, self.monitor_identity):
+            if output["name"] == monitor["name"]:
+                return entry if display_has_preferences(entry) else None
         description, connector = self.monitor_identity(monitor)
         return user_settings.display_entry(values["displays"], description, connector,
                                            self.has_twin(monitor, connected))
@@ -1124,28 +1129,40 @@ class UserPages:
                 entry["mirror_description"] = description
         return entry
 
-    def save_displays(self, changes):
-        def update(file):
-            displays = file.get("displays")
-            if not isinstance(displays, list):
-                displays = file["displays"] = []
-            displays[:] = [entry for entry in displays
-                           if not any(self.same_display(entry, monitor) for monitor, _ in changes)]
-            displays.extend(entry for _, entry in changes)
-        return self.user_change(update)
+    def save_displays(self, entries, monitors):
+        return self.user_change(lambda data: remember_arrangement(data, entries, monitors, self.monitor_identity))
 
     def forget_display(self, monitor=None, connected=None):
-        """Forget one monitor, or every saved monitor that is not among the connected ones."""
+        """Reset a display in the current setup, or clear setups with missing displays."""
+        connected = self.connected_monitors() if connected is None else connected
+
         def keep(entry):
             if not isinstance(entry, dict):
                 return True
             if monitor is not None:
                 return not self.same_display(entry, monitor)
-            return any(self.same_display(entry, m) for m in connected or [])
+            return any(self.same_display(entry, m) for m in connected)
 
         def update(file):
             if isinstance(file.get("displays"), list):
-                file["displays"] = [d for d in file["displays"] if keep(d)]
+                file["displays"] = [entry for entry in file["displays"] if keep(entry)]
+            arrangements = file.get("display_arrangements")
+            if not isinstance(arrangements, list):
+                return
+            if monitor is None:
+                arrangements[:] = [entries for entries in arrangements
+                                   if not isinstance(entries, list) or all(keep(entry) for entry in entries)]
+                return
+            for entries in arrangements:
+                if not user_settings.check_display_arrangements([entries], []):
+                    continue
+                for entry, output in find_arrangement([entries], connected, self.monitor_identity):
+                    if output["name"] == monitor["name"]:
+                        for key in ("mode", "scale", "position", "mirror", "mirror_description"):
+                            entry.pop(key, None)
+            arrangements[:] = [entries for entries in arrangements if
+                               not user_settings.check_display_arrangements([entries], [])
+                               or any(display_has_preferences(entry) for entry in entries)]
         return self.user_change(update)
 
     # Updates --------------------------------------------------------------------------------------

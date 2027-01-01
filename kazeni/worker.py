@@ -204,19 +204,21 @@ def run(task, repo, image, window, hold):
                 from . import ci_containers
                 workload.update(disks=work / "disks",
                                 staged=ci_containers.staged_size(task.parent, data.get("containers")))
-            ticket = scheduler.enqueue(task.parent.parent, task.name, mode=data.get("mode"), **workload)
+            restoring = data.get("state") == "resuming"
+            ticket = scheduler.enqueue(task.parent.parent, task.name, mode=data.get("mode"),
+                                       restoring=restoring, **workload)
             wanted = 0
             try:
                 while True:
                     check(task, deadline)
                     storage.maintain(task.parent.parent, wanted)
                     slot, reason = scheduler.reserve(task.parent.parent, capacity=capacity,
-                                                     ticket=ticket, restoring=data.get("state") == "resuming",
+                                                     ticket=ticket, restoring=restoring,
                                                      **workload)
                     if slot is not None:
                         return slot
                     wanted = 0
-                    if ticket.data.get("floor") and "free disk space" in reason:  # Cleanup may make room for it.
+                    if workload.get("disks") and "free disk space" in reason:  # Cleanup may make room for it.
                         wanted = ticket.data["floor"] * 1024 ** 2 + scheduler.promised(task.parent.parent)
                     if data.get("waiting") != reason:
                         record(task, data, waiting=reason)
@@ -399,7 +401,12 @@ def main():
     signal.signal(signal.SIGTERM, shutdown)
     with os.fdopen(int(lock), "wb"):
         try:
-            data = run(task, repo, image, bool(int(window)), int(hold))
+            window = bool(int(window))
+            try:
+                scheduler.background_priority(task.parent.parent, window=window)
+            except OSError as exc:
+                print(f"Could not adjust background CPU priority: {exc}", file=sys.stderr)
+            data = run(task, repo, image, window, int(hold))
         finally:
             os.close(int(reservation))
             for fd in gpu_fds:

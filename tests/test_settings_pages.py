@@ -431,24 +431,32 @@ class PageTests(unittest.TestCase):
             self.window.change_display()
         applied = [c[2] for c in self.calls if c[1:2] == ["eval"] and "hl.monitor" in c[2]]
         self.assertIn('mode = "1280x720@60.00", position = "auto-left", scale = 1.5', applied[0])
-        self.assertEqual(self.data()["displays"], [{"description": "Dell Inc. U2720Q ABC", "connector": "DP-1",
-                                                     "mode": "1280x720@60.00", "scale": 1.5, "position": "auto-left"}])
+        self.assertEqual(self.data()["display_arrangements"][0][0],
+                         {"description": "Dell Inc. U2720Q ABC", "connector": "DP-1",
+                          "mode": "1280x720@60.00", "scale": 1.5, "position": "auto-left"})
         # The same monitor on another port, and one without a description.
-        self.answers["monitors"] = [self.monitor("HDMI-A-1", "ABC"), self.monitor("Virtual-1")]
+        self.answers["monitors"] = [dict(self.monitor("HDMI-A-1", "ABC"), width=1280, height=720, scale=1.5),
+                                     self.monitor("Virtual-1", x=853)]
         self.window.refresh_display()
-        self.assertEqual(self.window.display_note.text(), "Kazeni keeps the settings of this monitor.")
+        self.assertEqual(self.window.saved_display(self.window.display.currentData())["connector"], "DP-1")
         self.window.display.setCurrentIndex(1)
         with patch.object(QMessageBox, "exec", return_value=YES):
             self.window.change_display()
-        self.assertEqual([d.get("connector") for d in self.data()["displays"]], ["DP-1", "Virtual-1"])
+        self.assertEqual(len(self.data()["display_arrangements"]), 1)
+        pair = self.data()["display_arrangements"][0]
+        self.assertEqual([d["connector"] for d in pair], ["HDMI-A-1", "Virtual-1"])
+        self.assertEqual((pair[0]["mode"], pair[0]["scale"]), ("1280x720@60.00", 1.5))
         self.answers["monitors"] = [self.monitor("Virtual-1")]
         self.window.refresh_display()
         self.assertIn("Dell Inc. U2720Q ABC", self.window.missing_note.text())
         self.assertTrue(self.window.position.isHidden())
+        with patch.object(QMessageBox, "exec", return_value=YES):
+            self.window.change_display()
+        self.assertEqual(len(self.data()["display_arrangements"]), 2)
         self.window.forget_missing_displays()
-        self.assertEqual([d["connector"] for d in self.data()["displays"]], ["Virtual-1"])
+        self.assertEqual([entry["connector"] for entry in self.data()["display_arrangements"][0]], ["Virtual-1"])
         self.window.forget_this_display()
-        self.assertNotIn("displays", self.data())
+        self.assertNotIn("display_arrangements", self.data())
 
     def test_a_mode_that_is_gone_and_a_change_that_is_not_kept(self):
         self.file.parent.mkdir(parents=True)
@@ -483,43 +491,43 @@ class PageTests(unittest.TestCase):
         twin = {**self.monitor("DP-1"), "make": "Acme", "model": "Flat"}
         self.answers["monitors"] = [twin, {**twin, "name": "DP-2", "x": 1920}]
         self.open("Display")
-        for index, mode in ((0, "1280x720@60.00Hz"), (1, "1920x1080@60.00Hz")):
-            self.window.display.setCurrentIndex(index)
-            self.window.mode.setCurrentText(mode)
-            with patch.object(QMessageBox, "exec", return_value=YES):
-                self.window.change_display()
-        self.assertEqual([(d["connector"], d["mode"]) for d in self.data()["displays"]],
+        self.window.mode.setCurrentText("1280x720@60.00Hz")
+        with patch.object(QMessageBox, "exec", return_value=YES):
+            self.window.change_display()
+        entries = self.data()["display_arrangements"][0]
+        self.assertEqual([(d["connector"], d["mode"]) for d in entries],
+                         [("DP-1", "1280x720@60.00"), ("DP-2", "1920x1080@60.00")])
+        self.answers["monitors"][0].update(width=1280, height=720)
+        self.window.refresh_display()
+        self.window.display.setCurrentIndex(1)
+        self.window.mode.setCurrentText("1920x1080@60.00Hz")
+        with patch.object(QMessageBox, "exec", return_value=YES):
+            self.window.change_display()
+        entries = self.data()["display_arrangements"][0]
+        self.assertEqual([(d["connector"], d["mode"]) for d in entries],
                          [("DP-1", "1280x720@60.00"), ("DP-2", "1920x1080@60.00")])
         self.window.display.setCurrentIndex(0)
         self.assertEqual(self.window.saved_display(twin)["connector"], "DP-1")
         self.window.forget_this_display()
-        self.assertEqual([d["connector"] for d in self.data()["displays"]], ["DP-2"])
+        first, second = self.data()["display_arrangements"][0]
+        self.assertEqual(first, {"connector": "DP-1", "description": "Acme Flat"})
+        self.assertEqual(second, entries[1])
 
     def test_one_of_two_monitors_alike_while_the_other_is_away(self):
         twin = {**self.monitor("DP-1"), "make": "Acme", "model": "Flat"}
         self.file.parent.mkdir(parents=True)
-        self.file.write_text(json.dumps({"version": 1, "displays": [
+        legacy = [
             {"description": "Acme Flat", "connector": "DP-1", "mode": "1280x720@60.00", "scale": 1},
-            {"description": "Acme Flat", "connector": "DP-2", "mode": "1920x1080@60.00", "scale": 1.5}]}))
+            {"description": "Acme Flat", "connector": "DP-2", "mode": "1920x1080@60.00", "scale": 1.5},
+        ]
+        self.file.write_text(json.dumps({"version": 1, "displays": legacy}))
         self.answers["monitors"] = [twin]
         self.open("Display")
-        self.window.refresh_display()
-        # DP-2 is away: DP-1 still shows its own entry, and saving it keeps the entry of DP-2.
         self.assertEqual(self.window.saved_display(twin)["connector"], "DP-1")
-        self.window.mode.setCurrentText("1920x1080@60.00Hz")
         with patch.object(QMessageBox, "exec", return_value=YES):
             self.window.change_display()
-        self.assertEqual([(d["connector"], d["mode"]) for d in self.data()["displays"]],
-                         [("DP-2", "1920x1080@60.00"), ("DP-1", "1920x1080@60.00")])
-        # A monitor with a serial number has no twin: its entry from another port is replaced.
-        single = {**twin, "serial": "S1"}
-        self.answers["monitors"] = [{**single, "name": "DP-3"}]
-        self.window.refresh_display()
-        self.file.write_text(json.dumps({"version": 1, "displays": [
-            {"description": "Acme Flat S1", "connector": "DP-1", "mode": "1280x720@60.00"}]}))
-        with patch.object(QMessageBox, "exec", return_value=YES):
-            self.window.change_display()
-        self.assertEqual([d["connector"] for d in self.data()["displays"]], ["DP-3"])
+        self.assertEqual(self.data()["displays"], legacy)
+        self.assertEqual([d["connector"] for d in self.data()["display_arrangements"][0]], ["DP-1"])
 
     def test_a_monitor_that_the_user_s_own_rule_sets(self):
         self.answers["monitors"] = [self.monitor("Virtual-1")]

@@ -13,11 +13,14 @@ import re
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
+from uuid import UUID
+import zlib
 
 SOURCE = Path("/run/archiso/airootfs")
 MEDIA = Path("/run/archiso/bootmnt")
@@ -49,6 +52,15 @@ EXTENDED = {"0x5", "0xf", "0x85"}
 # Volumes that Windows spreads over several disks. Values from the util-linux partition type table.
 DYNAMIC = {"5808c8aa-7e8f-42e0-85d2-e1e90434cfb3", "af9b60a0-1431-4f62-bc68-3311714a69ad", "0x42"}
 SPACES = {"e75caf8f-f680-4cee-afa3-b001e56efc2d"}
+NO_DRIVE_LETTER = 1 << 63
+WINDOWS_GPT = {
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b": ("Windows EFI", {"vfat"}, NO_DRIVE_LETTER | 1),
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae": ("Microsoft reserved", {""}, NO_DRIVE_LETTER),
+    "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7": ("Windows basic data", {"ntfs"}, NO_DRIVE_LETTER),
+    "de94bba4-06d1-4d40-a16a-bfd50179d6ac": ("Windows recovery", {"ntfs"}, NO_DRIVE_LETTER | 1),
+}
+GPT_ERROR = "The GPT partition table is invalid or unsupported."
+PREVIEW_CHANGED = "The disk or its partition table changed during the scan. Refresh the disk list."
 TRIM_LIMIT = 300
 SCAN_LIMIT = 60
 # Open disk and partitions that programs receive as /proc/self/fd/N.
@@ -382,7 +394,156 @@ def refusal(device, live, repeated):
     return None
 
 
-def describe(device, boot):
+def gpt_copy(edge, base, sector, current, other):
+    """Validate a GPT header and its entry array within one captured disk edge."""
+    start = current * sector - base
+    header = edge[start:start + sector]
+    magic, revision, length, checksum, reserved, here, alternate, first, last, guid, entries, count, width, crc = (
+        struct.unpack_from("<8sIIIIQQQQ16sQIII", header))
+    require(magic == b"EFI PART" and revision == 0x10000 and length == 92 and reserved == 0
+            and here == current and alternate == other and any(guid)
+            and 1 < first <= last < max(current, other)
+            and width == 128 and 128 <= count <= EDGE // width, GPT_ERROR)
+    require(zlib.crc32(header[:16] + bytes(4) + header[20:length]) == checksum, GPT_ERROR)
+    entry_start = entries * sector - base
+    entry_end = entry_start + count * width
+    require(0 <= entry_start < entry_end <= len(edge), GPT_ERROR)
+    entry_sectors = (count * width + sector - 1) // sector
+    if current < other:
+        require(current < entries and entries + entry_sectors <= first, GPT_ERROR)
+    else:
+        require(last < entries and entries + entry_sectors <= current, GPT_ERROR)
+    array = edge[entry_start:entry_end]
+    require(zlib.crc32(array) == crc, GPT_ERROR)
+    return first, last, str(UUID(bytes_le=guid)), array
+
+
+def gpt_layout(head, tail, size, sector):
+    require(sector in (512, 4096) and size % sector == 0 and MIN_SIZE <= size < 2**63, GPT_ERROR)
+    end = size // sector - 1
+    # A hybrid or legacy MBR can describe allocations absent from GPT.
+    mbr = head[446:510]
+    protective = [row for row in (mbr[i:i + 16] for i in range(0, 64, 16)) if any(row)]
+    require(head[510:512] == b"\x55\xaa" and len(protective) == 1, GPT_ERROR)
+    row = protective[0]
+    # Windows can use the full protective span even on a small disk.
+    # Only the two verified GPT copies below supply partition boundaries.
+    start, span = struct.unpack_from("<II", row, 8)
+    require(row[0] == 0 and row[4] == 0xee and start == 1 and span in (end, 0xffffffff), GPT_ERROR)
+    primary = gpt_copy(head, 0, sector, 1, end)
+    require(primary == gpt_copy(tail, size - len(tail), sector, end, 1), GPT_ERROR)
+    first, last, guid, array = primary
+    parts = []
+    identities = set()
+    for slot, offset in enumerate(range(0, len(array), 128), 1):
+        entry = array[offset:offset + 128]
+        if not any(entry[:16]):
+            require(not any(entry), GPT_ERROR)
+            continue
+        kind, identity, start, stop, flags = struct.unpack_from("<16s16sQQQ", entry)
+        require(first <= start <= stop <= last and any(identity) and identity not in identities, GPT_ERROR)
+        identities.add(identity)
+        parts.append((start * sector, (stop - start + 1) * sector, slot,
+                      str(UUID(bytes_le=kind)), str(UUID(bytes_le=identity)), flags))
+    parts.sort()
+    require(all(a[0] + a[1] <= b[0] for a, b in zip(parts, parts[1:])), GPT_ERROR)
+    return first * sector, (last + 1) * sector, guid, parts
+
+
+def part_name(disk, slot):
+    return f"{disk}{'p' if disk[-1].isdigit() else ''}{slot}"
+
+
+def kernel_layout(device, disk, parts):
+    """Match every on-disk entry to its scanned device and the live kernel geometry."""
+    children = {p["name"]: p for p in device.get("children") or []}
+    kernel_parts = {node.name for node in disk.iterdir() if sysfs(node / "partition") is not None}
+    expected = {part_name(disk.name, slot) for _, _, slot, _, _, _ in parts}
+    require(len(children) == len(device.get("children") or [])
+            and kernel_parts == children.keys() == expected, PREVIEW_CHANGED)
+    for start, size, slot, kind, identity, _ in parts:
+        name = part_name(disk.name, slot)
+        node, child = disk / name, children[name]
+        require(child["path"] == f"/dev/{name}" and child["type"] == "part"
+                and child["start"] == start // 512 and child["size"] == size
+                and (child.get("parttype") or "").lower() == kind
+                and (child.get("partuuid") or "").lower() == identity
+                and sysfs(node / "dev") == child["maj:min"] and sysfs(node / "partition") == str(slot)
+                and sysfs(node / "start") == str(start // 512) and sysfs(node / "size") == str(size // 512),
+                PREVIEW_CHANGED)
+    return children
+
+
+def alongside(device, disk_types, part_types, part_sigs, head, tail, diskseq):
+    preview = dict(reason="", existing=[], proposed=[])
+    try:
+        require(device.get("pttype") == "gpt" and disk_types == {"gpt", "PMBR"},
+                "A standard Windows GPT disk is required.")
+        path, size = device["path"], device["size"]
+        disk = Path(f"/sys/dev/block/{device['maj:min']}").resolve(strict=True)
+        require(disk.name == Path(path).name and diskseq and sysfs(disk / "diskseq") == diskseq
+                and sysfs(disk / "size") == str(size // 512), PREVIEW_CHANGED)
+        sector = int(sysfs(disk / "queue/logical_block_size") or 0)
+        first, end, guid, parts = gpt_layout(head, tail, size, sector)
+        require((device.get("ptuuid") or "").lower() == guid, PREVIEW_CHANGED)
+        children = kernel_layout(device, disk, parts)
+        layout = [kind for _, _, _, kind, _, _ in parts]
+        roles = list(WINDOWS_GPT)
+        require([kind for kind in layout if kind != roles[-1]] == roles[:3]
+                and layout.count(roles[-1]) <= 1, "The partitions do not match a standard Windows layout.")
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            info = os.fstat(fd)
+            require(stat.S_ISBLK(info.st_mode) and info.st_rdev == number(device), PREVIEW_CHANGED)
+            existing = []
+            for start, length, slot, kind, _, flags in parts:
+                role, expected, allowed_flags = WINDOWS_GPT[kind]
+                name = part_name(disk.name, slot)
+                child = children[name]
+                types = part_types[child["path"]] - {""}
+                boot = os.pread(fd, sector, start)
+                require(len(boot) == sector, "Could not read the partition boot sector.")
+                require("BitLocker" not in types and boot[3:11] != b"-FVE-FS-",
+                        "BitLocker partitions are unsupported.")
+                # A bootable NTFS volume can also be reported as DOS at its boot-sector magic.
+                if ("ntfs" in expected and boot[3:11] == b"NTFS    "
+                        and child.get("fstype") != "dos"
+                        and {sig["offset"] for sig in part_sigs[child["path"]] if sig["type"] == "dos"} == {"0x1fe"}):
+                    types.discard("dos")
+                require(not flags & ~allowed_flags and (types or {""}) == expected
+                        and ("ntfs" not in expected or boot[3:11] == b"NTFS    "),
+                        f"{role} has an unsupported format or GPT attributes.")
+                existing.append(dict(name=name, kind=role, start=start, size=length))
+            require(os.pread(fd, EDGE, 0) == head and os.pread(fd, EDGE, size - EDGE) == tail
+                    and sysfs(disk / "diskseq") == diskseq and os.path.samefile(fd, path), PREVIEW_CHANGED)
+            kernel_layout(device, disk, parts)
+        finally:
+            os.close(fd)
+        preview["existing"] = existing
+        # Round inward at both ends. Include the gaps before the first and after the last partition.
+        starts = [first] + [start + length for start, length, *_ in parts]
+        stops = [part[0] for part in parts] + [end]
+        gaps = [((start + EDGE - 1) // EDGE * EDGE, stop // EDGE * EDGE)
+                for start, stop in zip(starts, stops)]
+        start, stop = max(gaps, key=lambda gap: gap[1] - gap[0])
+        require(stop - start >= MIN_SIZE, "There is no contiguous aligned gap of at least 24 GiB.")
+        used = {slot for _, _, slot, *_ in parts}
+        slots = [slot for slot in range(1, len(parts) + 3) if slot not in used]
+        esp = 2 * 1024**3
+        preview["proposed"] = [
+            dict(name=part_name(disk.name, slots[0]), kind="Kazeni EFI", start=start, size=esp),
+            dict(name=part_name(disk.name, slots[1]), kind="Kazeni system", start=start + esp, size=stop - start - esp),
+        ]
+    except ValueError as error:
+        preview["reason"] = str(error) or GPT_ERROR
+    except Stopped:
+        raise
+    except Exception:
+        preview["reason"] = "Kazeni could not verify the Windows disk layout."
+    return preview
+
+
+def describe(device, boot, preview=False):
     path, size = device["path"], device["size"]
     parts = [c for c in device.get("children") or [] if c["type"] == "part"]
     disk_sigs = signatures(path)
@@ -425,10 +586,13 @@ def describe(device, boot):
                     diskseq=sysfs(Path("/sys/class/block", Path(path).name, "diskseq")),
                     head=hashlib.sha256(head).hexdigest(), tail=hashlib.sha256(tail).hexdigest())
     result["token"] = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    if preview and used and not reason:
+        result["alongside"] = alongside(device, disk_types, {p["path"]: types for p, types in nodes[1:]},
+                                        part_sigs, head, tail, identity["diskseq"])
     return result, reason
 
 
-def inventory(settle=True):
+def inventory(settle=True, preview=False):
     """Offered disks, blank ones first, and the other disks with the reason why they are missing."""
     if settle:
         run("udevadm", "settle", "--timeout=15")
@@ -443,7 +607,7 @@ def inventory(settle=True):
         try:
             reason = refusal(device, live, repeated)
             if not reason:
-                disk, reason = describe(device, boot)
+                disk, reason = describe(device, boot, preview=True) if preview else describe(device, boot)
         except Stopped:
             raise
         except Exception:
@@ -625,7 +789,7 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
         require((root / path).stat().st_size, "Boot assets incomplete")
     (root / "etc/kazeni-firewall").mkdir(mode=0o755)
     write("etc/kazeni-firewall/settings.json", '{"enabled": true, "rules": []}\n')
-    write("etc/kazeni-installed", "0.58.0\n")
+    write("etc/kazeni-installed", "0.59.0\n")
 
 
 RECOVER = "File recovery tools may still find some old files if nothing else is written to the disk."
@@ -841,7 +1005,7 @@ def main():
             and not Path("/etc/kazeni-installed").exists() and not Path("/dev/kazeni-task").exists()
             and not Path("/dev/virtio-ports/org.kazeni.agent").exists(), "Requires a local UEFI live desktop")
     if sys.argv[1:] == ["list"]:
-        offered, hidden = inventory()
+        offered, hidden = inventory(preview=True)
         say(json.dumps(dict(disks=[disk for disk, _ in offered], hidden=hidden)))
     elif sys.argv[1:] == ["apply"]:
         keep_going()

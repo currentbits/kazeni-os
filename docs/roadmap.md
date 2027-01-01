@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.58.0](#058--capture-and-voice) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals. Their order can change after trials.
+**[0.59.0](#059--system-reliability) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals. Their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -29,7 +29,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 | [0.56](#056--agents-on-the-desktop) | Set up and follow an agent from the desktop |
 | [0.57](#057--workspaces-and-everyday-controls) | Choose layouts and use several displays independently |
 | [0.58](#058--capture-and-voice) | Edit captures, extract text and dictate offline |
-| [0.59](#059--system-reliability) | Recover from the desktop, improve power controls and deliver signed updates |
+| [0.59](#059--system-reliability) | Restore checkpoints in Settings, manage power and limit background jobs |
 | [0.60](#060--compute-pool-preview) | Try automatic placement of a T3 Code task on an approved worker |
 | [0.61](#061--customisation-and-extensions) | Share themes and settings, then try a permission-controlled plugin |
 
@@ -161,12 +161,38 @@ The recorded window kept changing under a solid red cover. The decoded video sho
 
 ### 0.59 · System reliability
 
-**Proposed.** Add a graphical way to [make a recovery boot permanent](recovery.md), retain a way back and show checkpoint dates, sizes, free space and removal options. The [Omarchy snapshot interface](https://omarchy.org/manual/system-snapshots/) illustrates the recovery flow.
+**Published as source code.** The [desktop under load](desktop-pressure.md) uses compressed swap and gives user sessions extra CPU weight and memory protection. Kazeni holds new work under sustained CPU contention, severe memory stalls or critically low available memory. On supported installed desktops, VM and local model processes have their own resource limits. A job that exceeds its limit can fail.
 
-- Deliver the [public signed package source](#052-updates-and-settings--published-with-053) and test key replacement. Plan Secure Boot with signed components and a documented rescue path. Support installing alongside Windows with an explicit disk preview.
-- Add performance, balanced and battery-saving profiles. Remember dock layouts and handle lid changes. Protect desktop responsiveness under memory pressure from agents and CI. Publish hardware compatibility results and known problems.
+[Restore and undo in Settings](recovery.md#restore-and-undo-in-settings) shows the running checkpoint date and available system and EFI space. It can promote the booted checkpoint, keep the previous system and offer undo after restart if the saved system passes the checks.
 
-**Trial.** Recover from an interrupted update using the desktop and undo the restore. Rehearse key recovery, verify both systems still boot after a dual-boot install on a test disk, and measure responsiveness on a 16 GB host under load.
+**[Image trials, 1 January 2027](image-history.md#0590-development-image-1-january-2027).** On encrypted QEMU disks we resumed interrupted restore, undo and removal. Low space on either the EFI or system partition blocked restore until we freed space. We also upgraded from 0.58.0 and recovered the older system while keeping the latest document. The [hardware report](hardware.md#0590-virtual-hardware) covers power, displays and the read-only Windows preview.
+
+**First trial, 31 December 2026.** We installed 0.58.0 on an encrypted QEMU disk and copied the development files onto it before making a checkpoint. The first attempt timed out waiting for a graphical policy prompt. We switched to the account password dialog used by Firewall and repeated the trial on a fresh copy. After changing files in `/etc` and `/home`, we booted the checkpoint and made it permanent in Settings. On restart the earlier system file and the newer document were present. We chose **Undo restore** in Settings and restarted again. Both files now held their newer contents, the kernel matched its boot file, no services had failed and the updater created another checkpoint. This trial used a healthy previous system.
+
+[Checkpoint management](recovery.md#manage-checkpoints-in-settings) lists recovery points, their EFI file sizes and exclusive Btrfs data when full quota accounting is available. Settings explains which ones must stay and previews removal. The helper rechecks the selection and records progress so an interrupted removal can resume.
+
+**Cleanup trial, 31 December 2026.** On a separate encrypted 0.58.0 installation in QEMU with the development files copied in, we cancelled removal in Settings, then confirmed it and checked that only the older checkpoint disappeared. The updater created another checkpoint. The helper rejected the newest checkpoint and a stale selection. We simulated an error immediately after deleting the older menu entry, restarted and completed removal, recovering 35.7 MiB on the EFI partition. The surviving checkpoint booted with its earlier system file and the latest document in `/home`. Full quota accounting was tested with sample data.
+
+[Private staging](package-source.md#stage-a-release-locally) checks a signed inventory of packages and matching source archives before exposing a release. The updater previews version changes and downgrades before confirmation. The [offline rehearsal](release-key.md#rehearse-a-replacement) covers an expired or lost signing key, a missed replacement and refusal of a replay after revocation.
+
+**Signed update trial, 31 December 2026.** A fresh encrypted 0.58.0 installation in QEMU used two private test builds from `b9a5843`, with trial versions 0.59.0 and 0.59.1. The first used the 10 December Arch packages. We revoked its signing key and marked the second build urgent with the 11 December packages. An unavailable source and a declined preview both left installed packages, active lists and checkpoint counts unchanged. After confirmation and reboot, pacman knew the revocation, all 656 compared packages matched and another update found nothing pending. The 0.59.0 checkpoint booted with the latest document and the original keyboard and locale settings. The second build logged two fakeroot warnings. Package paths, modes and ownership matched across builds and only the expected version and date files changed. These test builds used disposable keys and a local server. No public source is enabled.
+
+The [Windows layout preview](install.md#preview-a-windows-layout) shows existing partitions and a proposed Kazeni EFI and system partition in existing unallocated space. It checks both GPT copies and the kernel layout. Cancelling leaves no disk selected. The only installation option still erases an entire disk.
+
+**[Preview trial](install.md#repeat-the-preview-trial), 31 December 2026.** We booted the 0.58.0 live image with the development Setup files in UEFI QEMU. The original 32 GiB Windows layout had no suitable gap. On a second overlay with 32 GiB added, Setup proposed 2 GiB for EFI and 30 GiB for the system. After Back and Cancel, both test disks had zero writes, zero discards and empty overlays. The first Windows boot check was interrupted by the host. On a fresh layer over the expanded preview result the Windows x64 guest agent answered. No dual-boot installation or physical test was performed.
+
+[Power](settings.md#power) shows the active profile and offers the modes supported by the machine. The lid policy requests suspend when undocked, keeps docked sessions awake and respects the updater's sleep inhibitor. [Display](displays.md) remembers up to 16 confirmed arrangements by enabled monitor set and cancels an unconfirmed change if the set changes. The [scheduler](scheduling.md) accounts for memory guests are already using and capacity they may still need. Mission Control shows the queue position and reason for waiting.
+
+**Settings trial, 31 December 2026.** On a 0.58.0 live QEMU desktop with the development files and a signature-verified power service, Settings switched between Balanced and Battery saver. Performance was unavailable. The updater acquired and released its sleep and shutdown inhibitor. Hyprland restored a second virtual display to the left after reconnection. Removing it during a pending change left the first screen usable and the saved settings unchanged. Automated tests simulated lid close and reopen with and without an external screen. We had no physical laptop for a suspend or wake test.
+
+**[Desktop trials](reliability.md#development-trials--31-december-2026), 31 December 2026.** Ten disposable coding desktops passed. Two trials with a coding session and Linux CI missed the proposed 150 ms typing target. After lowering background CPU priority, the next trial recorded a 125.81 ms 95th percentile with all 24 characters echoed. The queued job resumed automatically. These trials used a 16 GiB limit on a larger shared worker.
+
+**Still proposed**
+
+- Activate a public signed package source after review of key custody, redistribution and urgent maintenance. Qualify the [Secure Boot design](secure-boot.md) and test key replacement and rescue. Keep installation alongside Windows disabled until both systems, their boot files, updates and restore have been tested together on disposable disks.
+- Verify power profiles, lid close and resume, dock changes and desktop responsiveness on physical hardware. Publish compatibility results and known problems.
+
+**Open trials.** Test an abrupt power loss, verify both systems still boot after a dual-boot install on a disposable disk, and measure responsiveness on a physical 16 GB host under load.
 
 ### 0.60 · Compute pool preview
 

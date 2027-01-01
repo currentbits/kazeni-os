@@ -174,10 +174,13 @@ def prepare(args):
 
 # After the build ---------------------------------------------------------------
 
-def statement(plan, lists, published):
+def statement(plan, lists, published, artifacts=None):
     """The words that the key signs. The updater refuses a release if one of the lists is another one."""
-    return json.dumps(dict(format=1, version=plan["version"], published=published, arch=plan["arch"],
-                           urgent=plan["urgent"], databases=lists), indent=1).encode()
+    row = dict(format=1, version=plan["version"], published=published, arch=plan["arch"],
+               urgent=plan["urgent"], databases=lists)
+    if artifacts is not None:
+        row["artifacts"] = artifacts
+    return json.dumps(row, indent=1).encode()
 
 
 def release_file(plan, words):
@@ -198,12 +201,15 @@ def finish(args):
     folder.mkdir()
     lists = {path.stem: updater.digest(path) for path in sorted((output / "lists").glob("*.db"))}
     require(lists.keys() >= {*updater.ARCH_LISTS}, "The package lists of Arch are missing.")
-    for path in [path for path in output.iterdir() if path.is_file()]:
+    artifacts = {}
+    for path in sorted(path for path in output.iterdir() if path.is_file()):
+        require(not path.is_symlink(), f"Unexpected link in the build output: {path.name}")
         path = path.rename(folder / path.name)
+        artifacts[path.name] = updater.digest(path)
         gpg("--local-user", f"{plan['signer']}!", "--detach-sign", "--", path)
     lists["kazeni"] = updater.digest(folder / "kazeni.db")
     release = args.work / updater.RELEASE_FILE
-    release.write_text(release_file(plan, statement(plan, lists, int(time.time()))))
+    release.write_text(release_file(plan, statement(plan, lists, int(time.time()), artifacts)))
 
     # Read the result as an installed system does. It must accept every file.
     words, signature, key = updater.envelope(release.read_bytes())

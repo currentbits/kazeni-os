@@ -172,7 +172,8 @@ def launch(work, image, window=False, *, disks=()):
         return confine.launch(arguments(code, window, disk_cache(work / "disk.qcow2"))
                               + ci_disks.nvme(disks, vm.drive_file), work,
                               readonly=[code, image.resolve(), *(disk.path for disk in disks if not disk.writable)],
-                              file_limit=limit, log=log, window=window, before_exec=lambda: vm._die_with_worker(parent))
+                              file_limit=limit, log=log, window=window, memory_mib=4096,
+                              before_exec=lambda: vm._die_with_worker(parent))
 
 
 # ---------------------------------------------------------------- guest agent

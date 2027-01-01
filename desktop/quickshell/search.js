@@ -67,6 +67,7 @@ const PAGES = [
     { page: "Agents", glyph: "fleet", keywords: "mission control model client mcp permissions usage" },
     { page: "Firewall", glyph: "settings", keywords: "firewall ports network incoming ssh tailscale" },
     { page: "Printers", glyph: "settings", keywords: "printer printing queue print usb ipp airprint driver" },
+    { page: "Power", glyph: "battery", keywords: "battery saver balanced performance profiles sleep suspend lid" },
     { page: "Appearance", glyph: "palette", keywords: "theme wallpaper motion clipboard history images clear lock" },
     { page: "Keyboard & region", glyph: "keyboard", keywords: "and layout language time zone formats locale" },
     { page: "Hardware", glyph: "settings", keywords: "diagnostics drivers graphics report" },
