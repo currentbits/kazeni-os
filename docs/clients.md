@@ -37,6 +37,8 @@ Add `--allow-input` to expose Kazeni keyboard and mouse tools. Add `--with-ci` t
 
 In **Settings → Tools**, select the intended project and add a local command server named `kazeni`. Use the exported `command` and `args` values. If you edit the T3 Code settings file, merge the exported entries into the project's `mcpServers` under `projectSettingsOverrides` for its project ID. The top-level `mcpServers` setting applies to the whole environment. Start a new agent session using an MCP-capable provider such as Claude or Codex. [T3 Code tool settings](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
 
+The separate [compute pool connection](compute-pool.md#use-a-project-scoped-mcp-client) offers placement previews. Enable task tools explicitly to submit work, check progress, request cancellation and fetch a verified patch.
+
 ## Solenta
 
 Open **Settings → Skills & MCP**, find **MCP servers**, and add a local command server for each entry in the export. Enter its name and command and paste `args` as a JSON array, including the brackets. Review and trust the local command in Solenta, then start a local thread with an MCP-capable provider such as Claude or Codex. [Solenta MCP settings](https://solenta.app/docs/skills)

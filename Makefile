@@ -1,6 +1,6 @@
 .PHONY: test iso boot-test live task-test coding-test
 
-ISO = out/kazeni-0.59.0-x86_64.iso
+ISO = out/kazeni-0.60.0-x86_64.iso
 
 # Check what this computer can build and run. It changes nothing.
 .PHONY: doctor
@@ -176,6 +176,10 @@ verification-live-test:
 
 agent-dispatch-live-test:
 	QT_QPA_PLATFORM=offscreen out/mission-venv/bin/python scripts/repair-test.py --dispatch
+
+.PHONY: pool-live-test
+pool-live-test:
+	out/mission-venv/bin/python scripts/pool-live-test.py
 
 .PHONY: remote-fleet-live-test remote-workflow-live-test shared-model-live-test
 remote-fleet-live-test:

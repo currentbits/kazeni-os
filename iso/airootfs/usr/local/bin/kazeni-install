@@ -789,7 +789,7 @@ def configure(root, esp, system, user, password, host, luks_uuid, region):
         require((root / path).stat().st_size, "Boot assets incomplete")
     (root / "etc/kazeni-firewall").mkdir(mode=0o755)
     write("etc/kazeni-firewall/settings.json", '{"enabled": true, "rules": []}\n')
-    write("etc/kazeni-installed", "0.59.0\n")
+    write("etc/kazeni-installed", "0.60.0\n")
 
 
 RECOVER = "File recovery tools may still find some old files if nothing else is written to the disk."

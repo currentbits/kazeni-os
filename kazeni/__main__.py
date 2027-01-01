@@ -11,7 +11,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["doctor"]:  # The host check mus
     from .doctor import main as doctor
     sys.exit(doctor(sys.argv[2:]))
 try:
-    from . import ci_cli, clients, coding, discovery, peers, remote, remote_fleet, remote_workflow, shared_model, storage, studio_api, vault, workspace_sync
+    from . import ci_cli, clients, coding, compute_pool, discovery, peers, remote, remote_fleet, remote_workflow, shared_model, storage, studio_api, vault, workspace_sync
 except ModuleNotFoundError as exc:
     if __name__ != "__main__" or exc.name != "yaml":
         raise
@@ -41,7 +41,7 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="approved local Git repository")
     commands = parser.add_subparsers(dest="action", required=True)
     ci_cli.configure(commands)
-    for module in (clients, discovery, peers, remote, remote_fleet, remote_workflow, shared_model, storage, studio_api, vault, workspace_sync):
+    for module in (clients, compute_pool, discovery, peers, remote, remote_fleet, remote_workflow, shared_model, storage, studio_api, vault, workspace_sync):
         module.configure(commands)
     commands.add_parser("doctor", help="check what this computer can build and run, without changing it")
     commands.add_parser("list")
@@ -77,7 +77,7 @@ def main():
         else:
             start.add_argument("--window", action="store_true", help="show interactive local GTK window")
     args = parser.parse_args()
-    extensions = {"clients": clients, "discover": discovery, "peers": peers, "remote": remote,
+    extensions = {"clients": clients, "pool": compute_pool, "discover": discovery, "peers": peers, "remote": remote,
                   "remote-fleet": remote_fleet, "remote-workflow": remote_workflow,
                   "storage": storage, "studio": studio_api, "workspace-sync": workspace_sync, "shared-model": shared_model, "vault": vault}
     if args.action in extensions:

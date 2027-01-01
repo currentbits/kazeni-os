@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.59.0](#059--system-reliability) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals. Their order can change after trials.
+**[0.60.0](#060--compute-pool-preview) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals and their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -30,7 +30,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 | [0.57](#057--workspaces-and-everyday-controls) | Choose layouts and use several displays independently |
 | [0.58](#058--capture-and-voice) | Edit captures, extract text and dictate offline |
 | [0.59](#059--system-reliability) | Restore checkpoints in Settings, manage power and limit background jobs |
-| [0.60](#060--compute-pool-preview) | Try automatic placement of a T3 Code task on an approved worker |
+| [0.60](#060--compute-pool-preview) | Run a coding task locally or on an approved worker |
 | [0.61](#061--customisation-and-extensions) | Share themes and settings, then try a permission-controlled plugin |
 
 ### 0.52: updates and settings · published with 0.53
@@ -196,20 +196,15 @@ The [Windows layout preview](install.md#preview-a-windows-layout) shows existing
 
 ### 0.60 · Compute pool preview
 
-**Proposal.** Keep a T3 Code project open on node 1. When node 1 is busy, let a new task run on another approved Kazeni machine with capacity. Show where it is running, follow its progress, cancel it and review the returned patch from the same project on node 1.
+**Published as source code.** The experimental [compute pool](compute-pool.md) previews or places one Linux coding VM. The controller tries local capacity first. Remote placement needs per-project approval, a pinned worker, a matching commit and a worker grant. The controller checks the model destination, limits and protocol, then ranks eligible workers by GPU preference, free slots and owner order.
 
-Kazeni already [checks capacity and dispatches tasks](agent-dispatch.md) to registered workers. [Remote fleets](remote-fleet.md) schedule several reviewed assignments. The new idea is to let a [T3 Code project](clients.md#t3-code) use that pool automatically when local work would have to wait.
+Mission Control and the project MCP connection use the same request ID. A pending assignment can wait, expire or be cancelled. After an uncertain handoff the controller checks the original claim before trying another destination. The owner reviews the verified patch. [Manual dispatch](agent-dispatch.md) and [remote fleets](remote-fleet.md) remain available.
 
-Explore discovery of approved workers, per-project permissions, version checks and a dashboard of node capacity and running tasks. Prefer local execution when there is room. Try priorities and queueing, dedicated GPU inference and CI or compilation workers, and an optional headless worker installation. See [Omarchy provisioning](https://omarchy.org/manual/unattended-installs/) for one approach to repeatable setup.
+**[0.60.0 trials](image-history.md#0600-development-image-1-january-2027).** On one host with two registered peers, retrying after a lost reply produced one worker VM and one verified patch. Cancellation cleaned up the next worker task. Freeing the local slot brought the following task back to the controller. These runs used scripted inference.
 
-Keep automatic routing as a separate experiment. Decide the following before enabling it.
+**Open two-machine trial.** Give nodes 1 and 2 access to the same test commit. Keep node 1 busy and submit one task through T3 Code. Check that it runs once on node 2 and returns a patch for review on node 1. Repeat with a paused worker, an incompatible version and a lost acknowledgement. Free node 1 and check that the next task can run locally.
 
-- How should machines join a pool, and which versions can work together? Which projects may each node run?
-- When should a task leave node 1? Consider free VM slots, memory, CPU, GPU requirements and queued work. What happens when every node is busy?
-- Should the first version require the same approved commit on each worker? How would we handle uncommitted changes without copying credentials or unrelated files?
-- How should node 1 recover status after a disconnect? Reconcile the original task before retrying so a lost reply cannot start a second copy.
-
-**First experiment.** Give nodes 1 and 2 access to the same test commit. Keep node 1 busy and submit one task through T3 Code. Check that it runs once on node 2 and returns a patch for review on node 1. Repeat with a paused worker, an incompatible version and a lost acknowledgement. Free node 1 and check that the next task can run locally.
+**Further experiments.** Evaluate queue priorities, dedicated GPU inference, CI and compilation workers, and a headless installation profile after measuring the first two-machine trial. See [Omarchy provisioning](https://omarchy.org/manual/unattended-installs/) for one approach to repeatable setup.
 
 ### 0.61 · Customisation and extensions
 

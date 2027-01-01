@@ -35,7 +35,7 @@ The first sample and the following samples are recorded separately. Page caches 
 
 ## Measure the desktop under load
 
-The 0.59 development trial needs enough capacity for an owner desktop and two [scheduled guests](scheduling.md) at the same time. Allow at least 17 GiB free on the output filesystem for Linux CI, plus space for logs and unrelated work. Use the same trusted image for all guests. Start in a private, fresh 16 GiB scope.
+The paired trial needs enough capacity for an owner desktop and two [scheduled guests](scheduling.md) at the same time. Allow at least 17 GiB free on the output filesystem for Linux CI, plus space for logs and unrelated work. Use the same trusted image for all guests. Start in a private, fresh 16 GiB scope.
 
 ```sh
 systemd-run --user --scope -p MemoryMax=16G python3 scripts/desktop-load-test.py \
@@ -55,6 +55,31 @@ The proposed typing target is a 95th percentile of at most 150 ms under load wit
 ## Scheduler pressure trial · 1 January 2027
 
 We ran the [bounded test](desktop-pressure.md#test-the-scheduler-in-a-dedicated-scope) with 1 GiB of RAM, no swap and a 20% quota on one logical CPU. With 453 MiB left, the scheduler blocked a new reservation. After the test released its allocation there were 1,014 MiB available. The scope's 10-second and 60-second CPU stall readings were 46.35% and 21.37%, and the scheduler still refused the reservation. Both local readings dropped below 10% without a memory kill. The shared host remained busy, so the global hold stayed active. This trial checks admission and local recovery. It does not measure typing latency.
+
+## 0.60 desktop trials · 1 January 2027
+
+We ran the [0.60.0 image](image-history.md#0600-development-image-1-january-2027) built from `81c5469` with controller revision `1d817b9`. The host was a shared x86-64 KVM machine with about 24 GiB of RAM and no swap. Each trial ran in a separate 16 GiB systemd service. We have no measurements from a physical 16 GB laptop.
+
+[Ten consecutive coding desktops](qualification-0.60-final.json) passed. Median time to ready was 32.18 seconds. Cleanup took 5.23 seconds at the median and 5.25 seconds at most. The service peaked at 4,085 MiB. All ten patches passed the applicability check. Each of the last nine sessions was denied access to the preceding task.
+
+All three paired trials met the typing target. Both passes of each run echoed all 24 characters. Each report waited first for a VM slot. In runs 1 and 3, the Linux CI disk reservation then left less than 4 GiB available for a new VM. The report started automatically once the reservation cleared. All three runs finished without memory kills, leftover VMs or cleanup failures.
+
+| Report | Coding checks | Time in queue | Queue through boot | Peak memory | Slowest cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1](desktop-load-0.60-final-1.json) | 67 | 152.05 s | 182.65 s | 8.07 GiB | 3.70 s |
+| [2](desktop-load-0.60-final-2.json) | 66 | 34.29 s | 66.86 s | 7.28 GiB | 3.99 s |
+| [3](desktop-load-0.60-final-3.json) | 63 | 150.97 s | 184.95 s | 6.91 GiB | 3.33 s |
+
+| Run | Typing median / p95 (ms) | Launcher median / p95 (ms) | Workspace median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 1, idle | 57.53 / 91.55 | 573.55 / 1229.55 | 162.93 / 199.23 |
+| 1, loaded | 79.79 / 130.18 | 693.66 / 1385.98 | 236.57 / 262.85 |
+| 2, idle | 87.90 / 125.33 | 627.37 / 1252.98 | 201.64 / 266.73 |
+| 2, loaded | 53.89 / 93.04 | 598.16 / 693.88 | 236.53 / 260.84 |
+| 3, idle | 57.28 / 89.15 | 501.14 / 1137.39 | 180.43 / 234.33 |
+| 3, loaded | 84.08 / 141.35 | 642.59 / 800.78 | 294.39 / 298.15 |
+
+The slowest loaded launcher opening took 1.39 seconds. Launcher and workspace measurements include screen capture and use five samples each. Their p95 is the slowest sample. We also [deliberately exceeded a worker's memory limit](desktop-pressure.md#060-overrun) on an encrypted installation.
 
 ## Candidate trials · 1 January 2027
 

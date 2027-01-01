@@ -61,6 +61,7 @@ A few pages describe plans and not finished features. They are listed under [Des
 - [Private Mission Control](remote.md) through Tailscale
 - [Set up a worker](worker-setup.md), [discover workers](discovery.md), [register a worker](peers.md)
 - [Kazeni Connect](connect.md): [devices](connect-devices.md), [activity](connect-activity.md), [client profiles](connect-profiles.md)
+- [Run a coding task on the compute pool](compute-pool.md) (experimental)
 - [Fleet dashboard](fleet-dashboard.md), [dispatch an agent](agent-dispatch.md), [remote fleets](remote-fleet.md), [remote workflows](remote-workflow.md), [talk to a remote agent](remote-chat.md), [hand off a patch](remote-handoff.md)
 - [Distributed CI](distributed.md), [artifact cache](artifact-cache.md)
 - [Share a model](shared-model.md), [choose workers by GPU](gpu-scheduling.md), [sync workspaces](workspace-sync.md)

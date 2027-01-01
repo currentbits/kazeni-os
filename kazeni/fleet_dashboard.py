@@ -1,6 +1,7 @@
 """Project-level status for local sessions, remote agents and registered workers."""
 from copy import copy
 from datetime import datetime
+from html import escape
 import time
 from threading import Event
 
@@ -9,7 +10,7 @@ from PySide6.QtCore import Qt
 
 from . import agent_dispatch as agents, gpu, worker_health as health, workers
 from .fleet_control import CONTROL_STYLE, FleetControl, SavedWorkflows
-from .fleet_panel import task_detail, task_name, task_status
+from .fleet_panel import Line, task_detail, task_name, task_status
 from .fleet_timeline import CATEGORIES, SavedActivity, chronology
 from .fleet_topology import LOCAL_HOST, FleetTopology, Host, Session, recent_handoffs
 from .mission_ui import Job, button, column, label, row
@@ -65,7 +66,7 @@ def fill(view, rows):
             for col, value in enumerate(cells):
                 detail = tooltip if col == 0 else value
                 if detail:
-                    item.setToolTip(col, detail)
+                    item.setToolTip(col, f"<qt>{escape(detail)}</qt>")
             view.addTopLevelItem(item)
             if identity == key:
                 view.setCurrentItem(item)
@@ -274,11 +275,15 @@ class FleetDashboard(W.QDialog):
 
         layout = column(self, 22, 12)
         title = label("Fleet dashboard", "heading")
-        project = label(self.fontMetrics().elidedText(mission.repo.name, Qt.ElideMiddle, 250), "fleetProject")
+        project = Line("fleetProject")
+        project.show_text(mission.repo.name)
         project.setToolTip(str(mission.repo))
         project.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.compute_pool = button("Compute pool…", self.open_compute_pool)
         self.remote = button("Remote fleets…", self.open_composer, "primary")
-        layout.addLayout(row(title, project, None, self.remote))
+        header = row(title, project, self.compute_pool, self.remote)
+        header.setStretch(1, 1)
+        layout.addLayout(header)
         rule = W.QFrame(objectName="fleetRule")
         rule.setFixedHeight(1)
         layout.addWidget(rule)
@@ -600,6 +605,13 @@ class FleetDashboard(W.QDialog):
     def open_composer(self):
         self.accept()
         self.compose.emit()
+
+    def open_compute_pool(self):
+        from .pool_panel import ComputePoolDialog
+
+        dialog = ComputePoolDialog(self, self.reader)
+        dialog.exec()
+        dialog.deleteLater()
 
     def open_control_command(self, command):
         self.accept()

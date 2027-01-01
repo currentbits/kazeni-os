@@ -1,0 +1,372 @@
+{
+  "passed": true,
+  "image": "kazeni-0.60.0-x86_64.iso",
+  "runner": "linux-x64",
+  "source": "1d817b98cb71f83e3847499ccec2cd20919643dc",
+  "idle": {
+    "typing": {
+      "samples_ms": [
+        98.31,
+        116.93,
+        69.42,
+        83.19,
+        89.21,
+        86.48,
+        81.02,
+        86.59,
+        81.42,
+        85.75,
+        125.33,
+        91.14,
+        77.28,
+        126.61,
+        112.68,
+        82.28,
+        72.67,
+        70.36,
+        90.94,
+        95.91,
+        78.56,
+        100.67,
+        103.55,
+        91.44
+      ],
+      "median_ms": 87.9,
+      "p95_ms": 125.33
+    },
+    "echoed": 24,
+    "target_met": true,
+    "launcher": {
+      "samples_ms": [
+        1252.98,
+        622.77,
+        627.37,
+        903.49,
+        535.93
+      ],
+      "median_ms": 627.37,
+      "p95_ms": 1252.98
+    },
+    "workspace": {
+      "samples_ms": [
+        266.73,
+        201.64,
+        187.58,
+        204.32,
+        201.39
+      ],
+      "median_ms": 201.64,
+      "p95_ms": 266.73
+    }
+  },
+  "peak_scope_bytes": 7820410880,
+  "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+  "wait_reason": "Waiting for a VM slot (2 active)",
+  "queue_position": 1,
+  "agent_commands": 66,
+  "before": {
+    "active": 2,
+    "limit": 2,
+    "profile": "automatic",
+    "cpus": 10,
+    "cpu_budget": 9,
+    "total_mib": 24032,
+    "budget_vms": 4,
+    "budget_source": "cgroup",
+    "ceiling_mib": 13312,
+    "env_limit": 2,
+    "cgroup_vms": 4,
+    "headroom_mib": 2048,
+    "guest_resident_mib": 4518,
+    "pending_mib": 1626,
+    "reserved_mib": 6144,
+    "reserved_cpus": 4,
+    "available_mib": 9390,
+    "available": 0,
+    "reason": "Waiting for a VM slot (2 active)",
+    "queued": 1,
+    "pressure": {
+      "memory": {
+        "some": {
+          "avg10": 0.06,
+          "avg60": 0.05
+        },
+        "full": {
+          "avg10": 0.06,
+          "avg60": 0.04
+        }
+      },
+      "io": {
+        "some": {
+          "avg10": 1.43,
+          "avg60": 1.13
+        },
+        "full": {
+          "avg10": 0.78,
+          "avg60": 0.63
+        }
+      },
+      "cpu": {
+        "some": {
+          "avg10": 5.49,
+          "avg60": 7.45
+        },
+        "full": {
+          "avg10": 0.0,
+          "avg60": 0.0
+        }
+      },
+      "cgroup_cpu": [
+        {
+          "some": {
+            "avg10": 2.58,
+            "avg60": 3.35
+          },
+          "full": {
+            "avg10": 1.0,
+            "avg60": 0.76
+          }
+        },
+        {
+          "some": {
+            "avg10": 2.75,
+            "avg60": 3.72
+          },
+          "full": {
+            "avg10": 0.93,
+            "avg60": 0.71
+          }
+        },
+        {
+          "some": {
+            "avg10": 5.49,
+            "avg60": 7.45
+          },
+          "full": {
+            "avg10": 0.0,
+            "avg60": 0.0
+          }
+        }
+      ],
+      "cgroup_memory": [
+        {
+          "some": {
+            "avg10": 0.19,
+            "avg60": 0.08
+          },
+          "full": {
+            "avg10": 0.19,
+            "avg60": 0.08
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.24,
+            "avg60": 0.08
+          },
+          "full": {
+            "avg10": 0.24,
+            "avg60": 0.08
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.06,
+            "avg60": 0.05
+          },
+          "full": {
+            "avg10": 0.06,
+            "avg60": 0.04
+          }
+        }
+      ],
+      "disk_free_mib": 4711,
+      "swap_mib": 0,
+      "reason": null
+    }
+  },
+  "loaded": {
+    "typing": {
+      "samples_ms": [
+        76.13,
+        45.05,
+        50.03,
+        45.53,
+        107.25,
+        93.04,
+        87.6,
+        63.41,
+        54.59,
+        51.26,
+        54.34,
+        53.43,
+        54.38,
+        56.42,
+        46.82,
+        52.81,
+        68.87,
+        70.75,
+        46.22,
+        51.37,
+        46.55,
+        49.0,
+        46.68,
+        54.45
+      ],
+      "median_ms": 53.89,
+      "p95_ms": 93.04
+    },
+    "echoed": 24,
+    "target_met": true,
+    "launcher": {
+      "samples_ms": [
+        547.83,
+        693.88,
+        555.66,
+        598.16,
+        603.26
+      ],
+      "median_ms": 598.16,
+      "p95_ms": 693.88
+    },
+    "workspace": {
+      "samples_ms": [
+        244.15,
+        191.92,
+        236.53,
+        260.84,
+        189.78
+      ],
+      "median_ms": 236.53,
+      "p95_ms": 260.84
+    }
+  },
+  "after": {
+    "active": 2,
+    "limit": 2,
+    "profile": "automatic",
+    "cpus": 10,
+    "cpu_budget": 9,
+    "total_mib": 24032,
+    "budget_vms": 4,
+    "budget_source": "cgroup",
+    "ceiling_mib": 13312,
+    "env_limit": 2,
+    "cgroup_vms": 4,
+    "headroom_mib": 2048,
+    "guest_resident_mib": 4552,
+    "pending_mib": 1592,
+    "reserved_mib": 6144,
+    "reserved_cpus": 4,
+    "available_mib": 9355,
+    "available": 0,
+    "reason": "Waiting for a VM slot (2 active)",
+    "queued": 1,
+    "pressure": {
+      "memory": {
+        "some": {
+          "avg10": 0.0,
+          "avg60": 0.03
+        },
+        "full": {
+          "avg10": 0.0,
+          "avg60": 0.02
+        }
+      },
+      "io": {
+        "some": {
+          "avg10": 1.36,
+          "avg60": 1.16
+        },
+        "full": {
+          "avg10": 0.81,
+          "avg60": 0.64
+        }
+      },
+      "cpu": {
+        "some": {
+          "avg10": 11.38,
+          "avg60": 9.66
+        },
+        "full": {
+          "avg10": 0.0,
+          "avg60": 0.0
+        }
+      },
+      "cgroup_cpu": [
+        {
+          "some": {
+            "avg10": 6.81,
+            "avg60": 4.73
+          },
+          "full": {
+            "avg10": 2.35,
+            "avg60": 1.55
+          }
+        },
+        {
+          "some": {
+            "avg10": 7.33,
+            "avg60": 5.15
+          },
+          "full": {
+            "avg10": 2.18,
+            "avg60": 1.51
+          }
+        },
+        {
+          "some": {
+            "avg10": 11.38,
+            "avg60": 9.66
+          },
+          "full": {
+            "avg10": 0.0,
+            "avg60": 0.0
+          }
+        }
+      ],
+      "cgroup_memory": [
+        {
+          "some": {
+            "avg10": 0.01,
+            "avg60": 0.04
+          },
+          "full": {
+            "avg10": 0.01,
+            "avg60": 0.04
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.01,
+            "avg60": 0.04
+          },
+          "full": {
+            "avg10": 0.01,
+            "avg60": 0.04
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.0,
+            "avg60": 0.03
+          },
+          "full": {
+            "avg10": 0.0,
+            "avg60": 0.02
+          }
+        }
+      ],
+      "disk_free_mib": 4702,
+      "swap_mib": 0,
+      "reason": null
+    }
+  },
+  "observed_queue_s": 34.29436278343201,
+  "cleanup_s": {
+    "685644c8b18a0aa870e3c057": 3.2430553436279297,
+    "e9641c7fbca34ced923c5c27": 0.21965622901916504,
+    "f753d2e4396698cbd1ef09b0": 3.994837522506714
+  },
+  "queue_to_start_s": 66.86204671859741
+}

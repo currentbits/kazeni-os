@@ -206,7 +206,7 @@ class _Pressure(NamedTuple):
     hard: str | None
 
 
-def _pressure(base, observation, active):
+def _pressure(base, observation, active, *, update=True):
     """Return idle and busy hold reasons using the latch shared by supervisors."""
     path = base / "scheduler-pressure.json"
     try:
@@ -227,9 +227,9 @@ def _pressure(base, observation, active):
         since = now
     state = {"held": holds, "idle_since": since}
     try:
-        if holds and state != prior and base.is_dir():
+        if update and holds and state != prior and base.is_dir():
             atomic(path, json.dumps(state).encode())
-        elif not holds and prior:
+        elif update and not holds and prior:
             path.unlink(missing_ok=True)
     except OSError:
         # A full filesystem can prevent updating the latch. Report the disk hold.
@@ -265,10 +265,16 @@ def set_profile(base, profile):
         atomic(base / "scheduler-profile", (profile + "\n").encode())
 
 
-def _allocations(base):
+def _allocations(base, *, read_only=False):
     for index in range(MAX_VMS):
         path = base / f"allocation-{index}"
-        with path.open("a+b") as lock:
+        try:
+            lock = path.open("rb" if read_only else "a+b")
+        except FileNotFoundError:
+            if read_only:
+                continue
+            raise
+        with lock:
             if not acquire(lock):
                 lock.seek(0)
                 yield path, json.load(lock)
@@ -556,6 +562,65 @@ def summary(base: Path, *, device_model=False, windows=False) -> dict:
             return _summary(base, [job for _, job in _allocations(base)], device_model, windows,
                             len(scheduling.waiting(base)))
     return _summary(base, [], device_model, windows)
+
+
+def _preview(base, project, device_model):
+    jobs = [job for _, job in _allocations(base, read_only=True)]
+    tickets = scheduling.waiting(base, read_only=True)
+    result = dict(available=0, reason="", blocked=False, queued=len(tickets))
+    vm_mib, memory, cpus = _workload(device_model, False)
+    try:
+        limits = quotas.policies(base) if base.is_dir() else {}
+    except ValueError as exc:
+        return dict(result, blocked=True, reason=str(exc))
+    quota = limits.get(project)
+    usage = quotas.usage(jobs, project)
+    if reason := quotas.reason(quota, usage, memory, cpus):
+        return dict(result, blocked=True, reason=reason)
+
+    observation = _observe(base, jobs)
+    resources = _resources(base, jobs, observation)
+    pressure = _pressure(base, observation, len(jobs), update=False)
+    free = available_mib(observation)
+    remaining = free - resources["pending_mib"]
+    result.update(active=resources["active"], limit=resources["limit"], available_mib=free,
+                  disk_free_mib=observation.disk_free_mib)
+    own = dict(task=None, project=project, memory=memory, cpus=cpus, since=time.time(), vm_mib=vm_mib)
+
+    def enough(target):
+        return target <= remaining
+
+    reason = _job_reason(own, limits, jobs, resources, enough, pressure, observation)
+    if reason is None:
+        reason, _ = _queue_reason(tickets, limits, jobs, resources, enough, pressure, observation, own)
+    if reason:
+        return dict(result, reason=reason)
+
+    # With a live queue we evaluated admission for one newcomer only.
+    available = 1
+    if not tickets:
+        disk = host_pressure.disk_reason(observation, _floor(vm_mib))
+        while True:
+            simulated = dict(vms=usage["vms"] + available, cpus=usage["cpus"] + available * cpus,
+                             mib=usage["mib"] + available * memory)
+            if quotas.reason(quota, simulated, memory, cpus):
+                break
+            if _wait_reason(resources, memory, cpus, enough, pressure, disk, additional=available):
+                break
+            available += 1
+    return dict(result, available=available, reason="Local capacity available")
+
+
+def preview(base, project, *, device_model=False):
+    """Forecast Linux admission without creating scheduler files or consuming a queue turn."""
+    try:
+        lock = (base / "scheduler.lock").open("rb")
+    except FileNotFoundError:
+        return _preview(base, project, device_model)
+    with lock:
+        if not acquire(lock):
+            return dict(available=0, reason="Scheduler busy. Preview again.", blocked=True, queued=0)
+        return _preview(base, project, device_model)
 
 
 def forecast_fleet(base, device_models):

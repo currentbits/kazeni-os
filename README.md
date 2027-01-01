@@ -14,7 +14,9 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Version [0.59.0](docs/roadmap.md#059--system-reliability) is available as a source code preview.** You can [restore a checkpoint in Settings](docs/recovery.md#restore-and-undo-in-settings) and keep the latest files in your home folder. Kazeni pauses new jobs when the computer is overloaded. The [desktop under load](docs/desktop-pressure.md) guide explains which limits apply to running jobs and how to inspect them. See the [image test record](docs/image-history.md#0590-development-image-1-january-2027).
+**Version [0.60.0](docs/roadmap.md#060--compute-pool-preview) is available as a source code preview.** The experimental [compute pool](docs/compute-pool.md) tries to run a coding task locally first. If your computer is busy, an approved worker can run it in a disposable VM and return a patch for review. The pool is off by default.
+
+Review the project, commit and model destinations before enabling submissions. We [tested two peers on one host](docs/image-history.md#0600-development-image-1-january-2027). A T3 Code trial on two separate machines remains open.
 
 Start in [Agents](docs/mission.md#agents-panel) to connect a client, manage [local models](docs/local-models.md) or inspect [usage](docs/usage.md). Open the [project console](docs/agent-console.md) with **Super+Shift+A**.
 

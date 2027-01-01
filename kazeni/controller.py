@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # An installed system keeps its guest image under one name, because updates do not replace it.
 IMAGE = ROOT / "out/guest.iso"
 if not IMAGE.is_file():
-    IMAGE = ROOT / "out/kazeni-0.59.0-x86_64.iso"
+    IMAGE = ROOT / "out/kazeni-0.60.0-x86_64.iso"
 TASK_ID = re.compile(r"[0-9a-f]{24}")
 
 
@@ -220,7 +220,7 @@ class Controller:
         if self.task_id or not self.allow_run:
             raise PermissionError("Task submission is disabled")
         if not (image or self.image).is_file():
-            raise FileNotFoundError("Build the 0.59.0 ISO with make iso first" if ROOT != Path("/opt/kazeni") else
+            raise FileNotFoundError("Build the 0.60.0 ISO with make iso first" if ROOT != Path("/opt/kazeni") else
                                     "The guest image is missing. Add one with sudo kazeni-update guest-image ISO")
         if image is None or image == self.image:  # A Windows image has checks of its own.
             guest_image.check(self.image)

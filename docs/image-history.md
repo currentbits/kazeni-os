@@ -8,11 +8,29 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.60.0 development image, 1 January 2027
+
+We built the x86-64 image from `81c5469` with the Arch archive of 10 December 2026. Its 2,139,148,288 bytes have SHA-256 `9f7a4776e7992b73cabec044e047ebef4fa5c1e6774f4b09075922b9e61764c5`. The image and package source used private test keys. We verified the signed checksum list, both file hashes, the 658-package [manifest](../iso/manifest.x86_64) and the staged repository inventory. The release check covered the source, Git history and 102,846 files on the image. The licence inventory still lists iana-etc and licenses without licence declarations.
+
+Fakeroot reported a payload error during both the portal and live builds. All 758 entries in the four shared packages matched the signed repository. We also compared all 49 live package entries with the source files, packaging rules and offline build inputs. The comparisons covered paths, file contents, types, link targets, ownership and permission bits, excluding package metadata and signatures.
+
+The Adaptec download returned HTTP 429. The builder verified the archive, licence and firmware hashes from the fallback source RPM. The optional wd719x and Renesas files were absent. Glycin reported that Bubblewrap was unavailable in the build container.
+
+The live image booted under UEFI and we captured the desktop, launcher, theme and tiling changes. The thumbnail service again logged a UDisks2 volume monitor warning. A fresh encrypted installation booted Linux 7.3.7-arch1-1, connected over wired networking and created a complete checkpoint. The [worker overrun trial](desktop-pressure.md#060-overrun) confirmed that an oversized job could be killed while the desktop survived.
+
+We repeated the [compute pool rehearsal](compute-pool.md) with the 0.60.0 image after an initial pass with the 0.59.0 image. Two registered peers on one host used TLS, real coding VMs and scripted inference. We dropped the acceptance reply and reopened the controller. Replaying the same request produced one worker claim, one worker VM boot and no controller launch. The patch passed its check in a separate clone. A second worker task was cancelled and cleaned up. After freeing a local slot we saw one local boot and a verified patch. Both checkouts and indexes remained clean.
+
+A separate MCP test closed the client while a request waited on CPU pressure. The deadline expired without a launch and the stored prompt was removed. These tests did not use a real model provider, two independent machines or a signed-in T3 Code client. We did not test physical hardware.
+
+On a fresh encrypted 0.59.0 installation, declining the signed update left the package state, lists, source settings and checkpoint count unchanged. Accepting installed 0.60.0 and made one complete checkpoint. After reboot, we checked the kernel files and compute pool module, changed a document and booted the checkpoint. The original 0.59.0 package set returned. The latest document, locale and console keyboard settings survived.
+
+Manual dispatch skipped a paused worker, preserved a local draft and passed export, cleanup and revocation checks. The remote fleet answered an owner question and passed a verified patch to a second VM. Local Mission Control returned a reviewable patch without changing the host checkout. Windows Server 2022 and Linux completed one CI workflow. [Ten consecutive desktops and three paired load trials](reliability.md#060-desktop-trials--1-january-2027) passed.
+
 ## 0.59.0 development image, 1 January 2027
 
 ### Rebuilt candidate
 
-The current x86-64 image comes from `664f05a`. Its 2,139,123,712 bytes have SHA-256 `bc29df90514b978969da578c78720cb61a11c0e23700f80cb0a8a37de1e41376`. Both images have the same package names and versions. Use the ISO digest to distinguish them. We verified the signature, both checksums, the package manifest, the private staging inventory and the source, history and image checks. The licence inventory still flags iana-etc and licenses as missing licence declarations. The image and package source are private trial builds.
+The rebuilt x86-64 image came from `664f05a`. Its 2,139,123,712 bytes have SHA-256 `bc29df90514b978969da578c78720cb61a11c0e23700f80cb0a8a37de1e41376`. Both images have the same package names and versions. Use the ISO digest to distinguish them. We verified the signature, both checksums, the package manifest, the private staging inventory and the source, history and image checks. The licence inventory still flags iana-etc and licenses as missing licence declarations. The image and package source are private trial builds.
 
 The first candidate tried to inherit a systemd user slice from the login session. That produced an invalid slice name and stopped compute children from launching there. The rebuild inherits only a real slice below the user manager. We tested the change on an overlay of the first installation before rebuilding. The separate job limits took effect, and a deliberately undersized memory threshold slowed allocation enough to time out that trial.
 

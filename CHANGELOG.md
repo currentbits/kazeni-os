@@ -2,6 +2,15 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.60.0
+
+Published as source code on 1 January 2027.
+
+- [Preview placement](docs/compute-pool.md) for a Linux coding task, then enable automatic placement for a reviewed project and commit. Local capacity comes first. The worker owner sets the model and limits.
+- Submit, follow and cancel a request in Mission Control or through a separate project MCP connection. A lost reply keeps the request tied to the original worker until its outcome is known.
+- Review a patch checked against the approved commit using an isolated Git index. Applying it remains your decision.
+- Automatic placement is experimental. A T3 Code trial on two separate Linux KVM machines remains open.
+
 ## 0.59.0
 
 Published as source code on 1 January 2027.

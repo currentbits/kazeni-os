@@ -8,7 +8,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from kazeni import agent_dispatch, peers, workers
+from kazeni import agent_dispatch, peers, scheduler, workers
 from kazeni.controller import git_env
 from kazeni.mission import Mission
 
@@ -60,8 +60,8 @@ class FakeSessions:
         return self.agent.get(task_id)
 
 
-class Dispatch(unittest.TestCase):
-    def setUp(self):
+class DispatchFixture(unittest.TestCase):
+    def setUp(self, *, mock_pool=True):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         image = self.root / "image"
         image.write_bytes(b"image")
@@ -83,6 +83,9 @@ class Dispatch(unittest.TestCase):
         self.worker.cancel = self.sessions.cancel
         self.worker._owner.status = self.sessions.status
         self.host = self.enterContext(patch.object(agent_dispatch, "host_available", return_value=(2, "")))
+        if mock_pool:
+            self.pool_slots = self.enterContext(patch.object(scheduler, "preview",
+                                                            return_value=dict(available=2, reason="")))
         self.enterContext(patch.object(agent_dispatch, "agent_state", self.sessions.agent_state))
         self.client_cert, self.client_pin = peers.identity(self.controller)
         worker_cert, self.worker_pin = peers.identity(self.worker)
@@ -105,6 +108,116 @@ class Dispatch(unittest.TestCase):
         settings = dict(commit=self.commit, prompt="Fix the README", title="Readme")
         settings.update(options)
         return agent_dispatch.dispatch(self.controller, ["builder"], **settings)
+
+    def pool_capacity(self, call=None):
+        expected = {"builder": peers.destination(self.controller, "builder")}
+        return agent_dispatch.pool_capacity(self.controller, ["builder"], expected=expected, call=call)[0]
+
+
+class Dispatch(DispatchFixture):
+    def test_pool_capacity_is_read_only_and_checks_current_head(self):
+        self.grant(endpoint="http://localhost:11434/v1/")
+        calls = []
+
+        def call(mission, name, request, **pins):
+            calls.append(request["op"])
+            self.assertEqual(pins["expected_fingerprint"], self.worker_pin)
+            return peers.call(mission, name, request, **pins)
+
+        row = self.pool_capacity(call)
+        self.assertTrue(row["compatible"])
+        self.assertTrue(row["accepting"])
+        self.assertEqual(row["pool_version"], agent_dispatch.POOL_VERSION)
+        self.assertEqual(row["head"], self.commit)
+        self.assertEqual(row["commits"], [self.commit])
+        self.assertEqual(row["model_destination"], "http://127.0.0.1:11434/v1")
+        self.assertEqual((row["max_turns"], row["lease"]), (16, 3600))
+        self.pool_slots.return_value = dict(available=0, reason="Busy")
+        row = self.pool_capacity(call)
+        self.assertTrue(row["compatible"])
+        self.assertFalse(row["accepting"])
+        self.assertEqual(row["reason"], "Busy")
+        git(self.worker_repo, "commit", "-qm", "Advance", "--allow-empty")
+        row = self.pool_capacity(call)
+        self.assertFalse(row["compatible"])
+        self.assertEqual(row["head"], git(self.worker_repo, "rev-parse", "HEAD"))
+        self.assertEqual(row["reason"], "Worker HEAD differs from controller HEAD")
+        self.assertEqual(calls, ["agent_capacity"] * 3)
+        self.assertEqual(self.sessions.launched, [])
+        self.assertEqual(agent_dispatch.records(self.controller), [])
+
+    def test_pool_capacity_rejects_paused_and_unsafe_destination(self):
+        self.grant(endpoint="http://127.0.0.1:11434/private-key/v1")
+        row = self.pool_capacity()
+        self.assertFalse(row["compatible"])
+        self.assertFalse(row["accepting"])
+        self.assertIsNone(row["model_destination"])
+        self.assertNotIn("private-key", str(row))
+        self.assertGreater(agent_dispatch.capacity(self.controller, ["builder"])[0]["available"], 0)
+        agent_dispatch.set_accepting(self.worker, False)
+        row = self.pool_capacity()
+        self.assertFalse(row["compatible"])
+        self.assertIn("paused", row["reason"])
+
+    def test_pool_capacity_requires_reviewed_registration(self):
+        pin, _ = peers.destination(self.controller, "builder")
+        for expected in ({}, {"builder": None}, {"builder": (pin, ("127.0.0.1", 1, True))}):
+            with self.subTest(expected=expected):
+                row = agent_dispatch.pool_capacity(
+                    self.controller, ["builder"], expected=expected,
+                    call=lambda *_args, **_kwargs: self.fail("unexpected capacity probe"),
+                )[0]
+                self.assertFalse(row["ok"])
+                self.assertFalse(row["compatible"])
+
+    def test_pool_capacity_advertises_fixed_cloud_and_device_destinations(self):
+        from kazeni import agent
+
+        for provider, model, destination in (
+            ("openai", "gpt-5", "https://api.openai.com/v1/responses"),
+            ("anthropic", "claude-sonnet-4-5", "https://api.anthropic.com/v1/messages"),
+            ("device", agent.device.MODEL, "device"),
+        ):
+            with self.subTest(provider=provider):
+                self.grant(provider=provider, model=model)
+                row = self.pool_capacity()
+                self.assertTrue(row["compatible"])
+                self.assertEqual(row["model_destination"], destination)
+
+    def test_pool_handshake_is_opt_in(self):
+        self.grant()
+        request = dict(op="agent_capacity", project=self.commit)
+        manual = peers.call(self.controller, "builder", request)
+        self.assertTrue(manual["ok"])
+        self.assertNotIn("head", manual)
+        self.assertNotIn("model_destination", manual)
+        for version in (True, 1, None):
+            reply = peers.call(self.controller, "builder", dict(request, pool_version=version))
+            self.assertFalse(reply["ok"])
+
+    def test_pool_capacity_fails_closed_on_legacy_and_malformed_replies(self):
+        self.grant()
+        entry = {"agents": dict(provider="local", model="qwen-coder", commits=[self.commit],
+                                endpoint="http://127.0.0.1:11434/v1", max_agents=1, max_turns=16,
+                                lease=3600, project=agent_dispatch.project_identity(self.worker_repo))}
+        reply = agent_dispatch.handle(self.worker, {"op": "agent_capacity",
+                                                    "pool_version": agent_dispatch.POOL_VERSION,
+                                                    "project": entry["agents"]["project"]},
+                                      entry, self.client_pin)
+        for change in (
+            {"pool_version": None}, {"pool_version": 1}, {"pool_version": True},
+            {"operations": ["agent_submit"]}, {"operations": reply["operations"] + ["pool_submit"]},
+            {"max_agents": True}, {"available": 2}, {"available": True}, {"accepting": "true"}, {"ok": 1}, {"max_turns": 0}, {"lease": False},
+            {"commits": [self.commit, "invalid"]}, {"commits": ["f" * 40]}, {"head": "invalid"},
+            {"model_destination": "http://user:secret@127.0.0.1/v1"},
+            {"model_destination": "http://127.0.0.1/v1?secret"}, {"model_destination": "http://192.0.2.1/v1"},
+            {"gpu": {}}, {"gpu_free": {}}, {"grant_sha256": "invalid"},
+        ):
+            with self.subTest(change=change):
+                row = self.pool_capacity(lambda *_args, **_kwargs: dict(reply, **change))
+                self.assertFalse(row["compatible"])
+                self.assertFalse(row["accepting"])
+                self.assertEqual(row["available"], 0)
 
     def test_without_grant_desktop_scopes_do_not_allow_agents(self):
         peers.revoke(self.worker, "controller")

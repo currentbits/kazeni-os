@@ -8,6 +8,9 @@ turn limit, lease and the reviewed commits that may run. The controller sends
 only the task text, a short title, the commit and its project identity. It
 never sends a provider, model or credential: the worker uses its own vault.
 
+Automatic placement uses separate versioned operations. Its submission
+compares the reviewed destination and grant with worker policy before launch.
+
 Every submission carries a controller-chosen dispatch ID that the worker
 claims atomically before launching anything. A definite refusal started
 nothing, so the controller may try the next selected worker. A submission
@@ -48,6 +51,14 @@ PROMPT_BYTES = 16384
 TITLE_CHARS = 120
 PATCH_LIMIT = 512 * 1024
 CLOUD = ("openai", "anthropic")
+POOL_VERSION = 2
+POOL_SUBMIT = "agent_pool_submit"
+POOL_LOOKUPS = {op: "agent_pool_" + op for op in ("status", "cancel", "abandon", "patch")}
+SAFE_POOL_OPERATIONS = (POOL_SUBMIT, *POOL_LOOKUPS.values())
+POOL_OPERATIONS = ("agent_submit", "agent_status", "agent_abandon", "agent_cancel", "agent_patch",
+                   *SAFE_POOL_OPERATIONS)
+POOL_GRANT_TERMS = ("provider", "model", "model_destination", "max_agents", "max_turns", "lease", "grant_sha256")
+POOL_TERMS = ("worker", "fingerprint", "endpoint", "pool_version", *POOL_GRANT_TERMS)
 FIELDS = {
     "agent_capacity": ("project",),
     "agent_submit": ("dispatch", "project", "commit", "prompt", "title"),
@@ -119,6 +130,14 @@ def _has_commit(repo, commit):
         return False
 
 
+def _head(repo):
+    try:
+        value = _git(repo, "rev-parse", "--verify", "HEAD^{commit}")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return value if COMMIT.fullmatch(value) else None
+
+
 def validate_grant(provider, model, commits, *, endpoint=None, max_agents=1, max_turns=16, lease=3600,
                    chat=False, handoff=False):
     from . import agent, providers
@@ -156,9 +175,10 @@ def validate_grant(provider, model, commits, *, endpoint=None, max_agents=1, max
 
 # Worker side ---------------------------------------------------------------
 
-def _claims(mission):
+def _claims(mission, *, create=True):
     directory = mission._owner.tasks / "agent-dispatch-in"
-    directory.mkdir(mode=0o700, exist_ok=True)
+    if create:
+        directory.mkdir(mode=0o700, exist_ok=True)
     return directory
 
 
@@ -188,16 +208,17 @@ def _publish(path, data):
 
 
 def accepting(mission):
-    return not (_claims(mission) / "paused").exists()
+    return not (_claims(mission, create=False) / "paused").exists()
 
 
 def set_accepting(mission, value):
     """Pause (drain) or resume new inbound agent dispatches. Running agents continue."""
-    marker = _claims(mission) / "paused"
-    if value:
-        marker.unlink(missing_ok=True)
-    else:
-        marker.touch(mode=0o600)
+    with _serial(mission):
+        marker = _claims(mission) / "paused"
+        if value:
+            marker.unlink(missing_ok=True)
+        else:
+            marker.touch(mode=0o600)
     _audit(mission, "owner", "agent_accepting", None, "resumed" if value else "paused")
 
 
@@ -207,16 +228,17 @@ def _audit(mission, actor, op, target, result):
         stream.write(json.dumps(event).encode() + b"\n")
 
 
-def _task_state(mission, claim):
+def _task_state(mission, claim, *, task=None):
     """Resolve a claim to a controller-visible state and detail."""
     state = claim["state"]
     if state != "launched":
         return {"starting": "starting", "not-started": "not-started", "abandoned": "abandoned",
                 "start-failed": "failed"}.get(state, "failed"), {}
-    try:
-        task = mission._owner.status(claim["task"])
-    except (OSError, ValueError, LookupError):
-        return "failed", {"error": "The worker no longer has this session"}
+    if task is None:
+        try:
+            task = mission._owner.status(claim["task"])
+        except (OSError, ValueError, LookupError):
+            return "failed", {"error": "The worker no longer has this session"}
     if task.get("state") == "closed":
         outcome = task.get("outcome")
         if outcome == "success":
@@ -268,15 +290,17 @@ def _view(mission, path):
 
 
 def _active(mission, fingerprint):
+    from . import pool_worker
+
     count = 0
-    for path in _claims(mission).glob(f"{fingerprint}-*.json"):
+    for path in _claims(mission, create=False).glob(f"{fingerprint}-*.json"):
         try:
             claim = _read(path)
         except (OSError, ValueError):
             continue
         if claim["state"] in OPEN_CLAIMS and _task_state(mission, claim)[0] in ACTIVE:
             count += 1
-    return count
+    return count + pool_worker.active(mission, fingerprint)
 
 
 def host_available(mission, *, device_model=False):
@@ -289,21 +313,61 @@ def host_available(mission, *, device_model=False):
     return int(data.get("available") or 0), _text(data.get("reason"))
 
 
-def _capacity(mission, grant, fingerprint, project):
+def _capacity(mission, grant, fingerprint, project, *, pool=False):
     if project != grant.get("project") or project_identity(mission.repo) != grant.get("project"):
         raise _Refused("Different project")
     if not accepting(mission):
         return dict(ok=True, accepting=False, paused=True, available=0, reason="Worker owner paused agent dispatch")
     free = grant["max_agents"] - _active(mission, fingerprint)
-    host, reason = host_available(mission, device_model=grant["provider"] == "device")
+    device_model = grant["provider"] == "device"
+    if pool:
+        from . import scheduler
+        tasks = mission._owner.tasks
+        try:
+            estimate = scheduler.preview(tasks.parent, tasks.name, device_model=device_model)
+            host, reason = estimate["available"], estimate["reason"]
+        except (OSError, ValueError):
+            host, reason = 0, "Worker scheduler state unavailable"
+    else:
+        host, reason = host_available(mission, device_model=device_model)
     available = max(0, min(free, host))
     if free <= 0:
         reason = "Grant concurrency limit reached"
-    return dict(ok=True, gpu=gpu.local(), gpu_free=gpu.free(mission._owner.tasks.parent),
+    return dict(ok=True, gpu=gpu.local(), gpu_free=gpu.free(mission._owner.tasks.parent, read_only=pool),
                 accepting=available > 0, available=available, reason=reason if not available else "",
                 provider=grant["provider"], model=grant["model"], max_turns=grant["max_turns"],
                 lease=grant["lease"], commits=grant["commits"], chat=grant.get("chat") is True,
                 **_handoff_capacity(grant))
+
+
+def _model_destination(provider, model, endpoint):
+    from . import providers
+
+    try:
+        if provider == "local":
+            providers.validate(provider, model, endpoint=endpoint)
+            destination = providers._local_url(endpoint)
+            # Only advertise standard API base paths. Custom paths can contain secrets.
+            if destination.partition("://")[2].partition("/")[2] in ("", "v1"):
+                return destination
+        elif provider in CLOUD:
+            providers.validate(provider, model, key="vault")
+            return providers.OPENAI_URL if provider == "openai" else providers.ANTHROPIC_URL
+        elif provider == "device":
+            from .agent import device
+            if model == device.MODEL:
+                return "device"
+    except ValueError:
+        pass
+    return None
+
+
+def _pool_capability(mission, grant):
+    from .pool_worker import grant_digest
+
+    return dict(pool_version=POOL_VERSION, operations=list(POOL_OPERATIONS), max_agents=grant["max_agents"],
+                head=_head(mission.repo), grant_sha256=grant_digest(grant),
+                model_destination=_model_destination(grant["provider"], grant["model"], grant.get("endpoint")))
 
 
 def _handoff_capacity(grant):
@@ -331,6 +395,8 @@ def _launch(mission, grant, claim, prompt, title, patch=None):
 
 
 def _submit(mission, grant, fingerprint, request):
+    from .pool_worker import claim_path
+
     prompt, title, commit = request["prompt"], request["title"], request["commit"]
     chat = request.get("chat", False)
     if type(chat) is not bool or (chat and grant.get("chat") is not True):
@@ -361,6 +427,8 @@ def _submit(mission, grant, fingerprint, request):
     digest = hashlib.sha256(prompt.encode()).hexdigest()
     patch = None
     with _serial(mission):
+        if claim_path(mission, fingerprint, request["dispatch"]).exists():
+            raise _Refused("Dispatch ID already used")
         if path.exists():
             claim = _read(path)
             if (claim.get("commit") != commit or claim.get("prompt_sha256") != digest
@@ -447,14 +515,22 @@ def _known(mission, fingerprint, dispatch):
 
 def handle(mission, request, entry, fingerprint):
     """Serve one inbound agent request from an authenticated peer registration."""
+    from . import pool_worker
+
     grant = entry.get("agents")
     if not isinstance(grant, dict) or not FINGERPRINT.fullmatch(fingerprint or ""):
         return dict(ok=False, refused=True, error="Permission denied")
     op = request.get("op")
+    if isinstance(op, str) and op in SAFE_POOL_OPERATIONS:
+        return pool_worker.handle(mission, request, fingerprint)
     if not isinstance(op, str) or op not in FIELDS:
         return dict(ok=False, refused=True, error="Invalid request")
     required = {"op", *FIELDS[op]}
     allowed = required | SUBMIT_OPTIONAL if op == "agent_submit" else required
+    if op == "agent_capacity" and "pool_version" in request:
+        if type(request["pool_version"]) is not int or request["pool_version"] != POOL_VERSION:
+            return dict(ok=False, refused=True, error="Unsupported pool capability")
+        allowed = required | {"pool_version"}
     if not required <= set(request) <= allowed:
         # Unknown fields, including any provider, model or credential, are refused.
         return dict(ok=False, refused=True, error="Invalid request")
@@ -466,11 +542,16 @@ def handle(mission, request, entry, fingerprint):
     actor = "peer:" + fingerprint
     try:
         if op == "agent_capacity":
-            return _capacity(mission, grant, fingerprint, request["project"])
+            pool = "pool_version" in request
+            reply = _capacity(mission, grant, fingerprint, request["project"], pool=pool)
+            if pool and not reply.get("paused"):
+                reply.update(_pool_capability(mission, grant))
+            return reply
         if op == "agent_handoff_stage":
             from .remote_handoff import stage
             with _serial(mission):
-                if _claim(mission, fingerprint, dispatch).exists():
+                if (_claim(mission, fingerprint, dispatch).exists()
+                        or pool_worker.claim_path(mission, fingerprint, dispatch).exists()):
                     raise _Refused("Dispatch ID already used")
                 if request["project"] != grant.get("project") or project_identity(mission.repo) != grant.get("project"):
                     raise _Refused("Different project")
@@ -489,6 +570,8 @@ def handle(mission, request, entry, fingerprint):
         if op == "agent_abandon":
             from .ci_dispatch import prune_abandoned
             with _serial(mission):
+                if pool_worker.claim_path(mission, fingerprint, dispatch).exists():
+                    raise _Refused("Dispatch ID already used")
                 if not path.exists() and not prune_abandoned(_claims(mission), fingerprint):
                     raise _Refused("Too many abandoned dispatches. Try again later")
                 try:
@@ -537,7 +620,9 @@ def handle(mission, request, entry, fingerprint):
 
 def inbound(mission):
     """Claims this worker holds, for the owner's view. Includes the originating fingerprint."""
-    rows = []
+    from . import pool_worker
+
+    rows = pool_worker.inbound(mission)
     for path in sorted(_claims(mission).glob("*-*.json")):
         try:
             claim = _read(path)
@@ -551,6 +636,19 @@ def inbound(mission):
 
 
 # Controller side -----------------------------------------------------------
+
+def pool_request(terms, *, request_id, project, commit, prompt, title, gpu_policy, min_vram_mib):
+    """Build the versioned submission for a reviewed, pinned peer."""
+    reviewed = {key: terms[key] for key in POOL_TERMS}
+    reviewed["endpoint"] = list(reviewed["endpoint"])
+    return dict(op=POOL_SUBMIT, pool_version=POOL_VERSION, dispatch=request_id, terms=reviewed, project=project,
+                commit=commit, prompt=prompt, title=title, gpu_policy=gpu_policy, min_vram_mib=min_vram_mib)
+
+
+def pool_lookup(op, request_id):
+    """Build an operation scoped to this request and the caller's peer certificate."""
+    return dict(op=POOL_LOOKUPS[op], pool_version=POOL_VERSION, dispatch=request_id)
+
 
 def _records(mission):
     directory = mission._owner.tasks / "agent-dispatch-out"
@@ -585,7 +683,7 @@ def _reason(reply):
     return _text(reply.get("error") if isinstance(reply, dict) else None) or "Worker refused the request"
 
 
-def _probe(mission, name, project, call, expected=None):
+def _probe(mission, name, project, call, expected=None, *, pool_head=None):
     try:
         pin, endpoint = peers.destination(mission, name)
     except LookupError:
@@ -593,8 +691,10 @@ def _probe(mission, name, project, call, expected=None):
     if expected is not None and (pin, tuple(endpoint)) != (expected[0], tuple(expected[1])):
         return dict(worker=name, ok=False, available=0, reason="registration changed since review")
     try:
-        reply = call(mission, name, {"op": "agent_capacity", "project": project}, expected_fingerprint=pin,
-                     expected_address=endpoint)
+        request = {"op": "agent_capacity", "project": project}
+        if pool_head is not None:
+            request["pool_version"] = POOL_VERSION
+        reply = call(mission, name, request, expected_fingerprint=pin, expected_address=endpoint)
     except (OSError, LookupError):
         return dict(worker=name, ok=False, available=0, reason="unreachable", fingerprint=pin)
     if not isinstance(reply, dict) or not reply.get("ok"):
@@ -602,14 +702,64 @@ def _probe(mission, name, project, call, expected=None):
     available = reply.get("available")
     available = available if type(available) is int and 0 <= available <= MAX_AGENTS else 0
     commits = reply.get("commits")
-    return dict(worker=name, ok=True, fingerprint=pin, endpoint=list(endpoint), available=available if reply.get("accepting") else 0,
-                reason=_text(reply.get("reason")), paused=reply.get("paused") is True, provider=_text(reply.get("provider"), 40),
-                model=_text(reply.get("model"), 120), max_turns=reply.get("max_turns"),
-                lease=reply.get("lease"), chat=reply.get("chat") is True,
-                gpu=gpu.parse(reply.get("gpu")), gpu_free=gpu.parse(reply.get("gpu_free")),
-                handoff=reply.get("handoff") is True,
-                commits=[c for c in commits if isinstance(c, str) and COMMIT.fullmatch(c)][:MAX_COMMITS]
-                if isinstance(commits, list) else [])
+    row = dict(worker=name, ok=True, fingerprint=pin, endpoint=list(endpoint),
+               available=available if reply.get("accepting") else 0,
+               reason=_text(reply.get("reason")), paused=reply.get("paused") is True,
+               provider=_text(reply.get("provider"), 40), model=_text(reply.get("model"), 120),
+               max_turns=reply.get("max_turns"), lease=reply.get("lease"), chat=reply.get("chat") is True,
+               gpu=gpu.parse(reply.get("gpu")), gpu_free=gpu.parse(reply.get("gpu_free")),
+               handoff=reply.get("handoff") is True,
+               commits=[c for c in commits if isinstance(c, str) and COMMIT.fullmatch(c)][:MAX_COMMITS]
+               if isinstance(commits, list) else [])
+    if pool_head is not None:
+        # Pool rows expose only validated bounds, even when a reply is incompatible.
+        row.update(max_turns=None, lease=None)
+        row.update(_pool_fields(reply, row, pool_head))
+    return row
+
+
+def _pool_fields(reply, row, local_head):
+    if reply.get("ok") is not True or type(reply.get("paused", False)) is not bool:
+        return dict(ok=False, reason="Malformed worker capacity")
+    if row["paused"]:
+        return dict(reason="Worker owner paused agent dispatch")
+    version = reply.get("pool_version")
+    if type(version) is not int or version != POOL_VERSION:
+        return dict(reason="Unsupported pool capability")
+    fields = dict(pool_version=version)
+    operations = reply.get("operations")
+    if (not isinstance(operations, list) or not all(isinstance(op, str) for op in operations)
+            or sorted(operations) != sorted(POOL_OPERATIONS)):
+        return dict(fields, reason="Unsupported pool operations")
+    destination = reply.get("model_destination")
+    provider, model = reply.get("provider"), reply.get("model")
+    if (not isinstance(destination, str) or not isinstance(model, str) or _text(model, 256) != model
+            or _model_destination(provider, model, destination) != destination):
+        return dict(fields, reason="Invalid model destination policy")
+    fields.update(model_destination=destination, model=model)
+    head = reply.get("head")
+    if not isinstance(head, str) or not COMMIT.fullmatch(head):
+        return dict(fields, reason="Worker HEAD unavailable")
+    fields["head"] = head
+    available, accepting = reply.get("available"), reply.get("accepting")
+    max_turns, lease = reply.get("max_turns"), reply.get("lease")
+    maximum = reply.get("max_agents")
+    digest = reply.get("grant_sha256")
+    if (type(maximum) is not int or not 1 <= maximum <= MAX_AGENTS
+            or type(available) is not int or not 0 <= available <= maximum
+            or type(accepting) is not bool or accepting != (available > 0)
+            or type(max_turns) is not int or not 1 <= max_turns <= MAX_TURNS
+            or type(lease) is not int or not MIN_LEASE <= lease <= MAX_LEASE
+            or not isinstance(digest, str) or not FINGERPRINT.fullmatch(digest)
+            or not row["commits"] or row["commits"] != reply.get("commits")
+            or row["gpu"] is None or row["gpu_free"] is None):
+        return dict(fields, ok=False, reason="Malformed worker capacity")
+    fields.update(max_agents=maximum, max_turns=max_turns, lease=lease, grant_sha256=digest)
+    if head != local_head:
+        return dict(fields, reason="Worker HEAD differs from controller HEAD")
+    if head not in row["commits"]:
+        return dict(fields, reason="Worker HEAD is not granted")
+    return dict(fields, accepting=accepting, compatible=True)
 
 
 def capacity(mission, workers, *, expected=None, call=None):
@@ -624,6 +774,40 @@ def capacity(mission, workers, *, expected=None, call=None):
     project = project_identity(mission.repo)
     with ThreadPoolExecutor(max_workers=max(1, min(4, len(workers)))) as pool:
         return list(pool.map(lambda name: _probe(mission, name, project, call, expected.get(name)), workers))
+
+
+def pool_capacity(mission, workers, *, expected, call=None):
+    """Preview approved workers using only pinned capacity requests.
+
+    Expected pins are keyed by worker name and use the shape of peers.destination().
+    Compatibility covers versioned pool operations and the current project HEAD.
+    """
+    call = call or peers.call
+    workers = list(dict.fromkeys(workers))
+    if not workers:
+        return []
+    head = _head(mission.repo)
+    project = project_identity(mission.repo) if head else None
+
+    def probe(name):
+        row = dict(worker=name, ok=False, compatible=False, accepting=False, available=0,
+                   commits=[], provider="", model="", gpu_free=None, pool_version=None,
+                   head=None, model_destination=None, max_turns=None, lease=None)
+        pin = expected.get(name) if expected is not None else None
+        if (not isinstance(pin, (tuple, list)) or len(pin) != 2 or not isinstance(pin[0], str)
+                or not FINGERPRINT.fullmatch(pin[0]) or not isinstance(pin[1], (tuple, list))
+                or len(pin[1]) != 3 or not isinstance(pin[1][0], str)
+                or type(pin[1][1]) is not int or type(pin[1][2]) is not bool):
+            return dict(row, reason="Missing approved worker pin")
+        if head is None:
+            return dict(row, reason="Controller HEAD unavailable")
+        row.update(_probe(mission, name, project, call, pin, pool_head=head))
+        if not row["compatible"]:
+            row.update(available=0, accepting=False)
+        return row
+
+    with ThreadPoolExecutor(max_workers=max(1, min(4, len(workers)))) as pool:
+        return list(pool.map(probe, workers))
 
 
 def dispatch(mission, workers, *, commit, prompt, title="", expected=None, call=None, before_submit=None,

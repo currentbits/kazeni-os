@@ -40,10 +40,11 @@ def inventory(drm=Path("/sys/class/drm"), devices=Path("/dev/dri")):
 
 
 @contextmanager
-def _try_lock(base, device):
+def _try_lock(base, device, *, read_only=False):
     # A stable sysfs device path identifies one card even if render nodes are renumbered.
     key = hashlib.sha256(os.fsencode(device)).hexdigest()
-    fd = os.open(base / ("gpu-" + key + ".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    flags = os.O_RDONLY if read_only else os.O_CREAT | os.O_RDWR
+    fd = os.open(base / ("gpu-" + key + ".lock"), flags | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "rb") as stream:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -54,13 +55,19 @@ def _try_lock(base, device):
             yield fd
 
 
-def free(base):
+def free(base, *, read_only=False):
     """Report unclaimed devices. This snapshot never promises a slot."""
     available = {}
     for card, size in _devices().items():
-        with _try_lock(base, card) as fd:
-            if fd is not None:
-                available[card] = size
+        try:
+            with _try_lock(base, card, read_only=read_only) as fd:
+                if fd is not None:
+                    available[card] = size
+        except FileNotFoundError:
+            if not read_only:
+                raise
+            # A device without a lock file has no reservation.
+            available[card] = size
     return _aggregate(available)
 
 

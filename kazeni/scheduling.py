@@ -60,14 +60,15 @@ class Ticket:
             self.lock.close()
 
 
-def waiting(base):
-    """Live tickets, oldest first. Removes tickets left by exited workers."""
+def waiting(base, *, read_only=False):
+    """Live tickets, oldest first. Only the scheduler may remove abandoned tickets."""
     tickets = []
     for path in base.glob("ticket-*"):
         try:
             with path.open("rb") as lock:
                 if acquire(lock):
-                    path.unlink(missing_ok=True)
+                    if not read_only:
+                        path.unlink(missing_ok=True)
                     continue
                 data = json.load(lock)
         except (OSError, ValueError):

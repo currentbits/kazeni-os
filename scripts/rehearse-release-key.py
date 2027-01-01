@@ -19,7 +19,7 @@ import package_source as publisher
 
 updater = publisher.updater
 DAY = 86400
-VERSION = "0.59.0-1"
+VERSION = "0.60.0-1"
 
 
 def gpg(home, *args, data=None):
@@ -138,8 +138,8 @@ def rehearse(root):
         print("The original release was refused after simulated signer expiry.")
 
         # Model a copy that can still sign and lacks the main key's revocation.
-        stolen = seal(attacker, first, now - 10, arch, version="0.59.1-1")
-        offer(missed, stolen, version="0.59.1-1")
+        stolen = seal(attacker, first, now - 10, arch, version="0.60.1-1")
+        offer(missed, stolen, version="0.60.1-1")
         print("Before learning the revocation, the client could verify a release signed by the lost build key.")
 
         answers = b"key 1\nrevkey\ny\n1\n\ny\nsave\n"
@@ -168,9 +168,9 @@ def rehearse(root):
         offer(missed, stale, refusal="The older one was refused")
         print("The client refused an unrelated main key, an unrelated signature, and a correctly signed older release.")
 
-        replacement = seal(recovery, final, now, arch, version="0.59.2-1")
+        replacement = seal(recovery, final, now, arch, version="0.60.2-1")
         for client in (missed, current):
-            offer(client, replacement, version="0.59.2-1")
+            offer(client, replacement, version="0.60.2-1")
         print("Both clients recovered with the clean build's signing key under the original pinned main key.")
 
 

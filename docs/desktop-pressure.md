@@ -80,6 +80,22 @@ so the independent 4 GiB disk requirement still blocked VM admission.
 The [paired desktop trial](reliability.md#measure-the-desktop-under-load)
 checks actual queue admission with space for more guests.
 
+### 0.60 overrun
+
+On a fresh encrypted [0.60.0 installation](image-history.md#0600-development-image-1-january-2027)
+we repeated the 1,800 MiB random write in a worker limited to 1,280 MiB
+of memory and 256 MiB of swap. The guest had 723 MiB of zram. The kernel
+identified the worker's cgroup and killed that process. The controller,
+Hyprland and Quickshell survived. No system service failed.
+
+All 24 characters appeared during the trial. Typing took 48.43 ms at the
+median and 62.01 ms at p95. Of five samples each, the slowest launcher
+opening took 1,225.43 ms and the slowest workspace change took 152.55 ms.
+We sampled pressure every four seconds after the worker exited. The severe
+hold cleared after about 36 seconds and the ordinary memory hold after
+about 236 seconds. The temporary directory still had less than 4 GiB free,
+so the disk check remained in force.
+
 ## Test the scheduler in a dedicated scope
 
 On a Linux host with cgroup v2 and a systemd user manager, run this from the source checkout.
