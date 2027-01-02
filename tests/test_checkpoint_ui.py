@@ -5,6 +5,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from PySide6.QtTest import QTest
     from desktop import system_ui
@@ -49,7 +51,7 @@ class CheckpointManagerTests(unittest.TestCase):
             if name == "admin_action":
                 self.admin = mock
         self.window = system_ui.Settings()
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.window.nav.setCurrentRow(self.window.page_index("Updates & recovery"))
         self.window.show_recovery_boot("@")
 

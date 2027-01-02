@@ -83,7 +83,7 @@ ShellRoot {
 
     // Set up app defaults on sign-in and after a theme change. Coalesce successive choices
     // and let a running update finish before applying a newer choice.
-    readonly property string appTheme: Theme.name
+    readonly property string appTheme: Theme.savedName
     onAppThemeChanged: appThemeDelay.restart()
     Component.onCompleted: appThemeDelay.restart()
 
@@ -149,6 +149,7 @@ ShellRoot {
                 return;
             if (state === "lock") {
                 Kazeni.close();
+                Kazeni.cancelDesktopPreview();
                 Clipboard.locked = true;
             } else if (state === "unlock") {
                 Clipboard.locked = false;
@@ -167,36 +168,54 @@ ShellRoot {
             return Kazeni.setTheme(name);
         }
         function desktopPreferences(): string {
-            return JSON.stringify({
-                theme: Theme.name,
-                wallpaper: ["Theme", ...Theme.names].includes(Settings.wallpaper)
-                    ? Settings.wallpaper : "Theme",
-                showKitsu: Settings.showKitsu,
-                reduceMotion: Settings.reduceMotion,
-                clipboardImages: Settings.clipboardImages,
-                clearOnLock: Settings.clearOnLock
-            });
+            const result = Kazeni.desktopSnapshot();
+            result.clipboardImages = Settings.clipboardImages;
+            result.clearOnLock = Settings.clearOnLock;
+            if (Host.ownerDesktop) {
+                result.profileVersion = 1;
+                result.profileUndo = Kazeni.desktopProfileUndo();
+            } else {
+                delete result.palette;
+                delete result.bar;
+            }
+            return JSON.stringify(result);
+        }
+        function applyDesktopProfile(expected: string, desired: string, action: string): string {
+            return Kazeni.applyDesktopProfile(expected, desired, action) ? desktopPreferences() : "";
+        }
+        function previewDesktopProfile(expected: string, desired: string): string {
+            return !Clipboard.locked && Kazeni.startDesktopPreview(expected, desired) ? desktopPreview() : "";
+        }
+        function desktopPreview(): string {
+            const preview = Kazeni.desktopPreview();
+            return preview ? JSON.stringify(preview) : "";
+        }
+        function keepDesktopPreview(token: string): string {
+            return Kazeni.finishDesktopPreview(token, true) ? desktopPreferences() : "";
+        }
+        function revertDesktopPreview(token: string): string {
+            return Kazeni.finishDesktopPreview(token, false) ? desktopPreferences() : "";
+        }
+        function refreshQueueWidget(): void {
+            BarData.refreshQueue();
         }
         function setDesktopPreference(key: string, value: string): string {
             if (key === "theme" && Theme.names.includes(value)) {
                 Kazeni.setTheme(value);
             } else if (key === "wallpaper" && ["Theme", ...Theme.names].includes(value)) {
+                Kazeni.cancelDesktopPreview();
                 Settings.wallpaper = value;
             } else if (key === "showKitsu" && (value === "true" || value === "false")) {
                 Kazeni.setKitsuVisible(value === "true");
             } else if (key === "reduceMotion" && (value === "true" || value === "false")) {
-                Settings.reduceMotion = value === "true";
+                Kazeni.setReducedMotion(value === "true");
             } else if (!Host.agentGuest && key === "clipboardImages" && ["true", "false"].includes(value)) {
                 Settings.clipboardImages = value === "true";
             } else if (!Host.agentGuest && key === "clearOnLock" && ["true", "false"].includes(value)) {
                 Settings.clearOnLock = value === "true";
             } else if (key === "defaults" && value === "true") {
-                Settings.theme = "Wind";
-                Settings.wallpaper = "Theme";
-                Settings.showKitsu = true;
-                Settings.reduceMotion = false;
-                Settings.nightSchedule = false;
-                Settings.nightLight = false;
+                if (!Kazeni.restoreAppearanceDefaults())
+                    return "";
             } else {
                 return "";
             }

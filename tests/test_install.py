@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "iso/airootfs/usr/local/bin/kazeni-install"
 loader = importlib.machinery.SourceFileLoader("setup_helper", str(HELPER))
@@ -180,7 +182,7 @@ class SetupUI(unittest.TestCase):
 
     def installer(self, keyboard="de", missing="^`~"):
         window = setup_ui.SetupWindow()
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         window.target = dict(TARGET, size=setup.MIN_SIZE)
         window.region = dict(keyboard=keyboard, timezone="Europe/Berlin", locale="de_DE.UTF-8")
         window.region_text = "Berlin, Germany\nFormats    German, Germany"
@@ -192,7 +194,7 @@ class SetupUI(unittest.TestCase):
 
     def test_keyboard_applies_at_once_and_leads_to_matching_formats(self):
         window = setup_ui.SetupWindow()
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         window.next.click()
         self.assertEqual(window.page, "keyboard")
         with patch.object(setup_ui, "switch_layout", return_value="") as switch:
@@ -214,7 +216,7 @@ class SetupUI(unittest.TestCase):
 
     def test_a_failed_layout_switch_keeps_the_previous_keyboard(self):
         window = setup_ui.SetupWindow()
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         window.navigate("keyboard")
         window.keyboard.search.setText("french")
         with patch.object(setup_ui, "switch_layout", return_value="No desktop"):

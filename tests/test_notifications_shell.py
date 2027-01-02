@@ -52,7 +52,7 @@ class NotificationShellTests(unittest.TestCase):
             config = root / "shell.qml"
             config.write_text(TEST_SHELL)
             for name in ("Kazeni.qml", "Notifications.qml", "NotificationCentre.qml", "Theme.qml",
-                         "Host.qml", "notificationRules.js",
+                         "Host.qml", "notificationRules.js", "desktopProfile.js",
                          "KToggle.qml", "KButton.qml", "KText.qml", "Icon.qml", "Settings.qml"):
                 shutil.copyfile(SHELL / name, root / name)
             # Use this checkout's helper, even on a machine without Kazeni installed.

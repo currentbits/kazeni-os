@@ -32,6 +32,7 @@ class KitsuShellTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.qml = Path(directory.name)
+        shutil.copyfile(SHELL / "desktopProfile.js", self.qml / "desktopProfile.js")
         for name in ("KitsuCompanion", "KitsuPanel", "FoxSprite", "KButton", "KText", "Icon", "StatusDot"):
             shutil.copyfile(SHELL / (name + ".qml"), self.qml / (name + ".qml"))
         (self.qml / "assets").symlink_to(ROOT / "design" / "assets", target_is_directory=True)
@@ -40,10 +41,12 @@ class KitsuShellTests(unittest.TestCase):
         theme = theme.replace("import Quickshell\n", "").replace("Singleton {", "QtObject {")
         (self.qml / "Theme.qml").write_text(theme)
         (self.qml / "qmldir").write_text("".join(
-            f"singleton {name} 1.0 {name}.qml\n" for name in ("Theme", "Settings", "Kazeni", "Agent")
+            f"singleton {name} 1.0 {name}.qml\n" for name in ("Theme", "Settings", "Host", "Kazeni", "Agent")
         ))
+        self.singleton("Host", "property bool ownerDesktop: true")
         self.singleton("Settings", """
             property string theme: "Wind"
+            property var palette: null
             property bool showKitsu: true
             property bool reduceMotion: false
             function asset(name) { return Qt.resolvedUrl("assets/" + name); }

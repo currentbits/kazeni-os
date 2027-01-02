@@ -56,13 +56,75 @@ The proposed typing target is a 95th percentile of at most 150 ms under load wit
 
 We ran the [bounded test](desktop-pressure.md#test-the-scheduler-in-a-dedicated-scope) with 1 GiB of RAM, no swap and a 20% quota on one logical CPU. With 453 MiB left, the scheduler blocked a new reservation. After the test released its allocation there were 1,014 MiB available. The scope's 10-second and 60-second CPU stall readings were 46.35% and 21.37%, and the scheduler still refused the reservation. Both local readings dropped below 10% without a memory kill. The shared host remained busy, so the global hold stayed active. This trial checks admission and local recovery. It does not measure typing latency.
 
+## 0.61 desktop trials
+
+We used the [0.61.0 image](image-history.md#0610-development-image-1-january-2027) and controller revision `2841398` on a shared Linux KVM host. On 2 January 2027, each trial ran in its own systemd service with a 16 GiB memory limit. A trial on a physical 16 GB laptop remains open.
+
+[Ten consecutive coding desktops](qualification-0.61-final.json) passed. Median time to ready was 29.61 seconds. Cleanup took 5.18 seconds at the median and 5.38 seconds at most. Memory peaked at 2,398 MiB. All ten patches passed the applicability check. Each of the last nine sessions was denied access to the preceding task.
+
+In each paired trial, we measured typing on an idle desktop and again with a coding agent, a Linux CI job and a queued report. Both passes of every trial echoed all 24 characters. Loaded typing p95 stayed below the 150 ms target. A queued report started automatically after capacity returned. Each run finished with no memory kills, leftover VMs or cleanup failures.
+
+| Report | Coding checks | Time in queue | Queue through boot | Peak memory | Slowest cleanup |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1](desktop-load-0.61-final-1.json) | 67 | 150.75 s | 178.89 s | 6.83 GiB | 3.24 s |
+| [2](desktop-load-0.61-final-2.json) | 67 | 150.90 s | 179.66 s | 6.86 GiB | 3.24 s |
+| [3](desktop-load-0.61-final-3.json) | 66 | 150.83 s | 178.81 s | 6.84 GiB | 3.32 s |
+
+| Run | Typing median / p95 (ms) | Launcher median / p95 (ms) | Workspace median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 1, idle | 42.98 / 55.12 | 401.87 / 973.08 | 149.71 / 163.27 |
+| 1, loaded | 46.94 / 65.86 | 481.64 / 568.34 | 175.72 / 214.78 |
+| 2, idle | 43.62 / 56.29 | 394.63 / 819.23 | 151.45 / 187.59 |
+| 2, loaded | 47.00 / 59.40 | 475.27 / 639.33 | 194.24 / 250.27 |
+| 3, idle | 45.05 / 61.42 | 426.18 / 852.31 | 141.11 / 203.08 |
+| 3, loaded | 45.97 / 64.19 | 367.05 / 581.44 | 173.05 / 188.29 |
+
+Launcher and workspace p95 is the slowest of five samples. Measurements include input injection and screen capture. We tested the [deliberate worker overrun](desktop-pressure.md#061-overrun) separately on an encrypted installation.
+
+## 0.61 customisation trials · 1 January 2027
+
+We tested a fresh encrypted [0.61.0 installation](image-history.md#0610-development-image-1-january-2027) in QEMU. With virtual displays at 100% and 200%, both screens kept a bar during previews of Wind, Orbit, Porcelain and Dusk. We reverted each preview and reached Restore defaults using the keyboard. In a separate shell trial on 0.60, timeout, cancellation and a forced shell restart discarded pending changes. A confirmed arrangement survived restarting the shell.
+
+The Store planned Python, JavaScript and Rust installations offline. The three previews listed 8, 9 and 9 packages respectively, including dependencies. The installed package list stayed unchanged. We checked stock terminal colours and confirmed that personal overrides survived theme changes. We did not download the three toolchains in this trial.
+
+### Transfer between two accounts
+
+We automated the Settings dialogs on two local accounts. The first exported a version 2 profile with custom Orbit colours, the Porcelain wallpaper, reduced motion, hidden Kitsu, load before the clock, a left dock and a custom overview shortcut. We checked the exported fields and copied only the profile to the second account. A private marker and pinned app stayed out of the export.
+
+We left **Apply built-in shortcuts** unchecked. The second account kept its own overview shortcut, pins, clipboard settings and private marker. The shell rejected a stale request. After a full shutdown, boot and sign-in, we verified the layout and undo point. We changed the wallpaper and undid the import. The previous shell and dock settings returned and the later wallpaper remained. We then repeated the widget permission and rollback checks on the second account.
+
+### Queue widget
+
+On the encrypted installation we automated the choices in Settings. Installation left access off. Cancelling consent kept it off. After granting access we checked the counter, locked and unlocked the desktop and verified the feed again. Three attempts to add clipboard access offered only **Close**. We installed a compatible update, rolled it back, revoked access and removed the widget. The feed also stayed off with `KAZENI_NO_EXTENSIONS=1`.
+
+Separately, on the host we connected the same feed to Mission Control with one real coding VM and a queued report. The feed returned only the enabled flag and the two counts. Refusing the permission change, updating and rolling back preserved both counts. Revoking access and removing the widget stopped the feed. A command in the original coding guest still worked. When the coding guest finished, the queued report ran automatically. Both jobs completed and cleaned up.
+
+### Cost of the idle counter
+
+We sampled the stock bar first and the enabled widget second on the same installed VM with no project selected. Each idle window lasted 24 seconds. CPU includes Quickshell and its reaped children as a percentage of one virtual CPU. Resident memory is the shell's final reading. Wakeups are the kernel scheduler counts for the 20 shell threads present at both ends of each sample. They exclude helper processes.
+
+| Bar | CPU | Resident memory | Thread wakeups | Typing p95 | Launcher median | Launcher p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stock | 23.12% | 534.3 MiB | 21,048 | 56.08 ms | 336.37 ms | 714.79 ms |
+| Queue enabled | 28.95% | 486.3 MiB | 20,904 | 50.72 ms | 388.87 ms | 492.08 ms |
+
+Both passes echoed 24 of 24 characters. Launcher p95 is the slowest of five openings. This is one pair of observations with software rendering on a shared host. The difference cannot establish the widget's CPU cost on a physical desktop.
+
+## 0.61 desktop profile trial · 1 January 2027
+
+We ran the development Settings and Quickshell files on an encrypted [0.60.0 installation](image-history.md#0600-development-image-1-january-2027) in a 3 GiB KVM guest. We automated file selection and confirmation in the dialogs. The two accounts used separate home directories and separate graphical sign-ins.
+
+The first account exported custom Orbit colours, the Porcelain wallpaper, hidden Kitsu and reduced motion. We copied only the [profile](settings.md#desktop-profiles) into the second home. The second account imported those choices and kept its own clipboard preferences. The shell rejected a request based on the old settings. We changed the wallpaper to Orbit and restarted Quickshell. Undo restored Wind, Kitsu and standard motion, kept the new wallpaper and cleared the undo point.
+
+In a separate check, we made the preference file and its directory read-only. The import failed and the file and running settings stayed unchanged. These trials cover application behaviour on the previous image. A fresh 0.61 image and an upgrade still need testing.
+
 ## 0.60 desktop trials · 1 January 2027
 
 We ran the [0.60.0 image](image-history.md#0600-development-image-1-january-2027) built from `81c5469` with controller revision `1d817b9`. The host was a shared x86-64 KVM machine with about 24 GiB of RAM and no swap. Each trial ran in a separate 16 GiB systemd service. We have no measurements from a physical 16 GB laptop.
 
 [Ten consecutive coding desktops](qualification-0.60-final.json) passed. Median time to ready was 32.18 seconds. Cleanup took 5.23 seconds at the median and 5.25 seconds at most. The service peaked at 4,085 MiB. All ten patches passed the applicability check. Each of the last nine sessions was denied access to the preceding task.
 
-All three paired trials met the typing target. Both passes of each run echoed all 24 characters. Each report waited first for a VM slot. In runs 1 and 3, the Linux CI disk reservation then left less than 4 GiB available for a new VM. The report started automatically once the reservation cleared. All three runs finished without memory kills, leftover VMs or cleanup failures.
+In each paired trial, we measured typing on an idle desktop and again with a coding agent, a Linux CI job and a queued report. Both passes of every trial echoed all 24 characters. Loaded typing p95 stayed below the 150 ms target. Each report waited first for a VM slot. In runs 1 and 3, the Linux CI disk reservation then left less than 4 GiB available for a new VM. The report started automatically once the reservation cleared. All three runs finished without memory kills, leftover VMs or cleanup failures.
 
 | Report | Coding checks | Time in queue | Queue through boot | Peak memory | Slowest cleanup |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -87,7 +149,7 @@ We ran the [rebuilt 0.59.0 image](image-history.md#rebuilt-candidate) and contro
 
 [Ten consecutive disposable desktops](qualification-0.59-final.json) passed. Median time to ready was 34.05 seconds. Cleanup took 5.24 seconds at the median and 5.28 seconds at most. The service peaked at 4,092 MiB. Every exported patch passed the applicability check. The nine attempts to read the preceding task from a different session were refused. No guest processes or temporary VM directories remained.
 
-All three paired trials met the typing target. Both passes of each run echoed all 24 characters. The queued report was first in line each time. It waited for a VM slot in the first two runs and for CPU pressure to ease in the third. It started automatically in all three. No memory kills, leftover VMs or cleanup failures were recorded.
+In each paired trial, we measured typing on an idle desktop and again with a coding agent, a Linux CI job and a queued report. Both passes of every trial echoed all 24 characters. Loaded typing p95 stayed below the 150 ms target. The queued report was first in line each time. It waited for a VM slot in the first two runs and for CPU pressure to ease in the third. It started automatically in all three. No memory kills, leftover VMs or cleanup failures were recorded.
 
 | Report | Coding checks | Time in queue | Queue through boot | Peak memory | Slowest cleanup |
 | --- | ---: | ---: | ---: | ---: | ---: |

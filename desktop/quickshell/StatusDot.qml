@@ -14,7 +14,7 @@ Rectangle {
     color: tone
 
     SequentialAnimation on opacity {
-        running: root.visible && root.breathing && !Settings.reduceMotion
+        running: root.visible && root.breathing && !Theme.reduceMotion
         loops: Animation.Infinite
         onRunningChanged: if (!running)
             root.opacity = 1

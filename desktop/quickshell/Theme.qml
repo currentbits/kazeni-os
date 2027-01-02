@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import "desktopProfile.js" as Profile
 
 // Design tokens from docs/design.md and design/index.html.
 // The shell chrome stays dark in every theme; the theme picks the
@@ -40,12 +41,23 @@ Singleton {
             }
         })
 
-    readonly property string name: names.indexOf(Settings.theme) >= 0 ? Settings.theme : "Wind"
-    readonly property var current: palettes[name]
+    readonly property string savedName: names.includes(Settings.theme) ? Settings.theme : "Wind"
+    readonly property var savedPalette: Host.ownerDesktop && savedName === Settings.theme
+        && Profile.validPalette(Settings.palette, palettes[savedName]) ? Settings.palette : null
 
-    readonly property color base: current.base
+    readonly property var preview: Host.ownerDesktop ? (Settings.appearancePreview?.desired ?? null) : null
+    readonly property string name: preview ? preview.theme : savedName
+    readonly property var current: palettes[name]
+    readonly property var customPalette: preview ? preview.palette : savedPalette
+    readonly property string wallpaperChoice: preview ? preview.wallpaper : (Settings.wallpaper || "Theme")
+    readonly property bool showKitsu: preview ? preview.showKitsu : (Settings.showKitsu ?? true)
+    readonly property bool reduceMotion: preview ? preview.reduceMotion : Settings.reduceMotion
+    readonly property var barItems: preview ? preview.bar : Host.ownerDesktop && Profile.validBar(Settings.bar)
+        ? Settings.bar : Profile.defaultBar()
+
+    readonly property color base: customPalette ? customPalette.base : current.base
     readonly property color surface: Qt.rgba(base.r, base.g, base.b, 0.97)
-    readonly property color accent: current.accent
+    readonly property color accent: customPalette ? customPalette.accent : current.accent
     readonly property color accentWash: Qt.rgba(accent.r, accent.g, accent.b, 0.14)
     readonly property color accentTint: Qt.rgba(accent.r, accent.g, accent.b, 0.09)
     readonly property color mint: current.mint
@@ -67,7 +79,7 @@ Singleton {
     readonly property int barHeight: 34
     readonly property int radius: 8
     readonly property int panelRadius: 14
-    readonly property int anim: Settings.reduceMotion ? 0 : 160
+    readonly property int anim: reduceMotion ? 0 : 160
 
     function wallpaperOf(n) {
         return (palettes[n] || palettes["Wind"]).wallpaper;

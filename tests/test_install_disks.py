@@ -19,6 +19,8 @@ import textwrap
 import time
 import unittest
 from unittest.mock import patch
+
+from tests.qt_cleanup import close_window
 import zlib
 
 from test_install import REQUEST, ROOT, TARGET, USED, setup, setup_ui
@@ -697,7 +699,7 @@ class DiskPages(unittest.TestCase):
 
     def window(self, disks, hidden=()):
         window = setup_ui.SetupWindow()
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         window.region = dict(keyboard="us", timezone="UTC", locale="en_US.UTF-8")
         window.region_text = "UTC\nFormats    English"
         window.typable = frozenset(map(chr, range(32, 127)))

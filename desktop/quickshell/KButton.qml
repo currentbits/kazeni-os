@@ -14,7 +14,7 @@ Rectangle {
     implicitHeight: 32
     radius: Theme.radius
     color: mouse.pressed ? Theme.accentWash : mouse.containsMouse || activeFocus ? Theme.hover : Theme.lift
-    scale: mouse.pressed && !Settings.reduceMotion ? 0.975 : 1
+    scale: mouse.pressed && !Theme.reduceMotion ? 0.975 : 1
     Behavior on scale { NumberAnimation { duration: Theme.anim * 0.6; easing.type: Easing.OutCubic } }
     Behavior on color { ColorAnimation { duration: Theme.anim * 0.75 } }
     border.width: 1

@@ -214,7 +214,7 @@ pre { overflow-x: auto; padding: .95rem 1.1rem; border-radius: .5rem; background
 .themes { background: var(--sky); color: var(--on-sky); transition: background-color .4s, color .4s; }
 .themes fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .themes legend { padding: 0; }
-.themes .intro { color: inherit; }
+.themes .intro, .themes .facts dd, .themes .facts a { color: inherit; }
 .themes:has(#pick-orbit:checked) { background: #151231; color: #f4effc; }
 .themes:has(#pick-porcelain:checked) { background: #e8ecf1; color: #16264a; }
 .choices { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.8rem; position: relative; }

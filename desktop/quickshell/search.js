@@ -68,7 +68,8 @@ const PAGES = [
     { page: "Firewall", glyph: "settings", keywords: "firewall ports network incoming ssh tailscale" },
     { page: "Printers", glyph: "settings", keywords: "printer printing queue print usb ipp airprint driver" },
     { page: "Power", glyph: "battery", keywords: "battery saver balanced performance profiles sleep suspend lid" },
-    { page: "Appearance", glyph: "palette", keywords: "theme wallpaper motion clipboard history images clear lock" },
+    { page: "Extensions", glyph: "settings", keywords: "signed widgets queue permissions plug-ins" },
+    { page: "Appearance", glyph: "palette", keywords: "theme gallery bar language wallpaper motion clipboard history images clear lock profile" },
     { page: "Keyboard & region", glyph: "keyboard", keywords: "and layout language time zone formats locale" },
     { page: "Hardware", glyph: "settings", keywords: "diagnostics drivers graphics report" },
     { page: "Updates & recovery", glyph: "update", keywords: "and upgrade checkpoint restore boot version" }

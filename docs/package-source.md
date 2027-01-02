@@ -233,7 +233,7 @@ The programs inside the image and the ones on your computer talk to each other. 
 To replace the image, [build an ISO](live.md#build) and keep its `SHA256SUMS`, `SHA256SUMS.sig` and `build-key.asc` beside it:
 
 ```sh
-sudo kazeni-update guest-image out/kazeni-0.60.0-x86_64.iso
+sudo kazeni-update guest-image out/kazeni-0.61.0-x86_64.iso
 ```
 
 It checks the signature, the checksum and the protocol number, and asks for the fingerprint of the build key. That key expires a day after the build. The image stays usable, because the updater checks that it was signed before then. The old image stays in place until the new one is complete. [Suspended sessions](suspend.md) continue only with the image they started from, so finish or discard them first.

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autostart  # noqa: E402 - an isolated interpreter does not search this folder
 import user_settings  # noqa: E402
+from desktop_i18n import tr  # noqa: E402
 from display_settings import display_has_preferences, find_arrangement, remember_arrangement  # noqa: E402
 
 HYPRCTL = "/usr/bin/hyprctl"
@@ -336,7 +337,7 @@ class UserPages:
         return widget
 
     def page_index(self, name):
-        return next(i for i in range(self.nav.count()) if self.nav.item(i).text() == name)
+        return next(i for i in range(self.nav.count()) if self.nav.item(i).text() == tr(name))
 
     # Shortcuts ---------------------------------------------------------------------------
 

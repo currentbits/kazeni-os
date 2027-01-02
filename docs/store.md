@@ -10,10 +10,25 @@ On an installed Kazeni desktop, press **Super+Space** and open **Kazeni Store**.
 - **Search** looks up names and descriptions across all of core and extra with `pacman -Ss`. It reads the package lists already on disk, so it works offline and never contacts a mirror.
 - **Installed** lists packages that you or Kazeni installed explicitly. Dependencies are left to pacman.
 - **Updates** shows how many upgrades the local lists contain and when the lists were last refreshed. **Install updates** opens the guarded [Kazeni updater](recovery.md). It saves a bootable checkpoint and upgrades all packages in one transaction. A separate **Kazeni OS** section shows the version of Kazeni, whether a newer one is waiting and where its packages come from. There is [no public source for them yet](package-source.md), and the section says so.
+- **Development** offers optional [Python, Rust and JavaScript presets](#development-presets).
 
 Select a package to see its repository, version, download and installed size, licence and website.
 
 The apps that a new installation has, such as Chromium and mpv, are ordinary packages. The Store lists them under **Installed** and can remove each of them. Nothing of Kazeni depends on them, so an update does not bring them back.
+
+## Development presets
+
+Open **Development** in the Store or press **Ctrl+5**. Each preset installs its tools in one transaction from the official Arch repositories.
+
+| Preset | Requested packages |
+| --- | --- |
+| Python | `python` and `python-pip`. The interpreter already ships with Kazeni. |
+| Rust | `rust`, which provides the compiler, Cargo and rustfmt. |
+| JavaScript | `nodejs` and `npm`. |
+
+Choose **Review…** to see what would be added, including dependency names, versions and the total download estimate. Pacman skips packages that are already up to date. Choose **Install in Terminal…** to proceed. Enter your administrator password and approve pacman’s final package list to begin the install. **Cancel** in the review dialog or answer **n** at the pacman prompt to leave the packages as they are.
+
+Review uses the local package lists and works offline. If the required packages are already cached, pacman can install them offline. Otherwise a working connection to the configured Arch source is needed. If a download fails, read the error in Terminal, close it and retry after reconnecting. Use **Updates** if the local lists are missing, have pending updates or point to packages the source no longer has. If an install was interrupted after package changes began, follow the [normal recovery steps](recovery.md#if-an-update-is-interrupted) before retrying.
 
 ## Icons and screenshots
 
@@ -94,7 +109,7 @@ Checkpoints use the [recovery mechanism](recovery.md). They need the main Btrfs 
 
 - The catalogue is static, written by hand and English only. It has no ratings or reviews. Icons and screenshots appear only for packages whose artwork is installed under `/usr/share/kazeni/store`.
 - Search and package facts reflect the lists on disk. To see newer software, run **Install updates** first.
-- Each operation acts on one package from the window. The helper accepts up to 32 packages from the command line and from [Add your apps](session.md#first-start).
+- Individual package actions handle one package at a time. Development presets can install several at once. The helper accepts up to 32 packages from the command line and from [Add your apps](session.md#first-start).
 - Conflict checks cover only declared conflicts with protected packages. Pacman still prompts for any other conflicts and replacements, and it defaults to **No**.
 - Checks are repeated as root immediately before pacman runs. Pacman's final prompt is the authoritative list of changes.
 - Future work includes guest installs through the store, Flatpak, isolated AUR builds, models, agents, MCP servers, themes and signed Kazeni extensions. These follow the [store direction](distribution.md#store-and-extensions) and are not implemented.

@@ -367,7 +367,9 @@ class HelperTests(unittest.TestCase):
 @unittest.skipIf(store_ui is None, "Install PySide6 to run the store tests")
 class StoreTests(unittest.TestCase):
     SYNC = ("core glibc 2.41-1 [installed]\nextra firefox 133.0-1\nextra mpv 0.39-1 [installed]\n"
-            "extra pipewire 1.2-1 [installed: 1.1-1]\nextra gimp 3.0-1\nextra libmpv 0.39-1 [installed]\n")
+            "extra pipewire 1.2-1 [installed: 1.1-1]\nextra gimp 3.0-1\nextra libmpv 0.39-1 [installed]\n"
+            "core python 3.14-1 [installed]\nextra python-pip 26-1\nextra rust 1.100-1\n"
+            "extra nodejs 26-1\nextra npm 12-1\n")
     EXPLICIT = ("Name            : mpv\nVersion         : 0.39-1\nDescription     : Media player\n\n"
                 "Name            : pipewire\nVersion         : 1.1-1\nDescription     : Audio\n\n"
                 "Name            : kazeni-desktop\nVersion         : 0.11.0-1\nDescription     : Shell\n\n"
@@ -543,6 +545,95 @@ class StoreTests(unittest.TestCase):
         self.addCleanup(install.deleteLater)
         self.assertFalse(install.checkpoint.isEnabled())
         self.assertTrue(install.go.isDefault())
+
+    def test_development_presets_review_offline_and_can_be_cancelled(self):
+        store = self.make_store()
+        store.nav.setCurrentRow(store.nav.count() - 1)
+        self.assertIs(store.pages.currentWidget(), store.development_page)
+        self.assertTrue(store.detail_panel.isHidden())
+        self.assertEqual(store.preset_controls["Python"][1].text(), "Available to install · python-pip")
+
+        seen = []
+
+        def decline(dialog):
+            seen.append(title)
+            self.assertFalse(dialog.go.isDefault())
+            self.assertFalse(dialog.checkpoint.isChecked())
+            labels = [item.text() for item in dialog.findChildren(store_ui.QLabel)]
+            self.assertIn(f"Install {title} tools?", labels)
+            self.assertTrue(dialog.plan.item(0).text().startswith(f"●  {missing}  "))
+            self.assertTrue(dialog.plan.item(1).text().startswith(f"○  {dependency}  "))
+            self.assertTrue(any("Download about 3.0 MiB" in text for text in labels))
+            return store_ui.QDialog.DialogCode.Rejected
+
+        for title, names, missing, dependency in (("Python", ["python", "python-pip"], "python-pip", "python-wheel"),
+                                                 ("Rust", ["rust"], "rust", "llvm"),
+                                                 ("JavaScript", ["nodejs", "npm"], "npm", "node-gyp")):
+            with self.subTest(preset=title):
+                plan = {"packages": [
+                    {"name": missing, "version": "1-1", "repository": "extra", "size": 2 << 20, "requested": True},
+                    {"name": dependency, "version": "1-1", "repository": "extra", "size": 1 << 20, "requested": False},
+                ]}
+                review, _ = store.preset_controls[title]
+                with patch.object(store_ui.ConfirmDialog, "exec", decline):
+                    before = len(self.calls)
+                    review.click()
+                    self.assertFalse(review.isEnabled())
+                    args, finished = self.calls[-1]
+                    self.assertEqual(args, [str(HELPER), "plan", "install", "--", *names])
+                    finished(0, json.dumps(plan), "")
+                    self.assertEqual(len(self.calls), before + 1)
+                self.assertIn("installation cancelled", store.feedback.text())
+                self.assertTrue(review.isEnabled())
+        self.assertEqual(seen, ["Python", "Rust", "JavaScript"])
+        store.nav.setCurrentRow(0)
+        self.assertFalse(store.detail_panel.isHidden())
+
+    def test_preset_approval_uses_the_terminal_and_refreshes_installed_status(self):
+        store = self.make_store()
+        review, status = store.preset_controls["JavaScript"]
+        plan = {"packages": [
+            {"name": name, "version": "1-1", "repository": "extra", "size": 0, "requested": True}
+            for name in ("nodejs", "npm")
+        ]}
+        with (patch.object(store_ui.ConfirmDialog, "exec", return_value=store_ui.QDialog.DialogCode.Accepted),
+              patch.object(store_ui, "installed_session", return_value=True)):
+            for terminal_code, sync, message in (
+                    (1, self.SYNC, "Available to install · nodejs, npm"),
+                    (0, self.SYNC.replace("nodejs 26-1\n", "nodejs 26-1 [installed]\n")
+                                 .replace("npm 12-1\n", "npm 12-1 [installed]\n"), "Installed.")):
+                with self.subTest(terminal_code=terminal_code):
+                    review.click()
+                    self.calls[-1][1](0, json.dumps(plan), "")
+                    args, finished = self.calls[-1]
+                    self.assertEqual(args, [store_ui.FOOT, "--title", "Kazeni Store", "--hold", "--", store_ui.SUDO,
+                                            str(HELPER), "install", "--", "nodejs", "npm"])
+                    self.assertTrue(store.busy)
+                    self.assertTrue(all(not button.isEnabled() for button, _ in store.preset_controls.values()))
+                    with patch.object(self, "SYNC", sync):
+                        finished(terminal_code, "", "")
+                    self.assertFalse(store.busy)
+                    self.assertEqual(status.text(), message)
+                    self.assertEqual(review.isEnabled(), terminal_code != 0)
+
+    def test_preset_requires_local_lists_and_a_successful_plan(self):
+        store = self.make_store(refused="package lists unavailable")
+        review, status = store.preset_controls["Rust"]
+        self.assertFalse(review.isEnabled())
+        self.assertIn("The local lists are missing rust", status.text())
+        store = self.make_store(upgrades="pipewire 1.1-1 -> 1.2-1\n")
+        review, status = store.preset_controls["Rust"]
+        self.assertFalse(review.isEnabled())
+        self.assertIn("waiting system updates", status.text())
+        store = self.make_store()
+        review, _ = store.preset_controls["Rust"]
+        with patch.object(store_ui.ConfirmDialog, "exec") as dialog:
+            review.click()
+            message = "The last change of packages did not finish. Install updates first."
+            self.calls[-1][1](2, json.dumps({"error": message}), "")
+            dialog.assert_not_called()
+        self.assertEqual(store.feedback.text(), message)
+        self.assertTrue(review.isEnabled())
 
     def test_terminal_blocks_actions_until_closed_then_refreshes(self):
         store = self.make_store()

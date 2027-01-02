@@ -354,7 +354,7 @@ Rectangle {
             glyph: "pulse",
             keywords: "accessibility animation motion",
             hiddenInAll: true,
-            run: () => Settings.reduceMotion = !Settings.reduceMotion
+            run: () => Kazeni.setReducedMotion(!Settings.reduceMotion)
         }, {
             category: "Settings",
             title: Volume.muted ? "Unmute" : "Mute",

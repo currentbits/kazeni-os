@@ -1,0 +1,21 @@
+{
+  "manifest": {
+    "format": 1,
+    "id": "kazeni.queue",
+    "kazeni": {
+      "before": "0.62.0",
+      "min": "0.61.0"
+    },
+    "name": "Local job queue",
+    "permissions": [
+      "local-job-counts"
+    ],
+    "publisher": "Kazeni preview",
+    "signer": "kazeni-preview",
+    "version": "2.0.0",
+    "widget": {
+      "kind": "queue-counts"
+    }
+  },
+  "signature": "/5v1tS+CiTBxgtGVYAYTSHRLUuoZO85IJcKv+ecow6MWQ0GK0Q0rAH5zVjC18aL6yjS1CclYZrobLizad/2GCg=="
+}

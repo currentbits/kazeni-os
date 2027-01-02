@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from desktop import system_ui
 except ModuleNotFoundError as exc:
@@ -34,7 +36,7 @@ class RecoveryTests(unittest.TestCase):
         installed.start()
         self.addCleanup(installed.stop)
         self.window = system_ui.Settings()
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.window.nav.setCurrentRow(self.window.page_index("Updates & recovery"))
         self.point = "kazeni-recovery-20261231T164500Z-abcdef01"
 

@@ -399,14 +399,14 @@ Rectangle {
             Layout.fillWidth: true
             text: "Show Kitsu on the desktop"
             checked: Settings.showKitsu
-            onToggled: Settings.showKitsu = !Settings.showKitsu
+            onToggled: Kazeni.setKitsuVisible(!Settings.showKitsu)
         }
 
         KToggle {
             Layout.fillWidth: true
             text: "Reduce motion"
             checked: Settings.reduceMotion
-            onToggled: Settings.reduceMotion = !Settings.reduceMotion
+            onToggled: Kazeni.setReducedMotion(!Settings.reduceMotion)
         }
 
         Rectangle {

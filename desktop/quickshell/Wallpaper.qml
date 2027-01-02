@@ -11,8 +11,8 @@ PanelWindow {
     // The pictures are 3840 pixels wide. Decode only what the screen needs, which saves memory in small guests.
     readonly property size pixels: Qt.size(Math.ceil(modelData.width * modelData.devicePixelRatio),
         Math.ceil(modelData.height * modelData.devicePixelRatio))
-    readonly property string target: Settings.asset(Settings.wallpaper === "Theme"
-        ? Theme.wallpaper : Theme.wallpaperOf(Settings.wallpaper))
+    readonly property string target: Settings.asset(Theme.wallpaperChoice === "Theme"
+        ? Theme.wallpaper : Theme.wallpaperOf(Theme.wallpaperChoice))
 
     screen: modelData
     anchors {

@@ -51,12 +51,14 @@ class OverviewSourceTests(unittest.TestCase):
         app = QApplication.instance() or QApplication(["overview", "-platform", "offscreen"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            shutil.copyfile(SHELL / "desktopProfile.js", root / "desktopProfile.js")
             for name in ("OverviewWorkspaceTools", "KButton", "KText", "Icon"):
                 shutil.copyfile(SHELL / f"{name}.qml", root / f"{name}.qml")
             (root / "Theme.qml").write_text(source("Theme.qml").replace(
                 "import Quickshell\n", "").replace("Singleton {", "QtObject {"))
             singletons = {
-                "Settings": 'property string theme: "Wind"; property bool reduceMotion: true',
+                "Host": "property bool ownerDesktop: true",
+                "Settings": 'property string theme: "Wind"; property var palette: null; property bool reduceMotion: true',
                 "WorkspaceMap": 'function nameFor(id) { return "studio"; }',
                 "WorkspacePreferences": 'property bool writable: true; property string error: "";'
                                         ' function rename(id, name) { return true; }',

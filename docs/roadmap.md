@@ -16,12 +16,12 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 | 3–4 · Runtime and clients | Disposable desktops, fleets, patch review, CLI, HTTP and MCP | Outside isolation audit, broader package policy and end-to-end sessions from T3 Code and Solenta |
 | 5 · CI and Forgejo | Independent Linux and Windows workflows, GitHub Actions import, artifact handling, Forgejo integration and objective checks | Large real projects on Windows and running third-party actions |
 | 6 · Private fleet | Paired browsers, worker links, remote controls and objectives across workers | Real multi-host tailnet, Mac and disconnect trials, then a three-platform matrix |
-| 7–8 · Ecosystem and expansion | Planning and early component work | Signed extension lifecycle, native mobile client, ARM64 qualification and managed-service portability |
+| 7–8 · Ecosystem and expansion | Signed queue widget preview | Independent publishers, native mobile client, ARM64 qualification and managed-service portability |
 | 9 · Studio | Native and browser development previews including team objectives | Complete the Forgejo issue-to-review journey using public interfaces |
 
 ## Plan for the next releases
 
-**[0.60.0](#060--compute-pool-preview) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals and their order can change after trials.
+**[0.61.0](#061--customisation-and-extensions) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals and their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -208,9 +208,13 @@ Mission Control and the project MCP connection use the same request ID. A pendin
 
 ### 0.61 · Customisation and extensions
 
-**Proposed.** Add a theme gallery with previews, a graphical theme editor, settings export and import, a configurable bar and optional widgets. Offer translated interfaces with a language picker, community themes and extensions, and optional development presets for Python, Rust and JavaScript. Keep large optional apps in setup or the Store.
+**Published as source code.** The [theme gallery and bar editor](settings.md#desktop-profiles) offer a timed preview. A desktop profile can move shell colours, a bundled wallpaper, Kitsu, motion, bar order and dock layout between accounts. Sharing custom keys and applying them are separate choices. The gallery, profile and extension controls have an English and Dutch pilot.
 
-**Trial.** Recreate a desktop on a second account without copying secrets. Use a plugin manager to inspect permissions and version compatibility, reject an incompatible or overprivileged update, and remove a signed test plugin without breaking the shell.
+The first [signed widget](extensions.md) shows local job counts with your permission. You can inspect example updates offline, refuse extra permissions, roll back and remove the widget. The [Store](store.md#development-presets) previews optional Python, Rust and JavaScript tool selections.
+
+**[0.61.0 trials](reliability.md#061-desktop-trials).** We checked profile transfer and undo across two accounts and a reboot, refused a widget update requesting clipboard access and rolled back a compatible update. Ten isolated desktops and three paired trials passed under a 16 GiB limit.
+
+**Still open.** Independent publishers, a marketplace, general extension programming interfaces and translations across the full desktop are outside this preview. Hardware measurements and the two-machine compute pool trial remain open.
 
 ## 0.51 development preview
 

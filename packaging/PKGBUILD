@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.60.0
+pkgver=0.61.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'
@@ -91,6 +91,9 @@ package_kazeni-desktop() {
     install -m644 -t "$pkgdir/usr/local/bin" "$tree"/desktop/kazeni-{window-capture,screenshot-review,screenshot-scroll,screenshot-clipboard,application-audio,camera,dictation-target}.py
     install -m755 -t "$pkgdir/usr/local/bin" "$tree/desktop/kazeni-web-apps"
     install -m644 -t "$share" "$tree"/desktop/{web_apps,web_apps_ui}.py
+    install -m644 -t "$share" "$tree"/desktop/{desktop_profile,profile_ui,profile_transaction,desktop_i18n,theme_gallery}.py
+    install -m644 -t "$share" "$tree"/desktop/{extension,extension_ui,extension_feed}.py
+    install -Dm644 -t "$share/extensions" "$tree"/desktop/extensions/{*.pem,*.kazeni-widget}
     install -dm750 "$pkgdir/etc/sudoers.d"
     install -m440 "$tree/desktop/kazeni-region.sudoers" "$pkgdir/etc/sudoers.d/kazeni-region"
     install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$tree/desktop/session/kazeni-region-repair.service"

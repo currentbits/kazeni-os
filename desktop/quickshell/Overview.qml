@@ -50,7 +50,7 @@ FocusScope {
                 return i;
         return -1;
     }
-    readonly property string wallpaper: Settings.asset(Settings.wallpaper === "Theme" ? Theme.wallpaper : Theme.wallpaperOf(Settings.wallpaper))
+    readonly property string wallpaper: Settings.asset(Theme.wallpaperChoice === "Theme" ? Theme.wallpaper : Theme.wallpaperOf(Theme.wallpaperChoice))
 
     Component.onCompleted: {
         selectFocusedWorkspace();

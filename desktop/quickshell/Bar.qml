@@ -5,8 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Services.UPower
 
-// Slim dark top bar: K launcher mark, workspaces and focused window on the
-// left, clock in the centre, Kitsu and system controls on the right.
+// Keep the launcher, workspaces and system controls outside the optional group.
 PanelWindow {
     id: bar
 
@@ -47,6 +46,7 @@ PanelWindow {
 
     SystemClock {
         id: clock
+        enabled: widgets.shown.includes("clock")
         precision: SystemClock.Minutes
     }
 
@@ -63,7 +63,7 @@ PanelWindow {
         id: leftSide
         anchors.left: parent.left
         anchors.leftMargin: 8
-        anchors.right: clockButton.left
+        anchors.right: widgets.shown.length ? widgets.left : rightSide.left
         anchors.rightMargin: 4
         clip: true
         anchors.top: parent.top
@@ -83,6 +83,7 @@ PanelWindow {
         }
 
         Workspaces {
+            id: workspaces
             Layout.leftMargin: 6
             Layout.fillHeight: true
             Layout.maximumWidth: Math.max(0, leftSide.width - launcher.width - 6)
@@ -109,26 +110,114 @@ PanelWindow {
         }
     }
 
-    BarButton {
-        id: clockButton
-        x: Math.max(46, Math.min(Math.round((parent.width - width) / 2), rightSide.x - width - 4))
+    Row {
+        id: widgets
+
+        // Reserve room for the launcher and workspace strip before fitting widgets.
+        readonly property real start: leftSide.anchors.leftMargin + launcher.implicitWidth + 14
+            + Math.min(workspaces.implicitWidth, workspaces.cellWidth * 2)
+        readonly property real end: rightSide.x - 4
+        readonly property var shown: {
+            let available = end - start;
+            const items = [];
+            for (const key of Theme.barItems) {
+                if ((key === "load" && !BarData.loadAllowed)
+                    || (key === "queue" && (!BarData.queueAllowed || !BarData.queue)))
+                    continue;
+                const needed = slotWidth(key) + (items.length ? spacing : 0);
+                if (needed > available)
+                    break;
+                items.push(key);
+                available -= needed;
+            }
+            return items;
+        }
+
+        function slotWidth(key) {
+            if (key === "clock")
+                return bar.compact ? 56 : 146;
+            return key === "load" ? 84 : 106;
+        }
+
+        function displayCount(value) {
+            return value > 99 ? "99+" : String(value);
+        }
+
+        x: Math.max(start, Math.min(Math.round((parent.width - width) / 2), end - width))
         anchors.verticalCenter: parent.verticalCenter
-        label: "Calendar, " + Qt.formatDateTime(clock.date, "dddd d MMMM, HH:mm")
-        onClicked: Kazeni.toggle("calendar", bar.screenName)
+        height: Theme.barHeight - 8
+        spacing: 4
+
+        Repeater {
+            model: widgets.shown
+
+            Loader {
+                required property string modelData
+                objectName: "bar-" + modelData
+                width: widgets.slotWidth(modelData)
+                height: widgets.height
+                sourceComponent: modelData === "clock" ? clockWidget : modelData === "load" ? loadWidget : queueWidget
+            }
+        }
+    }
+
+    Component {
+        id: clockWidget
+
+        BarButton {
+            label: "Calendar, " + Qt.formatDateTime(clock.date, "dddd d MMMM, HH:mm")
+            onClicked: Kazeni.toggle("calendar", bar.screenName)
+
+            KText {
+                visible: !bar.compact
+                width: Math.min(implicitWidth, 85)
+                elide: Text.ElideRight
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.muted
+                text: Qt.formatDateTime(clock.date, "ddd d MMM")
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                color: Kazeni.panel === "calendar" ? Theme.accent : Theme.text
+                font.family: Theme.mono
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                text: Qt.formatDateTime(clock.date, "HH:mm")
+            }
+        }
+    }
+
+    Component {
+        id: loadWidget
 
         KText {
-            visible: !bar.compact
-            anchors.verticalCenter: parent.verticalCenter
-            color: Theme.muted
-            text: Qt.formatDateTime(clock.date, "ddd d MMM")
-        }
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
-            color: Kazeni.panel === "calendar" ? Theme.accent : Theme.text
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
             font.family: Theme.mono
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-            text: Qt.formatDateTime(clock.date, "HH:mm")
+            font.pixelSize: 12
+            color: Theme.muted
+            text: "Load " + (BarData.load || "—")
+            Accessible.name: BarData.load ? "One-minute system load, " + BarData.load : "System load unavailable"
+        }
+    }
+
+    Component {
+        id: queueWidget
+
+        Item {
+            Accessible.role: Accessible.StaticText
+            Accessible.name: BarData.queue
+                ? "Local jobs: " + BarData.queue.running + " running, " + BarData.queue.queued + " queued" : ""
+
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+
+                Icon { name: "play"; size: 14; color: Theme.mint; anchors.verticalCenter: parent.verticalCenter }
+                KText { text: widgets.displayCount(BarData.queue?.running ?? 0); font.pixelSize: 12 }
+                Icon { name: "clock"; size: 14; anchors.verticalCenter: parent.verticalCenter }
+                KText { text: widgets.displayCount(BarData.queue?.queued ?? 0); font.pixelSize: 12 }
+            }
         }
     }
 
@@ -164,8 +253,9 @@ PanelWindow {
 
         Repeater {
             model: !AgentDesktop.ready || Kazeni.presenting ? []
-                : bar.width >= 620 ? AgentDesktop.indicators
-                : AgentDesktop.indicators.filter(item => item.key === "approvals" && AgentDesktop.sample.approvals > 0)
+                : AgentDesktop.indicators.filter(item => item.key === "approvals"
+                    ? bar.width >= 620 || AgentDesktop.sample.approvals > 0
+                    : bar.width >= 620 && ["failed", "slots"].includes(item.key))
             BarButton {
                 required property var modelData
                 readonly property int count: Math.min(AgentDesktop.sample?.[modelData.key] ?? 0, 2147483647)
@@ -181,6 +271,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 KText {
+                    visible: bar.width >= 400
                     text: count > 99 ? "99+" : String(count)
                     color: count > 0 ? Theme.text : Theme.muted
                     font.pixelSize: 12

@@ -8,6 +8,28 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.61.0 development image, 1 January 2027
+
+We built the x86-64 image from `2841398` with the Arch archive of 10 December 2026. Its 2,139,193,344 bytes have SHA-256 `a8b0945fe01328c47c69ffbf69d029d8f845b9ba895f7ca472abbe9871dbf8ed`. The image and package source used private test keys. We verified the signed checksum list, both file hashes, the 658-package [manifest](../iso/manifest.x86_64) and the staged repository inventory. The release check covered the source, Git history and 102,860 files on the image. The licence inventory still lists iana-etc and licenses without licence declarations.
+
+Fakeroot reported payload errors during the build. We compared 773 entries in the four shared packages with the signed repository and 49 live package entries with the packaging rules and offline inputs. All matched, including contents, link targets, file types, ownership and permission bits. The comparisons exclude package metadata and signatures.
+
+The Adaptec download returned HTTP 429. The builder checked the archive, licence and firmware hashes from the fallback source RPM. The optional wd719x and Renesas files were absent. Glycin reported that Bubblewrap was unavailable in the build container.
+
+The live image booted under UEFI in QEMU. We captured the desktop, launcher, theme and tiling changes. The session logged startup warnings about UPower, portal registration and the UDisks2 volume monitor. We have no physical hardware results.
+
+We also tested the signed update on an encrypted 0.60.0 installation. Declining left the system unchanged. Accepting installed 0.61.0 and made a complete checkpoint. After reboot we checked the kernel files and new desktop helpers, edited a document and booted the checkpoint. The original 0.60.0 package set returned. The latest document, locale and console keyboard settings survived.
+
+A fresh encrypted installation booted Linux 7.3.7-arch1-1, connected over wired networking and created a complete recovery checkpoint. During the [deliberate overrun](desktop-pressure.md#061-overrun), the kernel stopped the oversized worker and the desktop remained usable.
+
+Windows Server 2022 built and ran a C# program, streamed its log and exported the executable. The dependent Linux job ran in a clean checkout. Both guests shut down and the host checkout stayed unchanged.
+
+Mission Control completed a live session. In the [compute pool](compute-pool.md) rehearsal, two registered peers on one host used real coding VMs and scripted inference. After an acceptance reply was dropped, replaying the request produced a single worker claim and one VM boot. We checked the patch and cleanup, cancelled a second worker task and confirmed local execution after a slot became available. Both checkouts and indexes stayed clean. The separate Linux host and T3 Code trial remains open.
+
+On the rebuilt image, [transferring a profile between two accounts](reliability.md#transfer-between-two-accounts) preserved the option to undo after reboot. We also verified [ten isolated coding desktops and three paired trials](reliability.md#061-desktop-trials) under a 16 GiB limit on 2 January.
+
+The earlier trial image from `818feea` had SHA-256 `171a51554ad04b6eb7d1ee93a68089f7829a0418a66b38f8cb519a1b04405a05`. Signing in again restored the imported appearance but hid the undo point. The saved file still contained both layouts. The rebuilt shell reads the nested bar lists from the JSON file before validating undo history. On the earlier image, one ten-desktop trial stopped at the third desktop after a long wait for CPU capacity. A full repeat passed.
+
 ## 0.60.0 development image, 1 January 2027
 
 We built the x86-64 image from `81c5469` with the Arch archive of 10 December 2026. Its 2,139,148,288 bytes have SHA-256 `9f7a4776e7992b73cabec044e047ebef4fa5c1e6774f4b09075922b9e61764c5`. The image and package source used private test keys. We verified the signed checksum list, both file hashes, the 658-package [manifest](../iso/manifest.x86_64) and the staged repository inventory. The release check covered the source, Git history and 102,846 files on the image. The licence inventory still lists iana-etc and licenses without licence declarations.

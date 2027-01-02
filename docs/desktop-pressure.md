@@ -96,6 +96,24 @@ hold cleared after about 36 seconds and the ordinary memory hold after
 about 236 seconds. The temporary directory still had less than 4 GiB free,
 so the disk check remained in force.
 
+### 0.61 overrun
+
+On an encrypted [0.61.0 installation](image-history.md#0610-development-image-1-january-2027)
+in a 3 GiB QEMU guest, the desktop had 723 MiB of compressed swap. The
+1,800 MiB random write exceeded the worker's 1,280 MiB memory and 256 MiB
+swap limits. The kernel identified the worker's cgroup and killed that
+worker. The controller, Hyprland and Quickshell stayed up. No system
+service failed.
+
+All 24 characters appeared. Typing took 43.46 ms at the median and
+63.41 ms at p95. The slowest of five launcher openings took 898.59 ms
+and the slowest of five workspace changes took 138.42 ms. After the worker
+exited we sampled every four seconds. The severe hold cleared after about
+36 seconds and the ordinary memory hold after about 252 seconds. The
+separate disk check still applied to the small temporary filesystem.
+This trial measures a disposable worker inside a VM. A physical 16 GB
+desktop under sustained load remains untested.
+
 ## Test the scheduler in a dedicated scope
 
 On a Linux host with cgroup v2 and a systemd user manager, run this from the source checkout.

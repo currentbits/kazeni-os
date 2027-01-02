@@ -9,7 +9,7 @@ import sys
 import time
 import uuid
 
-from PySide6.QtCore import QIODevice, QProcess, QProcessEnvironment, QSaveFile, QSize, QTimer, Qt
+from PySide6.QtCore import QIODevice, QProcess, QProcessEnvironment, QSaveFile, QSize, QTimer, Qt, Slot
 from PySide6.QtGui import QFontDatabase, QIcon, QPainter, QPixmap
 from PySide6.QtNetwork import QLocalSocket
 from PySide6.QtSvg import QSvgRenderer
@@ -29,6 +29,10 @@ from printing_settings import PrintersPage  # noqa: E402
 from default_apps import DefaultAppsPage  # noqa: E402
 from power_settings import PowerPage  # noqa: E402
 from display_settings import DisplayArrangement, match_profile, mirror_sources, topology  # noqa: E402
+from profile_ui import ProfileControls  # noqa: E402
+from desktop_i18n import tr  # noqa: E402
+from theme_gallery import Gallery, language_card  # noqa: E402
+from extension_ui import ExtensionsPage  # noqa: E402
 import user_settings  # noqa: E402
 
 STYLE = Path(__file__).with_name("kazeni.qss").read_text().replace(
@@ -71,6 +75,7 @@ ICONS = {
     "Audio": "M3 9h4l5-4v14l-5-4H3z M16 9q3 3 0 6 M19 6q6 6 0 12",
     "Display": "M2 4h20v13H2z M12 17v4 M8 21h8",
     "Power": "M12 2v10 M6 6a9 9 0 1 0 12 0",
+    "Extensions": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 17h8 M18 13v8",
     "Shortcuts": "M3 6h18v12H3z M6 9h2 M10 9h2 M14 9h2 M18 9h.1 M6 12h.1 M9 12h6 M18 12h.1 M7 15h10",
     "Keyboard & pointer": "M12 3a6 6 0 0 0-6 6v6a6 6 0 0 0 12 0V9a6 6 0 0 0-6-6 M12 3v7 M6 10h12",
     "Startup apps": "M5 3l14 9-14 9z",
@@ -83,6 +88,8 @@ ICONS = {
 
 
 def category_icon(name):
+    if name == tr("Extensions"):
+        name = "Extensions"
     result = QIcon()
     for mode, color in ((QIcon.Normal, "#acb8b8"), (QIcon.Selected, "#ffb17a")):
         data = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
@@ -265,7 +272,17 @@ def label(value, name="detail"):
     return widget
 
 
-class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages, QWidget):
+class SettingsQuery(QProcess):
+    @Slot()
+    def discard(self):
+        # A QProcess can emit finished during destruction, after its widgets are gone.
+        self.blockSignals(True)
+        if self.state() != QProcess.ProcessState.NotRunning:
+            self.kill()
+            self.waitForFinished(1000)
+
+
+class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, ExtensionsPage, UserPages, QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Kazeni · System settings")
@@ -315,6 +332,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
         self.build_firewall()
         self.build_printers()
         self.build_power()
+        self.build_extensions()
         self.build_appearance()
         self.build_region()
         self.build_hardware()
@@ -335,7 +353,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
         page.addWidget(label(title, "title"))
         page.addWidget(label(detail))
         self.pages.addWidget(scroll)
-        self.nav.addItem(QListWidgetItem(category_icon(name), name))
+        self.nav.addItem(QListWidgetItem(category_icon(name), tr(name)))
         self.refreshers.append(refresher)
         return page
 
@@ -367,7 +385,8 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
         self.feedback.setText("" if started else f"Could not launch {Path(args[0]).name}.")
 
     def query(self, args, callback, timeout=6000):
-        proc = QProcess(self)
+        proc = SettingsQuery(self)
+        self.destroyed.connect(proc.discard)
         env = QProcessEnvironment.systemEnvironment()
         # Qt can prepend a locale warning to IPC output under plain C.
         env.insert("LC_ALL", "C.UTF-8")
@@ -1043,7 +1062,8 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
         page = self.page("Appearance", "Appearance",
                          "Make the desktop yours. Choices apply across sign-ins.",
                          self.refresh_appearance)
-        card = self.card(page, "Theme and wallpaper")
+        card = self.card(page, tr("Theme and wallpaper"))
+        self.gallery = self.button(card, tr("Theme gallery and bar…"), self.open_gallery)
         self.theme = QComboBox()
         self.theme.setAccessibleName("Theme")
         self.theme.addItems(THEMES)
@@ -1078,6 +1098,8 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
         self.reduce_motion = QCheckBox("Reduce shell motion")
         controls.addWidget(self.show_kitsu)
         controls.addWidget(self.reduce_motion)
+        self.profiles = ProfileControls(self, page, ASSETS)
+        language_card(self, page)
         privacy = self.card(page, "Clipboard history")
         privacy.addWidget(label("Super+Shift+V opens recent copies. History stays in memory for this sign-in. "
                                 "Apps may copy sensitive information without marking it private."))
@@ -1091,7 +1113,7 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
                                             lambda: self.set_preference("defaults", "true"))
         self.appearance_controls = (
             self.theme, self.wallpaper, self.show_kitsu, self.reduce_motion, self.appearance_reset, *self.previews.values(),
-            self.clipboard_images, self.clear_on_lock,
+            self.clipboard_images, self.clear_on_lock, self.gallery, *self.profiles.buttons,
         )
         self.theme.activated.connect(lambda _: self.set_preference("theme", self.theme.currentText()))
         self.wallpaper.activated.connect(lambda _: self.set_preference("wallpaper", self.wallpaper.currentData()))
@@ -1105,13 +1127,29 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
     def refresh_appearance(self):
         self.appearance_request("desktopPreferences")
 
+    def open_gallery(self):
+        current = self.profiles.current
+        if not current or "bar" not in current:
+            return
+        gallery = Gallery(self, ASSETS, SHELL, current)
+        gallery.exec()
+        gallery.deleteLater()
+        self.refresh_appearance()
+
+    def change_extension(self, action, *args, **kwargs):
+        super().change_extension(action, *args, **kwargs)
+        self.query([*SHELL, "refreshQueueWidget"], lambda *_: None)
+
     def set_preference(self, key, value):
         self.appearance_request("setDesktopPreference", key, value)
 
-    def appearance_request(self, *args):
+    def appearance_request(self, *args, refreshed=None):
         if self.appearance_busy:
             return
         self.appearance_busy = True
+        applying = args[0] == "applyDesktopProfile"
+        if applying:
+            self.feedback.clear()
         focused = self.focusWidget()
         page = self.pages.currentWidget()
         for control in self.appearance_controls:
@@ -1127,6 +1165,11 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
                         or type(data.get("reduceMotion")) is not bool):
                     raise ValueError
             except ValueError:
+                if applying:
+                    if not self.profiles.apply_response(False, None, args):
+                        self.feedback.setText(tr("Could not confirm the change. Review the current appearance and try again."))
+                    self.refresh_appearance()
+                    return
                 self.appearance_status.setText("Could not read the desktop shell’s preferences.")
                 return
             self.theme.setCurrentText(data["theme"])
@@ -1143,8 +1186,19 @@ class Settings(FirewallPage, PrintersPage, DefaultAppsPage, PowerPage, UserPages
                 # The running shell may predate an update until the next sign-in.
                 control.setEnabled(type(data.get(key)) is bool)
                 control.setChecked(data.get(key) is True)
+            handled = applying and self.profiles.apply_response(True, data, args)
+            self.profiles.refresh(data)
+            self.gallery.setEnabled(bool(self.profiles.current and "bar" in self.profiles.current))
+            if applying and not handled:
+                if self.profiles.current == json.loads(args[2]):
+                    self.feedback.setText({"import": tr("Desktop profile applied."), "undo": tr("Import undone."),
+                                           "edit": tr("Shell colours updated.")}[args[3]])
+                else:
+                    self.feedback.setText(tr("The desktop returned different settings. Review the current appearance."))
             if focused in self.appearance_controls and self.pages.currentWidget() is page:
                 focused.setFocus(Qt.FocusReason.OtherFocusReason)
+            if refreshed is not None:
+                refreshed()
 
         self.query([*SHELL, *args], received)
 
@@ -1928,7 +1982,7 @@ def main():
     window = Settings()
     # The launcher and the bar name a page. An unknown name opens the first one.
     wanted = " ".join(sys.argv[1:])
-    for item in window.nav.findItems("Updates & recovery" if wanted == "updates" else wanted, Qt.MatchFlag.MatchFixedString):
+    for item in window.nav.findItems("Updates & recovery" if wanted == "updates" else tr(wanted), Qt.MatchFlag.MatchFixedString):
         window.nav.setCurrentItem(item)
     window.show()
     return app.exec()

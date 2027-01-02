@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from desktop.session import login
     from PySide6.QtGui import QKeyEvent
@@ -36,7 +38,7 @@ class TestLogin(unittest.TestCase):
         self.addCleanup(self.server.close)
         self.assertTrue(self.server.listen(temp.name + "/socket"))
         self.window = login.Greeter("tester", Path(__file__).resolve().parents[1] / "design/assets")
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.window.resize(1280, 800)
         self.window.show()
         self.started = []
@@ -155,7 +157,7 @@ class TestLogin(unittest.TestCase):
         self.window.close()
         self.window = login.Greeter("tester", Path(__file__).resolve().parents[1] / "design/assets",
                                     ["English (US)", "Russian"])
-        self.addCleanup(self.window.close)
+        self.addCleanup(close_window, self.window)
         self.window.resize(1280, 800)
         self.window.show()
         self.app.processEvents()

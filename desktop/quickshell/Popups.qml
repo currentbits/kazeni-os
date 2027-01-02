@@ -22,7 +22,7 @@ PanelWindow {
             NumberAnimation {
                 target: popup
                 property: "opacity"
-                from: Settings.reduceMotion ? 1 : 0
+                from: Theme.reduceMotion ? 1 : 0
                 to: 1
                 duration: Theme.anim * 0.8
                 easing.type: Easing.OutQuad
@@ -30,7 +30,7 @@ PanelWindow {
             NumberAnimation {
                 target: offset
                 property: "y"
-                from: Settings.reduceMotion ? 0 : -7
+                from: Theme.reduceMotion ? 0 : -7
                 to: 0
                 duration: Theme.anim
                 easing.type: Easing.OutCubic

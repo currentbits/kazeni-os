@@ -14,6 +14,8 @@ import unittest
 from xml.etree import ElementTree
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 ROOT = Path(__file__).resolve().parents[1]
 
 try:
@@ -83,7 +85,7 @@ class AppsPage(unittest.TestCase):
 
     def window(self, **options):
         window = setup_ui.SetupWindow(True, **options)
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         if window.page != "apps":
             window.next.click()
         self.assertEqual(window.page, "apps")
@@ -110,7 +112,7 @@ class AppsPage(unittest.TestCase):
 
     def first_start(self):
         window = setup_ui.SetupWindow(True)
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         app = self.app
         # Apply the production styles to this window and its children. The shared
         # QApplication can still hold thousands of widgets from other UI tests.
@@ -433,7 +435,7 @@ class AppsPage(unittest.TestCase):
 
     def test_skipping_the_whole_setup_also_answers_the_offer(self):
         window = setup_ui.SetupWindow(True)
-        self.addCleanup(window.close)
+        self.addCleanup(close_window, window)
         window.back.click()
         self.assertTrue((self.state / "apps-offered").is_file())
 

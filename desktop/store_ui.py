@@ -170,6 +170,12 @@ CATALOG = [
 ]
 CATEGORIES = ["All", *dict.fromkeys(entry[2] for entry in CATALOG)]
 CATALOG_CATEGORY = {entry[0]: entry[2] for entry in CATALOG}
+DEVELOPMENT_PRESETS = {
+    "Python": (("python", "python-pip"), "Python interpreter and pip"),
+    "Rust": (("rust",), "Rust compiler, Cargo and rustfmt"),
+    "JavaScript": (("nodejs", "npm"), "Node.js runtime and npm"),
+}
+PAGES = ("Discover", "Search", "Installed", "Updates", "Development")
 NAME = re.compile(r"[a-z0-9@_+][a-z0-9@._+-]{0,127}")
 WORD = re.compile(r"[A-Za-z0-9@._+-]{1,64}")
 
@@ -1097,7 +1103,7 @@ class ScreenshotViewer(QDialog):
 
 
 class ConfirmDialog(QDialog):
-    def __init__(self, parent, action, packages, can_checkpoint):
+    def __init__(self, parent, action, packages, can_checkpoint, preset=None):
         super().__init__(parent)
         removing = action == "remove"
         requested = [item["name"] for item in packages if item.get("requested")]
@@ -1107,8 +1113,8 @@ class ConfirmDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(12)
-        layout.addWidget(label(
-            f"{'Remove' if removing else 'Install'} {', '.join(requested) or 'packages'}?", "heading"))
+        target = f"{preset} tools" if preset else ", ".join(requested) or "packages"
+        layout.addWidget(label(f"{'Remove' if removing else 'Install'} {target}?", "heading"))
         total = human_size(sum(item.get("size", 0) for item in packages))
         if removing:
             summary = (f"{len(packages)} package{'s' if len(packages) != 1 else ''} will be removed, "
@@ -1130,6 +1136,8 @@ class ConfirmDialog(QDialog):
             self.plan.addItem(f"{marker}  {item['name']}  {item['version']}  ·  {human_size(item['size'])}")
         self.plan.setMaximumHeight(min(220, 34 * len(packages) + 16))
         layout.addWidget(self.plan)
+        if preset:
+            layout.addWidget(label("●  Preset package     ○  Dependency", "muted"))
         self.checkpoint = QCheckBox("Create a bootable recovery checkpoint first")
         self.checkpoint.setEnabled(can_checkpoint)
         self.checkpoint.setChecked(can_checkpoint and removing)
@@ -1137,7 +1145,8 @@ class ConfirmDialog(QDialog):
         layout.addWidget(self.checkpoint)
         layout.addWidget(label(
             "Terminal opens next. Enter your password, review pacman’s list and confirm once more. "
-            "Nothing changes until you do.", "muted"))
+            + ("Answer n in Terminal to cancel package changes." if preset else "Nothing changes until you do."),
+            "muted"))
         buttons = QHBoxLayout()
         buttons.addStretch()
         cancel = QPushButton("Cancel")
@@ -1148,9 +1157,9 @@ class ConfirmDialog(QDialog):
         buttons.addWidget(cancel)
         buttons.addWidget(self.go)
         layout.addLayout(buttons)
-        # Removal starts on Cancel so Enter alone never begins it.
-        (cancel if removing else self.go).setDefault(True)
-        (cancel if removing else self.go).setFocus()
+        default = cancel if removing or preset else self.go
+        default.setDefault(True)
+        default.setFocus()
 
 
 class Store(QWidget):
@@ -1186,7 +1195,7 @@ class Store(QWidget):
         self.nav.setObjectName("nav")
         self.nav.setAccessibleName("Store sections")
         self.nav.setFixedWidth(176)
-        for index, name in enumerate(("Discover", "Search", "Installed", "Updates"), 1):
+        for index, name in enumerate(PAGES, 1):
             item = QListWidgetItem(name)
             item.setToolTip(f"Ctrl+{index}")
             self.nav.addItem(item)
@@ -1209,6 +1218,7 @@ class Store(QWidget):
         self.build_search()
         self.build_installed()
         self.build_updates()
+        self.build_development()
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
         self.search_timer.timeout.connect(self.run_search)
@@ -1343,6 +1353,42 @@ class Store(QWidget):
         page.addWidget(card)
         page.addStretch()
 
+    def build_development(self):
+        page = self.page("Development presets",
+                         "Review works offline. Packages outside the local cache need a connection to the package source.")
+        self.development_page = page.parentWidget()
+        scroller = QScrollArea()
+        scroller.setWidgetResizable(True)
+        body = QWidget()
+        cards = QVBoxLayout(body)
+        cards.setContentsMargins(0, 0, 4, 0)
+        cards.setSpacing(10)
+        self.preset_controls = {}
+        for title, (names, description) in DEVELOPMENT_PRESETS.items():
+            card = QFrame()
+            card.setObjectName("card")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(18, 12, 18, 12)
+            details = QVBoxLayout()
+            details.setSpacing(3)
+            details.addWidget(label(title, "heading"))
+            details.addWidget(label(description))
+            details.addWidget(label(", ".join(names), "mono"))
+            status = label("Reading local package lists…", "muted")
+            details.addWidget(status)
+            row.addLayout(details, 1)
+            review = QPushButton("Review…")
+            review.setAccessibleName(f"Review {title} development preset")
+            review.setEnabled(False)
+            review.clicked.connect(lambda checked=False, title=title, names=names:
+                                   self.plan_transaction("install", names, preset=title))
+            row.addWidget(review)
+            self.preset_controls[title] = review, status
+            cards.addWidget(card)
+        cards.addStretch()
+        scroller.setWidget(body)
+        page.addWidget(scroller, 1)
+
     def build_detail(self):
         panel = QFrame()
         panel.setObjectName("card")
@@ -1408,7 +1454,7 @@ class Store(QWidget):
         return panel
 
     def shortcuts(self):
-        for index in range(4):
+        for index in range(self.nav.count()):
             QShortcut(QKeySequence(f"Ctrl+{index + 1}"), self,
                       lambda index=index: self.nav.setCurrentRow(index))
         QShortcut(QKeySequence.StandardKey.Find, self, self.focus_search)
@@ -1467,6 +1513,7 @@ class Store(QWidget):
             "root": ["/usr/bin/findmnt", "-nro", "FSTYPE,FSROOT", "--mountpoint", "/"],
         }
         self.loading = {name: None for name in jobs}
+        self.fill_development()
         for name, args in jobs.items():
             self.query(args, lambda code, out, err, name=name: self.loaded_part(name, code, out, err))
 
@@ -1561,6 +1608,7 @@ class Store(QWidget):
         self.fill_results()
         self.fill_installed()
         self.fill_updates()
+        self.fill_development()
         if self.pages.currentIndex() == 3:
             self.show_package(None)
 
@@ -1643,6 +1691,26 @@ class Store(QWidget):
         self.update_button.setEnabled(not self.busy and self.main_root)
         self.update_button.setToolTip("" if self.main_root else "Boot the main Kazeni system to install updates.")
 
+    def fill_development(self):
+        for title, (names, _) in DEVELOPMENT_PRESETS.items():
+            review, status = self.preset_controls[title]
+            available = False
+            if self.loading or not self.loaded:
+                message = "Reading local package lists…"
+            elif unavailable := [name for name in names if name not in self.repo]:
+                message = f"The local lists are missing {', '.join(unavailable)}. See Updates."
+            elif not (missing := [name for name in names if not self.describe(name)["installed"]]):
+                message = "Installed."
+            elif self.upgrades:
+                message = "Install the waiting system updates first."
+            elif self.helper is None:
+                message = "The Store helper is missing."
+            else:
+                message = f"Available to install · {', '.join(missing)}"
+                available = True
+            status.setText(message)
+            review.setEnabled(available and not self.busy)
+
     def run_search(self):
         self.search_timer.stop()
         text = self.search.text().strip()
@@ -1685,6 +1753,7 @@ class Store(QWidget):
 
     def select_page(self, index):
         self.pages.setCurrentIndex(index)
+        self.detail_panel.setVisible(self.pages.currentWidget() is not self.development_page)
         widget = self.current_list()
         if widget is not None and widget.currentItem() is None and widget.count():
             widget.setCurrentRow(0)
@@ -1793,9 +1862,14 @@ class Store(QWidget):
         package = self.selected
         if not package or not self.action.isEnabled() or self.busy:
             return
-        action = package["action"]
-        name = package["name"]
-        self.feedback.setText(f"Checking what {'installing' if action == 'install' else 'removing'} {name} involves…")
+        self.plan_transaction(package["action"], (package["name"],))
+
+    def plan_transaction(self, action, names, preset=None):
+        if self.busy or self.helper is None:
+            return
+        target = f"{preset} tools" if preset else names[0]
+        verb = "installing" if action == "install" else "removing"
+        self.feedback.setText(f"Checking what {verb} {target} involves…")
         self.set_busy(True)
 
         def planned(code, out, err):
@@ -1804,27 +1878,32 @@ class Store(QWidget):
                 result = json.loads(out.strip().splitlines()[-1]) if out.strip() else {}
             except ValueError:
                 result = {}
-            if "error" in result or code != 0:
+            if not isinstance(result, dict):
+                result = {}
+            packages = result.get("packages")
+            if code != 0 or "error" in result or not isinstance(packages, list):
                 self.feedback.setText(result.get("error") or err or "The store helper could not plan this change.")
                 return
-            packages = result.get("packages", [])
             if not packages:
-                self.feedback.setText(f"{name} is already installed.")
                 self.refresh()
+                self.feedback.setText(f"{target} {'are' if preset else 'is'} already installed.")
                 return
             self.feedback.clear()
-            self.confirm(action, name, packages)
+            self.confirm(action, names, packages, preset)
 
-        self.query([str(self.helper_path), "plan", action, "--", name], planned, 30000)
+        self.query([str(self.helper_path), "plan", action, "--", *names], planned, 30000)
 
-    def confirm(self, action, name, packages):
-        dialog = ConfirmDialog(self, action, packages, self.main_root)
+    def confirm(self, action, names, packages, preset=None):
+        dialog = ConfirmDialog(self, action, packages, self.main_root, preset)
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         checkpoint = dialog.checkpoint.isChecked()
         dialog.deleteLater()
         if accepted and installed_session():
-            self.run_terminal(action_command(action, [name], checkpoint, self.helper_path),
-                              f"{'Installing' if action == 'install' else 'Removing'} {name}")
+            target = f"{preset} tools" if preset else names[0]
+            self.run_terminal(action_command(action, names, checkpoint, self.helper_path),
+                              f"{'Installing' if action == 'install' else 'Removing'} {target}")
+        elif preset and not accepted:
+            self.feedback.setText(f"{preset} installation cancelled.")
 
     def open_apps(self):
         # The page has its own window and plans its own transaction, so the Store reloads when you come back.
@@ -1861,6 +1940,7 @@ class Store(QWidget):
         self.busy = busy
         self.update_button.setEnabled(not busy and self.main_root)
         self.add_apps.setEnabled(not busy)
+        self.fill_development()
         if self.selected:
             self.update_action(self.selected)
 

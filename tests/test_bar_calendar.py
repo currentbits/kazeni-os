@@ -25,6 +25,7 @@ class BarCalendarTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             shutil.copyfile(SHELL / "notificationRules.js", root / "notificationRules.js")
+            shutil.copyfile(SHELL / "desktopProfile.js", root / "desktopProfile.js")
             for name in ("KButton", "KText", "Icon"):
                 shutil.copyfile(SHELL / f"{name}.qml", root / f"{name}.qml")
             for name in ("Theme", "CalendarPanel"):
@@ -40,7 +41,7 @@ class BarCalendarTests(unittest.TestCase):
             )
             (root / "Settings.qml").write_text(
                 'pragma Singleton\nimport QtQuick\nQtObject { property string theme: "Wind";'
-                ' property bool reduceMotion: true }'
+                ' property var palette: null; property bool reduceMotion: true }'
             )
             (root / "Kazeni.qml").write_text(
                 "pragma Singleton\nimport QtQuick\nQtObject { function close() {} }"

@@ -2,6 +2,16 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.61.0
+
+Published as source code on 2 January 2027.
+
+- Try a theme and bar layout for 15 seconds in [Appearance](docs/settings.md#desktop-profiles). Edit a copy of a theme or try the Dusk example.
+- Share bar order and dock layout in a desktop profile. Choose separately whether to export or apply custom keys for built-in actions. Undo an import while keeping later edits.
+- Inspect the [signed job queue widget](docs/extensions.md) offline. Grant access to local counts, review updates, revoke access, roll back or remove it.
+- Choose English or Dutch for the new customisation and extension controls. Your keyboard layout and regional formats stay the same.
+- Review dependencies and download sizes for optional Python, Rust and JavaScript tools in [Store → Development](docs/store.md#development-presets).
+
 ## 0.60.0
 
 Published as source code on 1 January 2027.

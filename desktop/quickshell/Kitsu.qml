@@ -16,7 +16,7 @@ PanelWindow {
     readonly property int foxSize: Math.round(Math.max(88, Math.min(150, modelData.width * 0.07)))
 
     screen: modelData
-    visible: Settings.showKitsu && windowCount === 0
+    visible: Theme.showKitsu && windowCount === 0
     anchors {
         bottom: true
         right: true

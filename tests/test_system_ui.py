@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from tests.qt_cleanup import close_window
+
 try:
     from desktop import system_ui
 except ModuleNotFoundError as exc:
@@ -64,7 +66,7 @@ class SettingsTests(unittest.TestCase):
     def test_appearance_changes_only_the_requested_preference(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.page_index("Appearance"))
             self.assertEqual(query.call_args.args[0][-1], "desktopPreferences")
             choices = {"theme": "Orbit", "wallpaper": "Wind", "showKitsu": False, "reduceMotion": True}
@@ -79,7 +81,7 @@ class SettingsTests(unittest.TestCase):
     def test_clipboard_switches_wait_for_a_shell_that_supports_them(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.page_index("Appearance"))
             prefs = dict(theme="Orbit", wallpaper="Wind", showKitsu=False, reduceMotion=True)
             query.call_args.args[1](True, json.dumps(prefs))
@@ -94,7 +96,7 @@ class SettingsTests(unittest.TestCase):
     def test_late_brightness_response_cannot_target_another_monitor(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.display.blockSignals(True)
             window.display.addItems(["DP-1", "DP-2"])
             window.display.blockSignals(False)
@@ -118,7 +120,7 @@ class SettingsTests(unittest.TestCase):
         assets = Path(__file__).resolve().parents[1] / "design" / "assets"
         with patch.object(system_ui, "ASSETS", assets), patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.page_index("Appearance"))
             choices = {"theme": "Orbit", "wallpaper": "Theme", "showKitsu": True, "reduceMotion": False}
             query.call_args.args[1](True, json.dumps(choices))
@@ -127,13 +129,28 @@ class SettingsTests(unittest.TestCase):
             window.previews["Wind"].click()
             self.assertEqual(query.call_args.args[0][-3:], ["setDesktopPreference", "wallpaper", "Wind"])
 
+    def test_destroying_settings_stops_pending_queries_without_a_late_callback(self):
+        from PySide6.QtCore import QEvent, QProcess
+        with patch.object(system_ui.Settings, "query"):
+            window = system_ui.Settings()
+            self.app.processEvents()
+        answers = []
+        window.query(["/usr/bin/sleep", "10"], lambda *args: answers.append(args))
+        proc = window.findChildren(QProcess)[-1]
+        self.assertTrue(proc.waitForStarted(2000))
+        with patch("sys.excepthook") as error:
+            window.deleteLater()
+            self.app.sendPostedEvents(window, QEvent.Type.DeferredDelete)
+            error.assert_not_called()
+        self.assertEqual(answers, [])
+
     def test_shell_query_uses_utf8_even_with_plain_c_parent_locale(self):
         from PySide6.QtCore import QEventLoop, QTimer
         loop = QEventLoop()
         answers = []
         with patch.object(system_ui.Settings, "query"):
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             self.app.processEvents()
 
         def finish(ok, text):
@@ -149,7 +166,7 @@ class SettingsTests(unittest.TestCase):
     def test_hardware_diagnostics_start_automatically(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             self.app.processEvents()
             self.assertEqual(query.call_args.args[0], [system_ui.HARDWARE, "--diagnostics"])
             query.call_args.args[1](True, json.dumps([
@@ -175,7 +192,7 @@ class SettingsTests(unittest.TestCase):
                   patch.object(system_ui.QDialog, "exec", review),
                   patch.object(system_ui.QFileDialog, "getSaveFileName", return_value=(str(path), ""))):
                 window = system_ui.Settings()
-                self.addCleanup(window.close)
+                self.addCleanup(close_window, window)
                 self.app.processEvents()
                 window.qualification_button.click()
                 self.assertFalse(window.qualification_button.isEnabled())
@@ -188,7 +205,7 @@ class SettingsTests(unittest.TestCase):
         texts = dict(state="Kazeni 0.60.0 is installed.", problem="", checked="Last checked today.", origin="", machines="")
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.nav.count() - 1)
             self.assertFalse(window.look.isEnabled())
             window.show_kazeni(True, json.dumps(dict(texts=dict(texts, checked=""))))
@@ -207,7 +224,7 @@ class SettingsTests(unittest.TestCase):
     def test_agents_page_opens_only_the_chosen_project_picker(self):
         with patch.object(system_ui.Settings, "query"), patch.object(system_ui.Settings, "detached") as open_view:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.page_index("Agents"))
             open_view.assert_not_called()
             buttons = window.pages.currentWidget().findChildren(system_ui.QPushButton)
@@ -220,7 +237,7 @@ class SettingsTests(unittest.TestCase):
     def test_the_launcher_and_the_bar_open_a_page(self):
         with patch.object(system_ui.Settings, "query"):
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
         pages = [window.nav.item(row).text() for row in range(window.nav.count())]
         search = (Path(system_ui.__file__).parent / "quickshell/search.js").read_text()
         self.assertEqual(re.findall(r'\{ page: "([^"]+)"', search), pages)
@@ -251,7 +268,7 @@ class SettingsTests(unittest.TestCase):
             self.addCleanup(patcher.stop)
         with patch.object(system_ui.Settings, "query"):
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.page_index("Keyboard & region"))
         return window
 
@@ -470,7 +487,7 @@ class SettingsTests(unittest.TestCase):
     def test_recovery_controls_are_guarded(self):
         with patch.object(system_ui.Settings, "query") as query:
             window = system_ui.Settings()
-            self.addCleanup(window.close)
+            self.addCleanup(close_window, window)
             window.nav.setCurrentRow(window.nav.count() - 1)
             self.assertFalse(window.recovery_buttons["Install updates"].isEnabled())
             query.call_args.args[1](True, "btrfs /kazeni-recovery-example")

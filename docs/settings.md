@@ -100,6 +100,28 @@ You can keep your own settings.
 
 New accounts receive dark GTK 3 controls and the Manrope font. Mission Control, Setup, Store and System settings keep their shared dark menus, tooltips and dialogs across themes.
 
+### Desktop profiles
+
+Open **Appearance → Theme gallery and bar…** to try Wind, Orbit, Porcelain or the Dusk example by Grumpy Heron Studio (GPL-3.0-or-later). Choose **Edit copy…** to change the surface and accent without changing the original. You can pick colours visually or enter six hex digits after `#`. The editor checks contrast. Custom colours apply to the shell and its notification popups. New terminals, Text Editor and the lock screen use the underlying stock theme. Personal terminal overrides and running terminals keep their colours.
+
+Check the optional bar items you want. Select an item and use **Move up** or **Move down** to change the order. The clock and queue are selected by default. Job counts appear only after you [enable a signed widget and grant access](extensions.md). Approval alerts and active recording and sharing controls stay available.
+
+Choose **Try for 15 seconds**. **Keep** saves the preview. **Revert**, a timeout or restarting the shell during a preview brings back the saved appearance. To start over, open Appearance from the launcher, tab to **Theme gallery and bar…**, then tab to **Restore defaults** and press Space. Try the draft and keep it to save Wind, its wallpaper, the default bar, visible Kitsu and standard motion.
+
+#### Move a desktop profile
+
+1. Under **Desktop profile**, choose **Export profile**. The JSON file includes the theme, optional custom colours, bundled wallpaper choice, Kitsu visibility, reduced motion, bar order and dock layout. Tick **Include custom keys for built-in shortcuts** only if you want to share your key bindings. You can read the file in Text Editor before sharing.
+2. On the other desktop, choose **Import profile**. Compare the current and proposed choices. Review any conflicts or missing actions. **Apply built-in shortcuts** starts unchecked, even if the file includes keys. **Cancel** leaves the desktop as it was. **Apply profile** saves the changes and one undo point.
+3. Choose **Undo import** to restore imported choices that still match the imported values. Theme and custom colours travel together. If you pinned a different wallpaper after importing, undo keeps it. A later successful import replaces the undo point.
+
+Pinned apps, clipboard preferences and history, night light, account information, agent connections and extension permissions stay private. A profile cannot name an external image, start commands or install extensions. Settings accepts the original version 1 appearance files and version 2 profiles. It checks all fields and colour contrast and rejects files over 4 KiB. Choose an ordinary file outside symlinked directories.
+
+If the desktop changed during review, Settings reloads the current values. Check the changes again before retrying. Reopen Appearance after an interrupted import so Settings can check the saved recovery record. After updating from an older version, sign out and back in to load the new shell.
+
+#### Interface language
+
+Under **Appearance → Interface language**, choose **English** or **Nederlands**, select **Save language** and reopen Settings. The pilot covers the gallery, bar editor, profile controls and Extensions. Missing translations fall back to English. The setting leaves regional formats and keyboard layouts alone.
+
 ## Keyboard and region
 
 **Keyboard & region** changes the three choices from [installation](install.md#keyboard-and-startup) on one page. Type to search, use the arrow keys to move and press **Enter** to choose. Then type your account password and choose **Apply**.

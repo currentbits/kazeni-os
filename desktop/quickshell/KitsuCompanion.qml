@@ -12,7 +12,7 @@ Item {
     property bool canGreet: false
     readonly property bool greeting: canGreet && active && visible && greetingTimer.running
     readonly property int pose: greeting ? 2 : (pointer.hovered ? attentionPose : restingPose)
-    readonly property bool motionAllowed: active && visible && !Settings.reduceMotion
+    readonly property bool motionAllowed: active && visible && !Theme.reduceMotion
 
     implicitWidth: size
     implicitHeight: size
