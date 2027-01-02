@@ -3,8 +3,8 @@
     "format": 1,
     "id": "kazeni.queue",
     "kazeni": {
-      "before": "0.62.0",
-      "min": "0.61.0"
+      "before": "0.63.0",
+      "min": "0.62.0"
     },
     "name": "Local job queue",
     "permissions": [
@@ -18,5 +18,5 @@
       "kind": "queue-counts"
     }
   },
-  "signature": "cV14Dkep+awJA22N30jktktNQOkYPQLObPU4nRJXLSU2i4iBT90Du4RiEHmMOWJ/nLN+AlEXETBL9yrCznXxCA=="
+  "signature": "4GtWHaPCCDc4jEN0AtOHL5hGVbApNTF08RfvNfdU1ODqyFAQDY7fWszZoJAie5X3n0HDcVo+HLZfwKhLWMjYAA=="
 }

@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from . import agent_dispatch, workers
 from .fleet_dashboard import RED, fill, table
 from .mission_ui import Job, button, column, label, row
+from .pool_setup import PoolSetupDialog
 from .review import ReviewPane
 from .studio_style import ACCENT, MINT, MUTED
 
@@ -61,11 +62,13 @@ def _preview(mission, *, local_only, committed_only):
 def _prepare(mission):
     settings = _job_call("settings", mission)
     if not settings["enabled"]:
-        raise ValueError("Enable this project's compute pool in the CLI before submitting.")
+        raise ValueError("Use Set up pool to approve a controller model before submitting.")
     preview, *_ = _preview(mission, local_only=True, committed_only=False)
+    if _job_call("settings", mission) != settings:
+        raise ValueError("Pool approval changed during preparation. Reload the requests and review it again.")
     if (not agent_dispatch.COMMIT.fullmatch(settings["commit"])
             or preview["commit"] != settings["commit"]):
-        raise ValueError("The checkout is at a different commit. Review the current commit in the CLI.")
+        raise ValueError("The checkout is at a different commit. Use Set up pool to review the current commit.")
     return settings, preview["dirty"]
 
 
@@ -111,6 +114,29 @@ def _confirm(parent, title, explanation, action):
 
 def _worker_name(worker):
     return "This computer" if worker == "local" else workers.display_text(worker, 64) or "—"
+
+
+def _progress(record, now):
+    """Describe the last known state without polling or resubmitting a task."""
+    state, worker = record["state"], record.get("worker")
+    if state == "queued":
+        elapsed = max(0, int(now - record["created_at"]))
+        return f"Queued for {elapsed // 60}m {elapsed % 60:02d}s · Kazeni retries automatically until the deadline."
+    remote = worker and worker != "local"
+    parts = []
+    if remote:
+        stamp = record.get("last_worker_reply_at")
+        if stamp is not None:
+            parts.append("Last worker reply " + datetime.fromtimestamp(stamp).strftime("%d %b, %H:%M:%S"))
+        elif state in {"checking", "cancelling"}:
+            parts.append("No confirmed worker reply on record")
+    if state in {"checking", "cancelling"}:
+        parts.append("Keep this request ID and choose Check status to follow the original task.")
+    elif state == "running":
+        parts.append("Choose Check status for the latest result.")
+    elif state == "blocked":
+        parts.append("Check the project and pool approval before retrying.")
+    return " · ".join(parts)
 
 
 class TaskReview(W.QDialog):
@@ -236,8 +262,11 @@ class PatchReview(W.QDialog):
 
 
 class ComputePoolDialog(W.QDialog):
-    def __init__(self, parent, mission):
+    def __init__(self, parent, mission, *, task_draft=None):
         super().__init__(parent)
+        self.pending_draft = task_draft
+        self.preparing_draft = None
+        self.reviewing_draft = self.draft_submitted = False
         self.mission = copy(mission)
         self.mission._history, self.mission._closed = {}, {}
         self.job = self.preview_report = self.review = None
@@ -245,16 +274,18 @@ class ComputePoolDialog(W.QDialog):
         self.can_submit, self.remote_enabled, self.approval = False, None, None
         self.setWindowTitle("Compute pool")
         self.resize(980, 660)
-        self.setMinimumWidth(680)
+        self.setMinimumWidth(540)
         self.setStyleSheet(STYLE)
         layout = column(self, 20, 10)
 
         self.policy = label("Reading project approval…", "poolSummary", wrap=True)
-        self.stop_button = button("Stop remote placements…", self.stop_remote)
+        self.setup_button = button("Set up pool…", self.open_setup)
+        self.stop_button = button("Disable pool…", self.disable_pool)
         self.new_button = button("New task…", self.prepare_task, "primary")
         project = label(self.fontMetrics().elidedText(mission.repo.name, Qt.ElideMiddle, 160), "fleetProject")
         project.setToolTip(escape(str(mission.repo)))
-        layout.addLayout(row(label("Compute pool", "heading"), project, None, self.stop_button, self.new_button))
+        layout.addLayout(row(label("Compute pool", "heading"), project, None))
+        layout.addLayout(row(self.setup_button, self.stop_button, None, self.new_button))
         layout.addWidget(self.policy)
 
         capacity = W.QWidget()
@@ -264,7 +295,8 @@ class ComputePoolDialog(W.QDialog):
         self.local_only = W.QCheckBox("Local computer only")
         self.committed_only = W.QCheckBox("Preview the committed snapshot only")
         self.committed_only.setToolTip("Omit staged, unstaged and untracked changes from the preview.")
-        upper.addLayout(row(self.local_only, self.committed_only, None))
+        upper.addWidget(self.local_only)
+        upper.addWidget(self.committed_only)
         self.forecast = label("", "muted", wrap=True)
         upper.addWidget(self.forecast)
         self.capacity = table("Pool capacity", ("Computer", "Free slots", "Sample age", "Placement reason"), (3,))
@@ -290,12 +322,13 @@ class ComputePoolDialog(W.QDialog):
         detail_layout = column(detail, 9, 5)
         self.identity = _selectable("No requests yet", "poolSummary")
         self.request_detail = _selectable()
+        self.progress = label("", "muted", wrap=True)
         self.cancel_button = button("Cancel request…", self.cancel)
         self.patch_button = button("Review patch…", self.review_patch)
-        actions = row(self.identity, None, self.cancel_button, self.patch_button)
-        actions.setStretch(0, 1)
-        detail_layout.addLayout(actions)
+        detail_layout.addWidget(self.identity)
         detail_layout.addWidget(self.request_detail)
+        detail_layout.addWidget(self.progress)
+        detail_layout.addLayout(row(None, self.cancel_button, self.patch_button))
         lower.addWidget(detail)
 
         split = W.QSplitter(Qt.Vertical)
@@ -313,6 +346,7 @@ class ComputePoolDialog(W.QDialog):
 
         self.age_timer = C.QTimer(self, interval=1000)
         self.age_timer.timeout.connect(self.show_preview)
+        self.age_timer.timeout.connect(self.show_progress)
         self.update_actions()
         self.requests.setFocus()
 
@@ -335,7 +369,8 @@ class ComputePoolDialog(W.QDialog):
         state = selected.get("state")
         for control in (self.refresh_button, self.preview_button, self.local_only, self.committed_only):
             control.setEnabled(idle)
-        self.stop_button.setEnabled(idle and self.remote_enabled is not False)
+        self.setup_button.setEnabled(idle)
+        self.stop_button.setEnabled(idle and (self.can_submit or self.remote_enabled is not False))
         self.new_button.setEnabled(idle and self.can_submit)
         self.status_button.setEnabled(idle and bool(selected))
         self.cancel_button.setEnabled(idle and state in CANCELLABLE)
@@ -375,9 +410,9 @@ class ComputePoolDialog(W.QDialog):
         elif can_submit:
             text = "Remote placements enabled for this project" if remote_enabled else "Local-only placement approved"
         elif remote_enabled:
-            text = "Remote previews enabled. Use the CLI to approve a local model for submissions."
+            text = "Remote previews enabled. Use Set up pool to approve a controller model for submissions."
         else:
-            text = "Remote placements off. Use the CLI to review and enable the pool."
+            text = "Remote placements off. Use Set up pool to review and enable placements."
         self.policy.setText(text)
 
     def clear_preview(self):
@@ -468,6 +503,24 @@ class ComputePoolDialog(W.QDialog):
                 lines.append(f"Local placement  {local}")
         self.request_detail.setText("\n".join(lines))
         self.request_detail.setVisible(bool(lines))
+        self.show_progress()
+        self.update_actions()
+
+    def show_progress(self):
+        record = self.selected()
+        text = _progress(record, time.time()) if record else ""
+        self.progress.setText(text)
+        self.progress.setVisible(bool(text))
+
+    def open_setup(self):
+        setup = PoolSetupDialog(self, self.mission)
+        setup.setAttribute(Qt.WA_DeleteOnClose)
+        setup.enabled.connect(self.setup_enabled)
+        setup.open()
+
+    def setup_enabled(self, policy):
+        self.set_policy(bool(policy["local"]), bool(policy["workers"]), policy["review"])
+        self.note.setText("Reviewed pool approval enabled.")
         self.update_actions()
 
     def prepare_task(self):
@@ -477,6 +530,8 @@ class ComputePoolDialog(W.QDialog):
         review = self.review
         if not review.send.isEnabled() or self.job is not None:
             return
+        if self.reviewing_draft:
+            self.draft_submitted = True
         prompt = review.prompt.toPlainText().strip()
         options = dict(title=review.title.text().strip(), local_only=review.local_only.isChecked(),
                        committed_only=review.committed_only.isChecked())
@@ -501,12 +556,12 @@ class ComputePoolDialog(W.QDialog):
         if record := self.selected():
             self.start("patch", "Retrieving and verifying the patch…", partial(_patch, self.mission, record))
 
-    def stop_remote(self):
-        if _confirm(self, "Stop remote placements?",
-                    "This clears the project's pool approval for new remote placements. "
-                    "You can still check and cancel existing requests. Use the CLI to enable the pool again.",
-                    "Stop remote placements"):
-            self.start("disable", "Stopping remote placements…", partial(_disable, self.mission))
+    def disable_pool(self):
+        if _confirm(self, "Disable compute pool?",
+                    "This clears the project's approval for new placements. "
+                    "Existing requests remain available for status, cancellation and patch review.",
+                    "Disable pool"):
+            self.start("disable", "Disabling the pool…", partial(_disable, self.mission))
 
     @C.Slot(object, object, object)
     def completed(self, action, result, error):
@@ -518,23 +573,41 @@ class ComputePoolDialog(W.QDialog):
                 self.review.send_failed(message)
                 message = f"Reload the list to check request {self.review.request_id}."
             elif action == "reload":
+                self.pending_draft = None
                 self.set_policy(False, None)
+            elif action == "prepare":
+                self.preparing_draft = None
         elif action == "reload":
             records, can_submit, remote_enabled, approval, problem = result
             self.records = {record["id"]: record for record in records}
             self.set_policy(can_submit, remote_enabled, approval)
             self.show_records()
             message = workers.display_text(problem, 340)
+            draft, self.pending_draft = self.pending_draft, None
+            if draft is not None:
+                if can_submit and approval and approval == draft[2]:
+                    self.preparing_draft = draft
+                    self.prepare_task()
+                    return
+                message = message or "Pool approval changed or is unavailable. Reopen the task from the coding form."
         elif action == "preview":
             self.preview_report = result
             self.show_preview()
         elif action == "prepare":
             settings, dirty = result
-            self.review = TaskReview(self, settings, dirty, self.local_only.isChecked())
-            self.review.setAttribute(Qt.WA_DeleteOnClose)
-            self.review.send_requested.connect(self.submit)
-            self.review.finished.connect(self.clear_review)
-            self.review.open()
+            draft, self.preparing_draft = self.preparing_draft, None
+            if draft is not None and settings["review"] != draft[2]:
+                message = "Pool approval changed. Reopen the task from the coding form."
+            else:
+                self.review = TaskReview(self, settings, dirty, self.local_only.isChecked())
+                self.reviewing_draft = draft is not None
+                if draft is not None:
+                    self.review.title.setText(draft[0])
+                    self.review.prompt.setPlainText(draft[1])
+                self.review.setAttribute(Qt.WA_DeleteOnClose)
+                self.review.send_requested.connect(self.submit)
+                self.review.finished.connect(self.clear_review)
+                self.review.open()
         elif action in {"submit", "status", "cancel"}:
             self.records[result["id"]] = result
             self.show_records(select=result["id"])
@@ -546,9 +619,10 @@ class ComputePoolDialog(W.QDialog):
             review.open()
         elif action == "disable":
             self.set_policy(False, False)
-            message = "Remote placements stopped."
+            message = "Compute pool disabled."
         self.note.setText(message)
         self.update_actions()
 
     def clear_review(self, _):
         self.review = None
+        self.reviewing_draft = False

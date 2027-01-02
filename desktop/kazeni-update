@@ -2313,7 +2313,7 @@ def replace_image(path, given):
     """Install an ISO that the owner built, after checking who signed it, its checksum and its protocol."""
     folder, name = path.parent, path.name
     if not re.fullmatch(r'kazeni-[0-9.]+-x86_64\.iso', name):
-        raise UpdateError('Name an ISO such as kazeni-0.61.0-x86_64.iso.')
+        raise UpdateError('Name an ISO such as kazeni-0.62.0-x86_64.iso.')
     with tempfile.TemporaryDirectory(prefix='.guest-', dir=GUEST_IMAGE.parent) as temporary:
         work = Path(temporary)
         for file in ('SHA256SUMS', 'SHA256SUMS.sig', 'build-key.asc'):

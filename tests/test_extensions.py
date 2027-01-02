@@ -26,7 +26,7 @@ class ExtensionTests(unittest.TestCase):
             "XDG_STATE_HOME": str(self.home / "state"), "XDG_RUNTIME_DIR": str(self.runtime),
             "KAZENI_NO_EXTENSIONS": "0", "HYPRLAND_INSTANCE_SIGNATURE": "extension-tests",
         }))
-        self.store = extension.ExtensionStore(installed_version=(0, 61, 0))
+        self.store = extension.ExtensionStore(installed_version=(0, 62, 0))
         self.v1 = self.bundle("queue-v1")
         self.v2 = self.bundle("queue-v2")
         self.overprivileged = self.bundle("queue-overprivileged")
@@ -73,7 +73,7 @@ class ExtensionTests(unittest.TestCase):
     def test_signature_covers_every_manifest_field(self):
         info = self.store.inspect(self.v1)
         self.assertEqual((info.release, info.signer, info.publisher), ("1.0.0", "kazeni-preview", "Kazeni preview"))
-        self.assertEqual((info.minimum, info.before, info.permissions), ("0.61.0", "0.62.0", ("local-job-counts",)))
+        self.assertEqual((info.minimum, info.before, info.permissions), ("0.62.0", "0.63.0", ("local-job-counts",)))
         self.assertFalse(info.problem)
         for field in ("version", "name", "permissions", "kazeni", "widget", "publisher"):
             with self.subTest(field=field):
@@ -102,7 +102,7 @@ class ExtensionTests(unittest.TestCase):
             extension.read_bundle(path)
 
     def test_incompatible_kazeni_versions_are_refused(self):
-        for version in ((0, 60, 0), (0, 62, 0)):
+        for version in ((0, 60, 0), (0, 61, 0), (0, 63, 0)):
             store = extension.ExtensionStore(self.store.directory, installed_version=version)
             self.assertIn("incompatible", store.inspect(self.v1).problem)
             with self.assertRaisesRegex(extension.ExtensionError, "incompatible"):

@@ -8,7 +8,7 @@ import secrets
 import stat
 import time
 
-from . import agent_dispatch, gpu, peers, pool_placement
+from . import agent_dispatch, gpu, host_pressure, peers, pool_placement, scheduler
 from ._owner_store import DIR_FLAGS, check_private, read_json, write_json
 from .studio_store import Store
 
@@ -16,6 +16,7 @@ POLICY = "compute-pool.json"
 PENDING = "compute-pool-review.json"
 MAX_WORKERS = 4
 FRESH_SECONDS = 15
+CONTROLLER_DISK_MIB = 512
 TERMS = agent_dispatch.POOL_TERMS
 
 
@@ -163,6 +164,31 @@ def status(mission):
     return dict(enabled=True, **policy) if policy else dict(enabled=False)
 
 
+def _controller_hold(local):
+    """Keep enough headroom to journal and supervise newly offloaded work."""
+    memory = local.get("available_mib", scheduler.CONTROLLER_MIB)
+    if memory < scheduler.CONTROLLER_MIB:
+        return host_pressure.REASONS["headroom"]
+    if local["reason"] == host_pressure.REASONS["severe_memory"]:
+        return local["reason"]
+    disk = local.get("disk_free_mib", CONTROLLER_DISK_MIB)
+    if disk is None or disk < CONTROLLER_DISK_MIB:
+        return f"Waiting for {CONTROLLER_DISK_MIB} MiB free disk space for pool supervision"
+    return None
+
+
+def _worker_capacity(mission, policy, commit):
+    rows = _probe(mission, _destinations(policy), commit)
+    if status(mission) != policy:
+        raise ValueError("Pool settings changed during the capacity check. Preview again.")
+    for row, approved in zip(rows, policy["workers"], strict=True):
+        row["approved"] = True
+        if row["compatible"] and _terms(row) != approved:
+            row.update(compatible=False, approved=False, accepting=False, available=0,
+                       reason="Worker policy changed. Review again.")
+    return rows
+
+
 def preview(mission, *, committed_only=False, local_only=False, device_model=False,
             gpu_policy="any", min_vram_mib=0):
     """An advisory forecast for one coding VM. Never accepts a prompt or starts work."""
@@ -183,15 +209,12 @@ def preview(mission, *, committed_only=False, local_only=False, device_model=Fal
         if policy["commit"] != commit:
             return dict(context, decision="blocked", worker=None, workers=[],
                         reason="Project commit changed. Review the pool again or use --local-only.")
-        expected = _destinations(policy)
-        rows = _probe(mission, expected, commit)
-        if status(mission) != policy:
-            raise ValueError("Pool settings changed during the capacity check. Preview again.")
-        for row, approved in zip(rows, policy["workers"], strict=True):
-            row["approved"] = True
-            if row["compatible"] and _terms(row) != approved:
-                row.update(compatible=False, approved=False, accepting=False, available=0,
-                           reason="Worker policy changed. Review again.")
+        if policy["workers"]:
+            hold = _controller_hold(local)
+            if not local["available"] and hold:
+                return dict(context, decision="wait", worker=None, workers=[], reason=hold)
+            if not hold:
+                rows = _worker_capacity(mission, policy, commit)
     return dict(context, **pool_placement.choose(local, rows, **options))
 
 
@@ -216,6 +239,8 @@ def configure(commands):
     gpu.arguments(show)
     server = actions.add_parser("mcp", help="serve the project on stdio, read-only by default")
     server.add_argument("--tasks", action="store_true", help="allow explicit assignments and patch retrieval")
+    client = actions.add_parser("check-client", help="test and print project MCP settings for T3 Code")
+    client.add_argument("--tasks", action="store_true", help="include task tools for a reviewed project")
     submit = actions.add_parser("submit", help="place one coding assignment")
     submit.add_argument("request_id", help="32 lowercase hexadecimal characters, reuse on retry")
     submit.add_argument("--commit", required=True)
@@ -238,7 +263,10 @@ def main(args):
     if action == "mcp":
         from .pool_mcp import serve_stdio
         return serve_stdio(mission, tasks=args.tasks)
-    if action == "review":
+    if action == "check-client":
+        from .clients import check_pool_client
+        result = check_pool_client(mission, tasks=args.tasks)
+    elif action == "review":
         result = review(mission, args.worker, local_model=args.local_model, provider=args.provider,
                         endpoint=args.endpoint, max_turns=args.max_turns, lease=args.lease)
     elif action == "enable":

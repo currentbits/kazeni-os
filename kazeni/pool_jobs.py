@@ -21,6 +21,7 @@ PUBLIC = ("id", "state", "created_at", "deadline", "title", "commit", "worker",
           "task", "reason", "local_reason", "local_only", "patch_sha256", "patch_size")
 LIMIT = 256 * 1024
 MAX_PENDING = 16
+WORKER_RETRY_SECONDS = 30
 
 
 @contextmanager
@@ -83,6 +84,8 @@ def _save(fd, job, state, reason):
 
 def _public(job, queue):
     result = {key: job.get(key) for key in PUBLIC}
+    if "last_worker_reply_at" in job:
+        result["last_worker_reply_at"] = job["last_worker_reply_at"]
     result["position"] = queue.index(job["id"]) + 1 if job["id"] in queue else None
     return result
 
@@ -212,11 +215,15 @@ def _terms(job):
     return next(row for row in job["policy"]["workers"] if row["worker"] == job["worker"])
 
 
+def _dispatch_id(job):
+    return job.get("dispatch_id", job["id"])
+
+
 def _call(mission, job, request):
     terms = _terms(job)
     reply = peers.call(mission, job["worker"], request, expected_fingerprint=terms["fingerprint"],
                        expected_address=tuple(terms["endpoint"]))
-    if not isinstance(reply, dict) or reply.get("ok") is not True or reply.get("dispatch") != job["id"]:
+    if not isinstance(reply, dict) or reply.get("ok") is not True or reply.get("dispatch") != request["dispatch"]:
         raise ValueError("Worker reply does not confirm the original request")
     if reply.get("state") in ("absent", "abandoned"):
         if (request["op"] == dispatch.POOL_LOOKUPS["patch"] or
@@ -230,25 +237,34 @@ def _call(mission, job, request):
 
 def _remote(mission, fd, job, *, submit_request=None):
     cancelling = job["state"] == "cancelling"
+    dispatch_id = _dispatch_id(job)
     try:
-        request = submit_request or dispatch.pool_lookup("cancel" if cancelling else "status", job["id"])
+        request = submit_request or dispatch.pool_lookup("cancel" if cancelling else "status", dispatch_id)
         reply = _call(mission, job, request)
         if reply.get("state") == "absent" and not job["task"]:
             # An absent status may race a delayed submit. Fence that ID before fallback.
-            reply = _call(mission, job, dispatch.pool_lookup("abandon", job["id"]))
+            reply = _call(mission, job, dispatch.pool_lookup("abandon", dispatch_id))
         state = reply.get("state")
         if state in ("refused", "abandoned", "not-started") and not job["task"] and not reply.get("task"):
             if cancelling:
+                job["last_worker_reply_at"] = time.time()
                 return _save(fd, job, "cancelled", "Worker confirmed no launch")
-            job["excluded"].append(job["worker"])
+            if state == "refused":
+                # This ID is durably closed on the worker. A fresh capacity
+                # check may permit a new claim there after the retry delay.
+                job.setdefault("retry_after", {})[job["worker"]] = time.time() + WORKER_RETRY_SECONDS
+            else:
+                job["excluded"].append(job["worker"])
             job["worker"] = None
+            job.pop("dispatch_id", None)
+            job.pop("last_worker_reply_at", None)
             return _save(fd, job, "queued", "Original worker confirmed no launch. Checking other capacity.")
         task = reply.get("task")
         if not isinstance(task, str) or not TASK_ID.fullmatch(task) or (job["task"] and job["task"] != task):
             raise ValueError("Unconfirmed worker session")
         if state == "finished":
             if reply.get("patch_error"):
-                job["task"] = task
+                job.update(task=task, last_worker_reply_at=time.time())
                 return _save(fd, job, state, "Worker task finished without an available patch")
             digest, size = reply.get("patch_sha256"), reply.get("patch_size")
             if (not isinstance(digest, str) or not dispatch.FINGERPRINT.fullmatch(digest)
@@ -257,14 +273,29 @@ def _remote(mission, fd, job, *, submit_request=None):
             job.update(patch_sha256=digest, patch_size=size)
         if state not in ("running", "queued", "finished", "failed", "cancelled"):
             raise ValueError("Checking worker")
-        job["task"] = task
+        # Timestamp only a validated response for this claim, on our clock.
+        job.update(task=task, last_worker_reply_at=time.time())
         if state in TERMINAL:
             _save(fd, job, state, "Worker task " + state)
-        elif not cancelling:
+        elif cancelling:
+            _save(fd, job, "cancelling", "Cancellation pending")
+        else:
             _save(fd, job, "running", "Worker session " + state)
     except (OSError, LookupError, ValueError, TypeError):
         _save(fd, job, "cancelling" if cancelling else "checking",
               "Cancellation pending" if cancelling else "Checking original worker")
+
+
+def _held(fd, job, local):
+    job["local_reason"] = reason = local["reason"]
+    if local["blocked"]:
+        state = "queued" if reason == "Scheduler busy. Preview again." else "blocked"
+        _save(fd, job, state, reason)
+        return True
+    if job["policy"]["workers"] and not local["available"] and (hold := pool._controller_hold(local)):
+        _save(fd, job, "queued", hold)
+        return True
+    return False
 
 
 def _place(mission, fd, job):
@@ -278,11 +309,6 @@ def _place(mission, fd, job):
         return _save(fd, job, "blocked", "Placement approval changed")
     opts = dict(device_model=policy["local"]["provider"] == "device", gpu_policy=job["gpu_policy"],
                 min_vram_mib=job["min_vram_mib"])
-    local = pool_placement.local_capacity(mission, **opts)
-    job["local_reason"] = local["reason"]
-    if local["blocked"]:
-        state = "queued" if local["reason"] == "Scheduler busy. Preview again." else "blocked"
-        return _save(fd, job, state, local["reason"])
     if pool._head(mission) != job["commit"] or (not job["committed_only"] and pool.Store(mission.repo).status()):
         return _save(fd, job, "blocked", "Project changed before placement")
     # A supervisor reserves its VM asynchronously. Count its pending start
@@ -295,34 +321,45 @@ def _place(mission, fd, job):
                     pending += 1
             except (OSError, LookupError, ValueError):
                 continue
-    def adjust_local(estimate):
+    def estimate_local():
+        estimate = pool_placement.local_capacity(mission, **opts)
         if pending and estimate["available"] and pending >= estimate["available"]:
             estimate = dict(estimate, available=0, reason="Waiting for a local supervisor slot")
-        job["local_reason"] = estimate["reason"]
         return estimate
 
-    local = adjust_local(local)
-    rows = []
-    if not local["available"] and policy["workers"]:
-        preview = pool.preview(mission, committed_only=job["committed_only"], **opts)
-        if preview["decision"] == "blocked":
-            return _save(fd, job, "blocked", preview["reason"])
-        rows = [r for r in preview["workers"] if r["worker"] not in job["excluded"]]
-        local = adjust_local(pool_placement.local_capacity(mission, **opts))
-    placement = pool_placement.choose(local, rows, gpu_policy=job["gpu_policy"], min_vram_mib=job["min_vram_mib"])
-    if placement["decision"] == "blocked":
-        return _save(fd, job, "blocked", placement["reason"])
-    if placement["decision"] == "wait":
-        return _save(fd, job, "queued", placement["reason"])
-    chosen = placement["worker"] or "local"
+    local = estimate_local()
+    if _held(fd, job, local):
+        return
+    probe = not local["available"] and bool(policy["workers"])
+    rows = pool._worker_capacity(mission, current, job["commit"]) if probe else []
+    retry_after = job.get("retry_after", {})
     with peers._lock(peers._directory(mission)):
         if settings(mission).get("review") != policy["review"] or pool._head(mission) != job["commit"]:
             return _save(fd, job, "blocked", "Placement approval changed")
-        if time.time() >= job["deadline"]:
+        if probe:
+            if not job["committed_only"] and pool.Store(mission.repo).status():
+                return _save(fd, job, "blocked", "Project changed before placement")
+            # A peer probe may take seconds. Honor a new local hold or policy
+            # block before sharing the assignment and prefer recovered local capacity.
+            local = estimate_local()
+            if _held(fd, job, local):
+                return
+        now = time.time()
+        if now >= job["deadline"]:
             return _save(fd, job, "expired", "Placement deadline reached")
+        rows = [row for row in rows if row["worker"] not in job["excluded"]
+                and retry_after.get(row["worker"], 0) <= now]
+        placement = pool_placement.choose(local, rows, gpu_policy=job["gpu_policy"],
+                                          min_vram_mib=job["min_vram_mib"])
+        if placement["decision"] in ("wait", "blocked"):
+            state = "queued" if placement["decision"] == "wait" else "blocked"
+            return _save(fd, job, state, placement["reason"])
+        chosen = placement["worker"] or "local"
         job["worker"] = chosen
         if chosen == "local":
             job["task"] = secrets.token_hex(12)
+        elif chosen in retry_after:
+            job["dispatch_id"] = secrets.token_hex(16)
         _save(fd, job, "checking", "Starting local session" if chosen == "local" else "Checking original worker")
     if chosen == "local":
         try:
@@ -334,7 +371,7 @@ def _place(mission, fd, job):
         except (ValueError, LookupError, OSError, subprocess.SubprocessError):
             return _save(fd, job, "failed", "Check the local model, credentials and VM image")
         return _local_status(mission, fd, job)
-    request = dispatch.pool_request(_terms(job), request_id=job["id"], project=job["project"],
+    request = dispatch.pool_request(_terms(job), request_id=_dispatch_id(job), project=job["project"],
                                     commit=job["commit"], prompt=job["prompt"], title=job["title"],
                                     gpu_policy=job["gpu_policy"], min_vram_mib=job["min_vram_mib"])
     _remote(mission, fd, job, submit_request=request)
@@ -395,7 +432,7 @@ def patch(mission, request_id):
             raise ValueError("Local session identity changed")
         data = mission.patch(job["task"])
     else:
-        response = _call(mission, job, dispatch.pool_lookup("patch", request_id))
+        response = _call(mission, job, dispatch.pool_lookup("patch", _dispatch_id(job)))
         encoded = response.get("data")
         if (response.get("sha256") != job["patch_sha256"] or type(response.get("size")) is not int
                 or response["size"] != job["patch_size"] or not isinstance(encoded, str)

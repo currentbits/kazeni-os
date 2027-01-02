@@ -175,7 +175,8 @@ class ExtensionsPage:
             try:
                 details = self._installed_extension(state)
             except (OSError, extension.ExtensionError):
-                summary = tr("The installed widget could not be verified.")
+                summary = tr("The installed widget could not be verified.") + " " + tr(
+                    "Remove it before installing a new example. You’ll be asked for access again.")
             else:
                 if details.problem:
                     status = tr(details.problem)

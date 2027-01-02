@@ -1,0 +1,141 @@
+{
+  "image": "kazeni-0.62.0-x86_64.iso",
+  "image_sha256": "a883ebd6cf6cbf9ef06a2d1cc4473cefd9fabcf71fd0984c634827041cb9dbea",
+  "guest_mib": 3072,
+  "guest_vcpus": 3,
+  "worker_write_mib": 1800,
+  "worker_limit_mib": 1280,
+  "worker_swap_mib": 256,
+  "measurements": [
+    {
+      "echoed": 24,
+      "target_met": false,
+      "desktop_stall": {
+        "longest_ms": 3123.12,
+        "action": "launcher open",
+        "response_seen": true,
+        "multi_second_freeze": true
+      },
+      "typing": {
+        "samples_ms": [
+          236.43,
+          125.53,
+          129.06,
+          133.37,
+          93.7,
+          153.79,
+          159.08,
+          122.05,
+          129.74,
+          113.93,
+          166.36,
+          192.01,
+          188.68,
+          213.53,
+          254.61,
+          328.59,
+          137.02,
+          111.07,
+          187.08,
+          139.37,
+          185.99,
+          93.18,
+          61.4,
+          74.64
+        ],
+        "median_ms": 138.19,
+        "p95_ms": 254.61,
+        "max_ms": 328.59
+      },
+      "launcher": {
+        "samples_ms": [
+          3123.12,
+          860.02,
+          433.0,
+          773.41,
+          658.22
+        ],
+        "median_ms": 773.41,
+        "p95_ms": 3123.12,
+        "max_ms": 3123.12
+      },
+      "workspace": {
+        "samples_ms": [
+          257.45,
+          188.03,
+          219.99,
+          271.79,
+          289.99
+        ],
+        "median_ms": 257.45,
+        "p95_ms": 289.99,
+        "max_ms": 289.99
+      }
+    },
+    {
+      "echoed": 24,
+      "target_met": true,
+      "desktop_stall": {
+        "longest_ms": 1252.75,
+        "action": "launcher open",
+        "response_seen": true,
+        "multi_second_freeze": false
+      },
+      "typing": {
+        "samples_ms": [
+          49.67,
+          46.2,
+          35.45,
+          47.44,
+          50.91,
+          47.03,
+          48.15,
+          59.92,
+          47.18,
+          49.88,
+          45.15,
+          33.54,
+          47.22,
+          46.77,
+          77.65,
+          42.88,
+          33.19,
+          84.9,
+          49.68,
+          34.08,
+          33.61,
+          50.26,
+          47.14,
+          34.43
+        ],
+        "median_ms": 47.16,
+        "p95_ms": 77.65,
+        "max_ms": 84.9
+      },
+      "launcher": {
+        "samples_ms": [
+          1252.75,
+          393.08,
+          383.35,
+          528.53,
+          390.57
+        ],
+        "median_ms": 393.08,
+        "p95_ms": 1252.75,
+        "max_ms": 1252.75
+      },
+      "workspace": {
+        "samples_ms": [
+          98.64,
+          105.52,
+          155.7,
+          138.64,
+          112.89
+        ],
+        "median_ms": 112.89,
+        "p95_ms": 155.7,
+        "max_ms": 155.7
+      }
+    }
+  ]
+}

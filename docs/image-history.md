@@ -8,6 +8,22 @@ Each entry records one development image of Kazeni OS: its checksum, what was tr
 
 Some entries end with test commands. They describe the versions of that time. Use the current guides instead.
 
+## 0.62.0 development image, 2 January 2027
+
+We built the x86-64 image from `933c8a6` with the Arch archive of 10 December 2026. Its 2,139,197,440 bytes have SHA-256 `a883ebd6cf6cbf9ef06a2d1cc4473cefd9fabcf71fd0984c634827041cb9dbea`. We verified the test signatures, checksums, signed package source and 658-package [manifest](../iso/manifest.x86_64). All 774 entries across the four shared packages matched the staged payloads. We checked 49 live package entries separately. The release scanner reported no problems in the source, Git history or 102,861 image files. The licence inventory still has two missing declarations.
+
+The Adaptec download was rate limited. The builder verified the fallback archive, licence and firmware. The optional wd719x and Renesas files were absent. Glycin reported that Bubblewrap was unavailable in the build container. The QEMU live desktop booted via UEFI and passed the launcher, theme and tiling checks. The desktop portal logged startup warnings. No physical hardware was tested.
+
+On an encrypted 0.61 installation, declining the signed update preserved the system state. Installing it and rebooting brought up 0.62. The old widget stopped reporting counts. Installing the new example required fresh consent and revoking access stopped the feed. A checkpoint boot restored the original 0.61 package set and preserved a newer document, locale and keyboard settings.
+
+A fresh encrypted installation also booted and created a recovery checkpoint. In two [deliberate overruns](desktop-pressure.md#062-overrun), only the oversized worker was killed. One run recorded a 3.12-second launcher delay. We transferred a desktop profile to a second account, rebooted and verified undo. The signed queue widget reported one running job and one queued job, rejected the clipboard permission request, rolled back and stopped after revocation. Both jobs completed. Mission Control passed a live session.
+
+[Ten consecutive coding desktops and three paired trials](reliability.md#062-desktop-trials) passed on retry under a 16 GiB limit. The first paired trial missed the typing target and timed out waiting for a queued report. The first launcher opening took 7.33 seconds on that attempt and 2.92 seconds on the next, before the coding and Linux CI jobs started.
+
+The first disk space check for the Windows workflow timed out before either VM started. On retry, Windows Server 2022 streamed a live log, built and ran a C# program and exported the executable. The dependent Linux job ran in a clean checkout. Both guests shut down and the host checkout stayed unchanged.
+
+The [compute pool trial](pool-trial.md) used the same controller code with the test harness from `286324b`. Two peer identities on one Linux host used pinned TLS, a Python client, real VMs and scripted inference. After a lost reply and a submitting process exit, the worker recorded one claim and one VM boot. We verified the returned patch, cancellation and cleanup after a 300-second lease expired. An incompatible worker, a mismatched commit, a revoked grant and an expired queue entry produced no VM starts. With the worker paused, a queued task started locally after a slot became available. Both checkouts and indexes stayed clean. The [trial report](pool-trial-0.62.json) records the expected failed task for lease expiry. A T3 Code trial on independent Linux machines remains open.
+
 ## 0.61.0 development image, 1 January 2027
 
 We built the x86-64 image from `2841398` with the Arch archive of 10 December 2026. Its 2,139,193,344 bytes have SHA-256 `a8b0945fe01328c47c69ffbf69d029d8f845b9ba895f7ca472abbe9871dbf8ed`. The image and package source used private test keys. We verified the signed checksum list, both file hashes, the 658-package [manifest](../iso/manifest.x86_64) and the staged repository inventory. The release check covered the source, Git history and 102,860 files on the image. The licence inventory still lists iana-etc and licenses without licence declarations.

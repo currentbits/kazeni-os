@@ -14,9 +14,9 @@ You do not have to install it. The tools also run from this repository on anothe
 
 ## Status
 
-**Version [0.61.0](docs/roadmap.md#061--customisation-and-extensions) is available as a source code preview.** Try a theme and bar layout for 15 seconds, [move your desktop profile](docs/settings.md#move-a-desktop-profile) to another account or add a [signed queue widget](docs/extensions.md). You choose whether it can read local job counts.
+**Version [0.62.0](docs/roadmap.md#062--coding-when-this-computer-is-busy) is available as a source code preview.** In Mission Control, [set up the compute pool](docs/compute-pool.md#set-up-the-pool-in-mission-control) and choose **Review pool placement** on a coding assignment. You can check why a task is waiting, where it ran and when its worker last replied.
 
-The experimental [compute pool](docs/compute-pool.md) is off by default. Review the project, commit and model destinations before enabling submissions. We [tested two peers on one host](docs/image-history.md#0610-development-image-1-january-2027). A T3 Code trial on two separate machines remains open.
+The experimental [compute pool](docs/compute-pool.md) is off by default. Review the project, commit and model destinations before enabling submissions. We [tested two peers on one host](docs/image-history.md#0620-development-image-2-january-2027). A T3 Code trial on two separate machines remains open.
 
 Start in [Agents](docs/mission.md#agents-panel) to connect a client, manage [local models](docs/local-models.md) or inspect [usage](docs/usage.md). Open the [project console](docs/agent-console.md) with **Super+Shift+A**.
 

@@ -2,6 +2,16 @@
 
 What changed in each version of Kazeni OS, newest first. Versions before 0.50 were development builds that were not published. [Image history](docs/image-history.md) lists the checksum and the trials of each built image. The [roadmap](docs/roadmap.md) describes what is still open.
 
+## 0.62.0
+
+Published as source code on 2 January 2027.
+
+- [Set up the compute pool](docs/compute-pool.md#set-up-the-pool-in-mission-control) in Mission Control and review the worker order, model destinations and limits before enabling placement.
+- Open a pool review from a coding assignment. Follow the queue age and last confirmed worker reply under the same request ID.
+- [Check a project MCP connection](docs/compute-pool.md#use-a-project-scoped-mcp-client) for T3 Code locally before enabling task tools.
+- Wait before starting a new offload if the controller lacks memory or disk space to supervise it. Retry a confirmed refusal after a fresh capacity check while keeping the public request ID.
+- [Reinstall the queue widget](docs/extensions.md) after upgrading from 0.61. The old examples expire at 0.62 and the new preview key requires fresh consent.
+
 ## 0.61.0
 
 Published as source code on 2 January 2027.

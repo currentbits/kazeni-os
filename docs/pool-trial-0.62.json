@@ -1,0 +1,213 @@
+{
+  "topology": "same-host",
+  "client": "python",
+  "model": "scripted",
+  "cases": {
+    "lost_reply_controller_restart": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "finished",
+        "placement": "worker",
+        "request_age_s": 37.629,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 1,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 1,
+        "vm_starts": 1,
+        "sessions": 1,
+        "running": false,
+        "cleaned": true,
+        "outcome": "success",
+        "export_present": true,
+        "cleanup_after_guest_finished_s": 3.228
+      },
+      "patch_verified": true,
+      "placement_observed_s": 0.365,
+      "cleanup_observed_s": 0.002
+    },
+    "cancellation": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "cancelled",
+        "placement": "worker",
+        "request_age_s": 40.605,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 2,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 1,
+        "vm_starts": 1,
+        "sessions": 1,
+        "running": false,
+        "cleaned": true,
+        "outcome": "cancelled",
+        "export_present": false
+      },
+      "cleanup_observed_s": 0.705
+    },
+    "expired_vm_lease": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "failed",
+        "placement": "worker",
+        "request_age_s": 301.213,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 1,
+        "vm_starts": 1,
+        "sessions": 1,
+        "running": false,
+        "cleaned": true,
+        "outcome": "expired",
+        "export_present": false,
+        "cleanup_after_lease_s": 0.334
+      }
+    },
+    "incompatible_worker": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "cancelled",
+        "placement": null,
+        "request_age_s": 0.165,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 0,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "queued": true
+    },
+    "mismatched_commit": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "cancelled",
+        "placement": null,
+        "request_age_s": 0.31,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": false,
+        "claims": 0,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "queued": true
+    },
+    "revoked_grant": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "cancelled",
+        "placement": null,
+        "request_age_s": 0.167,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 0,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "queued": true
+    },
+    "expired_placement_deadline": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 0,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "expired",
+        "placement": null,
+        "request_age_s": 4.662,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 0,
+        "vm_starts": 0,
+        "sessions": 0
+      }
+    },
+    "paused_worker_recovery": {
+      "controller": {
+        "role": "controller",
+        "total_vm_starts": 1,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "state": "finished",
+        "placement": "controller",
+        "request_age_s": 62.53,
+        "vm_starts": 1,
+        "sessions": 1,
+        "running": false,
+        "cleaned": true,
+        "outcome": "success",
+        "export_present": true,
+        "cleanup_after_guest_finished_s": 3.237
+      },
+      "worker": {
+        "role": "worker",
+        "total_vm_starts": 3,
+        "all_clean": true,
+        "fixture_unchanged": true,
+        "claims": 0,
+        "vm_starts": 0,
+        "sessions": 0
+      },
+      "queued": true,
+      "patch_verified": true,
+      "placement_observed_s": 20.666,
+      "cleanup_observed_s": 0.001
+    }
+  }
+}

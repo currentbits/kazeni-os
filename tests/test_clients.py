@@ -11,7 +11,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
-from kazeni import clients
+from kazeni import clients, compute_pool
 from kazeni.controller import Controller, record
 from kazeni.mission import Mission
 
@@ -75,6 +75,58 @@ class ClientTests(unittest.TestCase):
         self.assertEqual({tool["name"] for tool in tools},
                          {"ci_plan", "ci_import", "ci_list", "ci_images", "ci_caches", "ci_containers", "ci_status",
                           "ci_logs", "ci_artifact"})
+
+    def commit(self):
+        subprocess.run(["git", "-C", self.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                        "commit", "-q", "--allow-empty", "-m", "New revision"], check=True)
+        return subprocess.check_output(["git", "-C", self.repo, "rev-parse", "HEAD"], text=True).strip()
+
+    def test_pool_check_exports_only_preview_without_contacting_workers(self):
+        commit = self.commit()
+        (self.repo / "private-note").write_text("private draft")
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--repo", type=Path)
+        compute_pool.configure(parser.add_subparsers())
+        args = parser.parse_args(["--repo", str(self.repo), "pool", "--state-dir", str(self.state), "check-client"])
+        output = io.StringIO()
+        with redirect_stdout(output), patch.object(compute_pool, "_probe", side_effect=AssertionError):
+            self.assertEqual(compute_pool.main(args), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["commit"], commit)
+        self.assertEqual(result["tools"], ["kazeni_pool_preview"])
+        self.assertIn("uncommitted", " ".join(result["next_steps"]))
+        self.assertNotIn("private-note", output.getvalue())
+        server = result["configuration"]["mcpServers"]["kazeni-pool"]
+        self.assertNotIn("--tasks", server["args"])
+        self.assertIn(str(self.state), server["args"])
+        preview = self.call(server, "tools/call", {"name": "kazeni_pool_preview", "arguments": {}})
+        self.assertEqual(preview["structuredContent"]["commit"], commit)
+        self.assertTrue(preview["structuredContent"]["dirty"])
+        self.assertFalse(compute_pool.status(self.mission)["enabled"])
+
+    def test_pool_task_check_needs_current_approval_and_never_resumes_work(self):
+        self.commit()
+        with self.assertRaisesRegex(clients.PreflightError, "controller model"):
+            clients.check_pool_client(self.mission, tasks=True)
+        policy = compute_pool.review(self.mission, [], local_model="private-model")
+        compute_pool.enable(self.mission, policy["review"])
+        result = clients.check_pool_client(self.mission, tasks=True)
+        spec = result["configuration"]["mcpServers"]["kazeni-pool"]
+        self.assertIn("--tasks", spec["args"])
+        self.assertEqual(set(result["tools"]), {"kazeni_pool_" + action for action in
+                                                ("preview", "submit", "status", "list", "cancel", "patch")})
+        self.assertFalse((self.owner.tasks / "pool-jobs").exists())
+        self.assertNotIn(policy["review"], str(result))
+        self.assertNotIn("private-model", str(result))
+        self.commit()
+        with self.assertRaisesRegex(clients.PreflightError, "this commit"):
+            clients.check_pool_client(self.mission, tasks=True)
+        self.assertIn("changed", " ".join(clients.check_pool_client(self.mission)["next_steps"]))
+
+    def test_pool_check_rejects_unexpected_permissions(self):
+        with patch.object(clients, "_inspect_server", return_value=({"kazeni_pool_preview", "guest_exec"}, None)):
+            with self.assertRaisesRegex(clients.PreflightError, "permissions"):
+                clients.check_pool_client(self.mission)
 
     def test_terminal_exports_preserve_argument_boundaries(self):
         self.mission.repo = self.root / '🦊 "quoted" \\ tab\t\x7f'

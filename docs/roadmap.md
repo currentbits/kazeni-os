@@ -21,7 +21,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 
 ## Plan for the next releases
 
-**[0.61.0](#061--customisation-and-extensions) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals and their order can change after trials.
+**[0.62.0](#062--coding-when-this-computer-is-busy) is the current source code preview.** The [image history](image-history.md) records verification for each build. The [changelog](../CHANGELOG.md) records changes already made. Later versions are proposals and their order can change after trials.
 
 | Version | Planned result |
 | --- | --- |
@@ -32,6 +32,7 @@ The [stages](#sequence-after-the-first-milestone) describe exit demonstrations. 
 | [0.59](#059--system-reliability) | Restore checkpoints in Settings, manage power and limit background jobs |
 | [0.60](#060--compute-pool-preview) | Run a coding task locally or on an approved worker |
 | [0.61](#061--customisation-and-extensions) | Share themes and settings, then try a permission-controlled plugin |
+| [0.62](#062--coding-when-this-computer-is-busy) | Set up offloading in Mission Control and verify where a coding task ran |
 
 ### 0.52: updates and settings · published with 0.53
 
@@ -215,6 +216,14 @@ The first [signed widget](extensions.md) shows local job counts with your permis
 **[0.61.0 trials](reliability.md#061-desktop-trials).** We checked profile transfer and undo across two accounts and a reboot, refused a widget update requesting clipboard access and rolled back a compatible update. Ten isolated desktops and three paired trials passed under a 16 GiB limit.
 
 **Still open.** Independent publishers, a marketplace, general extension programming interfaces and translations across the full desktop are outside this preview. Hardware measurements and the two-machine compute pool trial remain open.
+
+### 0.62 · Coding when this computer is busy
+
+**Published as source code on 2 January 2027.** [Set up the pool](compute-pool.md#set-up-the-pool-in-mission-control) in Mission Control. Review a coding assignment from the normal launch form, check the project MCP command locally and follow a request through a queued or uncertain handoff. The compute pool stays off by default.
+
+The [same-host rehearsal](pool-trial.md) tested a lost reply, submitting process exit, a paused worker, incompatible workers, a revoked grant, expiry and cancellation. The [desktop measurements](reliability.md#062-desktop-trials) include a missed response target. The controller checks that it has room to supervise new offloads before and after contacting a worker.
+
+**Next trials.** Repeat the [handoff](pool-trial.md) through T3 Code on two independent Linux KVM hosts. Keep placement experimental until this passes. Investigate long launcher waits under host contention. Physical 16 GB testing remains separate.
 
 ## 0.51 development preview
 

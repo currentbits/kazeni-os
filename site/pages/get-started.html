@@ -80,7 +80,13 @@ make install-mission</code></pre>
   <h2 id="compute-pool">Set up the compute pool</h2>
   <p>After setting up Mission Control, choose a Git project and open <strong>Fleet → Compute pool</strong>. Preview local capacity first. From the Kazeni source tree you can also run this command with the absolute path to your checkout.</p>
   <pre tabindex="0"><code>python3 -m kazeni --repo /path/to/project pool preview --local-only</code></pre>
-  <p>To submit work in 0.61, use the command line to review the commit and controller model before enabling assignments. If you want to offload, register a worker with the same project commit and set up its project grant. Follow the <a href="{{file docs/compute-pool.md}}">compute pool setup guide</a> to review the worker, enable submissions and check a returned patch. The <a href="/agents/#pool">placement workflow</a> shows what happens after you submit.</p>
+  <p>To offload, first <a href="{{file docs/compute-pool.md}}">register a worker and grant access</a> to the same project and commit on that machine. The pool is off by default for each project.</p>
+  <ol>
+    <li>Choose <strong>Set up pool → Use approved workers when busy</strong>. Select your workers, model and limits.</li>
+    <li>Choose <strong>Review setup</strong>. Check the commit, worker identities and where each model runs. A hosted model can receive project material and may charge for use. Choose <strong>Enable pool</strong> only if you agree.</li>
+    <li>Enter an assignment in the coding form and choose <strong>Review pool placement</strong>. Check what will leave this computer before you choose <strong>Submit one task</strong>. Uncommitted changes stay here.</li>
+  </ol>
+  <p>Follow the <a href="/agents/#pool">assignment and its patch</a> in Mission Control. Choose <strong>Disable pool</strong> to stop new placements. You can still check or cancel existing requests.</p>
 
   <h2 id="installing-on-a-disk">Installing on a disk</h2>
   <p class="warning"><strong>The installer erases the whole disk.</strong> It can also erase a disk with Windows or Linux on it, and what was there cannot be brought back. There is no dual boot. The installer has not been tested on physical computers, so use a virtual machine with a disk of at least 24 GiB.</p>

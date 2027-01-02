@@ -2,7 +2,7 @@
 # scripts/build-packages copies the source to tree/ and can choose some of the packages.
 pkgbase=kazeni
 pkgname=(${KAZENI_PACKAGES:-kazeni kazeni-desktop kazeni-live})
-pkgver=0.61.0
+pkgver=0.62.0
 pkgrel=1
 arch=(x86_64)
 url='https://kazenios.org'

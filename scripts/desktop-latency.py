@@ -14,11 +14,12 @@ from kazeni import vm  # noqa: E402
 
 TEXT = "kazeni" * 4
 WIDTH, HEIGHT = 1280, 800
+FREEZE_MS = 2000
 
 
 def summary(samples):
     return dict(samples_ms=samples, median_ms=round(statistics.median(samples), 2),
-                p95_ms=sorted(samples)[math.ceil(len(samples) * .95) - 1])
+                p95_ms=sorted(samples)[math.ceil(len(samples) * .95) - 1], max_ms=max(samples))
 
 
 def cell(frame, index, line=0):
@@ -66,7 +67,11 @@ def prompt_ready(pixels):
     return any(cursor(pixels, i, -1) for i in range(12, 21))
 
 
-def measure(directory):
+def measure(directory, result=None):
+    """Measure desktop input, keeping partial timings in the report on failure."""
+    if result is None:
+        result = {}
+    result.update(echoed=0, target_met=False)
     with vm.channel(directory, "monitor", timeout=15) as sock, sock.makefile("rwb") as stream, \
             tempfile.TemporaryDirectory(dir=directory) as tmp:
         if "QMP" not in json.loads(stream.readline()):
@@ -77,37 +82,55 @@ def measure(directory):
         def frame():
             return capture(stream, shot)
 
-        def press(keys, visible):
+        def press(action, keys, visible):
             start = time.monotonic()
-            vm.qmp_command(stream, "send-key", keys=[dict(type="qcode", data=k) for k in keys],
-                           **{"hold-time": 35})
-            while time.monotonic() - start < 12:
-                pixels = frame()
-                elapsed = time.monotonic() - start
-                if visible(pixels):
-                    time.sleep(max(.02, .25 - elapsed))
-                    return round(elapsed * 1000, 2)
-            raise TimeoutError(f"No matching visible response to {keys}")
+            response_seen = False
+            try:
+                vm.qmp_command(stream, "send-key", keys=[dict(type="qcode", data=k) for k in keys],
+                               **{"hold-time": 35})
+                while time.monotonic() - start < 12:
+                    pixels = frame()
+                    elapsed = time.monotonic() - start
+                    if visible(pixels):
+                        response_seen = True
+                        break
+                else:
+                    raise TimeoutError(f"No matching visible response to {keys}")
+            finally:
+                if not response_seen:
+                    elapsed = time.monotonic() - start
+                elapsed_ms = round(elapsed * 1000, 2)
+                stall = result.get("desktop_stall")
+                if stall is None or elapsed_ms > stall["longest_ms"]:
+                    result["desktop_stall"] = dict(longest_ms=elapsed_ms, action=action,
+                                                   response_seen=response_seen,
+                                                   multi_second_freeze=elapsed_ms >= FREEZE_MS)
+            time.sleep(max(.02, .25 - elapsed))
+            return elapsed_ms
 
         if not cursor(frame(), 0):
             raise RuntimeError("Start cat in a fresh live terminal on workspace 1 before measuring")
         samples = []
-        for i in range(len(TEXT)):
-            samples.append(press([TEXT[i]], lambda p: cursor(p, i + 1) and 3 < sum(glyph(p, i)) < 120))
-        press(["ret"], lambda p: sum(glyph(p, len(TEXT)-1, 1)) > 3)
+        try:
+            for i, key in enumerate(TEXT):
+                samples.append(press(f"typing key {i + 1}", [key],
+                                     lambda p: cursor(p, i + 1) and 3 < sum(glyph(p, i)) < 120))
+        finally:
+            if samples:
+                result["typing"] = summary(samples)
+        press("cat echo", ["ret"], lambda p: sum(glyph(p, len(TEXT)-1, 1)) > 3)
         terminal = frame()
         check_echo(terminal)
-        typing = summary(samples)
-        result = dict(typing=typing, echoed=len(TEXT), target_met=typing["p95_ms"] <= 150)
+        result.update(echoed=len(TEXT), target_met=result["typing"]["p95_ms"] <= 150)
         for action, keys, back in (("launcher", ["meta_l", "spc"], ["esc"]),
                                    ("workspace", ["meta_l", "2"], ["meta_l", "1"])):
             transitions = []
             for _ in range(5):
-                transitions.append(press(keys, lambda p: changed(p, terminal)))
+                transitions.append(press(f"{action} open", keys, lambda p: changed(p, terminal)))
                 time.sleep(.8)
                 if not changed(frame(), terminal):
                     raise RuntimeError(f"{action} did not stay visible")
-                press(back, lambda p: not changed(p, terminal))
+                press(f"{action} return", back, lambda p: not changed(p, terminal))
                 time.sleep(.8)
                 if changed(frame(), terminal):
                     raise RuntimeError(f"{action} failed to return to the terminal")
@@ -121,6 +144,9 @@ if __name__ == "__main__":
     parser.add_argument("result", type=Path)
     args = parser.parse_args()
     with args.result.open("x") as output:
-        data = measure(args.directory)
-        json.dump(data, output, indent=2)
-        print(json.dumps(data))
+        data = {}
+        try:
+            measure(args.directory, data)
+        finally:
+            json.dump(data, output, indent=2)
+            print(json.dumps(data))

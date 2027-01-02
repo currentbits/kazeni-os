@@ -35,10 +35,10 @@ Partition types and signatures alone cannot establish that Windows will boot. Th
 
 ### Repeat the preview trial
 
-On a KVM host with OVMF, xorriso, sgdisk and QEMU, use a trusted 0.61.0 ISO and the project's standalone 32 GiB [Windows CI image](windows.md). Give the trial a new output directory.
+On a KVM host with OVMF, xorriso, sgdisk and QEMU, use a trusted 0.62.0 ISO and the project's standalone 32 GiB [Windows CI image](windows.md). Give the trial a new output directory.
 
 ```sh
-python3 scripts/alongside-test.py out/kazeni-0.61.0-x86_64.iso "$KAZENI_WINDOWS_IMAGE" out/preview-trial
+python3 scripts/alongside-test.py out/kazeni-0.62.0-x86_64.iso "$KAZENI_WINDOWS_IMAGE" out/preview-trial
 ```
 
 The trial verifies that the installer helper and Setup window on the ISO match the source checkout. It runs those files directly from the live system. It runs the Qt interface offscreen as the live user on two separate boots. The first uses the original disk size. The second uses a temporary backing layer with 32 GiB added beyond the existing partitions and a relocated backup GPT. Each boot gets a fresh writable overlay. The test checks guest write and discard counters and looks for changes in the overlay after shutdown. It then boots Windows from the second result on another disposable layer and checks the guest agent. Only the serial logs remain.

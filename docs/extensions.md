@@ -1,6 +1,8 @@
 # Signed desktop widgets
 
-Kazeni 0.61 includes a preview of signed, declarative widgets. The example shows how many local jobs are running and queued in the project selected in Mission Control. You can try it offline from **System settings → Extensions**.
+Kazeni 0.62 includes a preview of signed, declarative widgets. The example shows how many local jobs are running and queued in the project selected in Mission Control. You can try it offline from **System settings → Extensions**.
+
+**Upgrading from 0.61 to 0.62.** The 0.61 examples expire at 0.62. The new examples use a new preview signing key. An older installation stays in your account but stops reporting counts. Choose **Remove** to clear it and its old permission, then inspect the bundled example and grant access again.
 
 ## Install and grant access
 

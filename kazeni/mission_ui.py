@@ -441,9 +441,9 @@ class Launch(W.QDialog):
         layout.addWidget(self.problem)
         self.submit = button("Launch", self.accept, "primary")
         self.submit.setDefault(True)
-        actions = row(None, button("Cancel", self.reject), self.submit)
-        actions.setContentsMargins(16, 0, 16, 16)
-        outer.addLayout(actions)
+        self.actions = row(None, button("Cancel", self.reject), self.submit)
+        self.actions.setContentsMargins(16, 0, 16, 16)
+        outer.addLayout(self.actions)
         if workflow:
             self.title.setText(workflow["title"])
             self.prompt.setPlainText(workflow["prompt"])
@@ -480,6 +480,46 @@ class Launch(W.QDialog):
                 self.problem.setText(f"Could not load pinned memories · {exc}")
                 self.problem.show()
         (self.assignments[0] if team else self.prompt).setFocus()
+
+    def offer_pool_review(self, mission, *, commit=None):
+        from .ci import revision
+        from .pool_jobs import settings
+
+        try:
+            policy = settings(mission)
+            if not policy["enabled"] or policy["commit"] != (commit or revision(mission.repo, "HEAD")):
+                return
+        except (OSError, ValueError, LookupError, subprocess.SubprocessError):
+            return
+
+        def review():
+            from .pool_panel import ComputePoolDialog
+
+            if self.parent().mission is not mission:
+                self.reject()
+                return
+            draft = self.title.text(), self.prompt.toPlainText(), policy["review"]
+            dialog = ComputePoolDialog(self, mission, task_draft=draft)
+            try:
+                dialog.exec()
+                if dialog.draft_submitted:
+                    self.reject()
+            finally:
+                dialog.deleteLater()
+
+        action = button("Review pool placement…", review)
+        action.setAutoDefault(False)
+        action.setToolTip("Review this title and task with the project's approved pool models and limits.")
+        self.actions.insertWidget(1, action)
+
+        def update():
+            agent = self.mode.currentData() == "agent"
+            action.setVisible(agent)
+            action.setEnabled(agent and bool(self.prompt.toPlainText().strip()))
+
+        self.mode.currentIndexChanged.connect(update)
+        self.prompt.textChanged.connect(update)
+        update()
 
     def workspace_changed(self):
         self.memory.setChecked(False)
@@ -1426,6 +1466,8 @@ class Window(W.QMainWindow):
             if client:
                 dialog.mode.setEnabled(False)
                 dialog.setWindowTitle("New session for " + clients.NAMES[client])
+        if not (team or manual or client or shared or local or workflow):
+            dialog.offer_pool_review(mission)
         if dialog.exec() and mission is self.mission:
             mode = "fleet" if team else dialog.mode.currentData()
             if shared and "route" in shared:
@@ -1517,6 +1559,8 @@ class Window(W.QMainWindow):
             dialog.content.layout().insertWidget(4, check)
             dialog.content.layout().insertWidget(5, label(hint, "muted", True))
         dialog.prompt.setFocus()
+        if request is None and profile is None and branch_revision is None and repair is None:
+            dialog.offer_pool_review(mission, commit=commit)
         dialog.fit_form()
         if dialog.exec() and mission is self.mission:
             settings = dict(dialog.settings, expected_commit=commit, forgejo_request=request, chat=chat.isChecked())

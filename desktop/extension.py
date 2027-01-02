@@ -19,7 +19,7 @@ QUEUE_ID = "kazeni.queue"
 QUEUE_ACCESS = "local-job-counts"
 PUBLISHER = "Kazeni preview"
 SIGNER = "kazeni-preview"
-KEY_FINGERPRINT = "dfc5a7624a2d494f1efa59b89c7a1b7b7cf9ed4e7844d8873692c2957854285e"
+KEY_FINGERPRINT = "5cb4fe955872195f9a56b64df584d675eb4aaf24cbd756e6ee3f4267b0594920"
 BUNDLE_LIMIT = 8192
 STATE_LIMIT = 32768
 VERSION = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -60,7 +60,7 @@ def version(value):
 
 def kazeni_version():
     if (ASSETS.parent.parent / "packaging/PKGBUILD").is_file():
-        return (0, 61, 0)
+        return (0, 62, 0)
     try:
         release = platform.freedesktop_os_release()
     except OSError:

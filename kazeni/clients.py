@@ -75,21 +75,26 @@ def launcher(client):
     return None
 
 
+def _project_server(mission, name, *options):
+    # Start Kazeni from its own source tree, even if the client starts in the
+    # selected project's directory. Paths are positional arguments to bash.
+    args = ["--repo", str(mission.repo), name]
+    if mission.state_dir is not None:
+        args.extend(["--state-dir", str(mission.state_dir)])
+    return {
+        "command": "/bin/bash",
+        "args": ["-c", 'cd -- "$1" && shift && exec "$@"', "kazeni-" + name,
+                 str(ROOT), sys.executable, "-m", "kazeni", *args, "mcp", *options],
+    }
+
+
 def config(mission, task_id, client, allow_input=False, *, with_ci=False):
     """Render a task-scoped coding connection and optional read-only CI access."""
     if client not in NAMES:
         raise ValueError(f"Unknown coding client: {client}")
     servers = json.loads(mission.mcp_config(task_id, allow_input))["mcpServers"]
     if with_ci:
-        ci_args = ["--repo", str(mission.repo), "ci"]
-        if mission.state_dir is not None:
-            ci_args.extend(["--state-dir", str(mission.state_dir)])
-        ci_args.append("mcp")
-        servers["kazeni-ci"] = {
-            "command": "/bin/bash",
-            "args": ["-c", 'cd -- "$1" && shift && exec "$@"', "kazeni-ci",
-                     str(ROOT), sys.executable, "-m", "kazeni", *ci_args],
-        }
+        servers["kazeni-ci"] = _project_server(mission, "ci")
     if client == "codex":
         # JSON string/array literals also work in TOML with literal Unicode and escaped DEL.
         def literal(value):
@@ -158,7 +163,7 @@ def _inspect_server(name, spec, task_id, timeout):
 
         try:
             send("initialize", 1, protocolVersion=mcp.PROTOCOL_VERSIONS[0], capabilities={},
-                 clientInfo={"name": "Kazeni Mission Control", "version": "0.61.0"})
+                 clientInfo={"name": "Kazeni Mission Control", "version": "0.62.0"})
             initialized = reply(1)
             info = initialized.get("serverInfo")
             if (initialized.get("protocolVersion") != mcp.PROTOCOL_VERSIONS[0]
@@ -184,6 +189,40 @@ def _inspect_server(name, spec, task_id, timeout):
                 process.wait(timeout=0.5)
             except (OSError, subprocess.TimeoutExpired):
                 process.kill()
+
+
+def check_pool_client(mission, *, tasks=False, timeout=5):
+    """Test tool discovery only. Even listing existing tasks can resume work."""
+    from . import compute_pool
+    from .studio_store import Store
+
+    options = ["--tasks"] if tasks else []
+    spec = _project_server(mission, "pool", *options)
+    expected = {"kazeni_pool_preview"}
+    if tasks:
+        expected.update({"kazeni_pool_" + action for action in ("submit", "status", "list", "cancel", "patch")})
+    tools, _ = _inspect_server("kazeni", spec, None, timeout)
+    if tools != expected:
+        raise PreflightError("The pool connection returned unexpected tool permissions.")
+
+    commit = compute_pool._head(mission)
+    policy = compute_pool.status(mission)
+    current = policy.get("commit") == commit
+    if tasks and not (current and policy.get("local")):
+        raise PreflightError("Review and enable a controller model for this commit in Fleet → Compute pool "
+                             "before exporting task tools.")
+    steps = []
+    if policy["enabled"] and not current:
+        steps.append("The approved commit changed. Review this project again in Fleet → Compute pool.")
+    elif not policy.get("workers"):
+        steps.append("This project has no approved remote workers. Placement stays local.")
+    if Store(mission.repo).status():
+        steps.append("Review uncommitted changes. Only committed files can go to a worker.")
+    if tasks:
+        steps.append("Task tools can start billable work and read patches. Use only with a trusted client.")
+    steps.extend([SETUP["t3"], "In a new session, call kazeni_pool_preview and verify the commit before submitting work."])
+    return {"commit": commit, "tools": sorted(tools), "next_steps": steps,
+            "configuration": {"mcpServers": {"kazeni-pool": spec}}}
 
 
 def preflight(mission, task_id, client, *, allow_input=False, with_ci=False, timeout=5):

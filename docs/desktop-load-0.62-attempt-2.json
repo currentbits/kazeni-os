@@ -1,0 +1,390 @@
+{
+  "passed": true,
+  "image": "kazeni-0.62.0-x86_64.iso",
+  "runner": "linux-x64",
+  "source": "95ef083b92f156437cc4e4fd7ac849690a875a3c",
+  "idle": {
+    "echoed": 24,
+    "target_met": true,
+    "desktop_stall": {
+      "longest_ms": 2921.96,
+      "action": "launcher open",
+      "response_seen": true,
+      "multi_second_freeze": true
+    },
+    "typing": {
+      "samples_ms": [
+        79.06,
+        99.12,
+        102.92,
+        96.25,
+        88.84,
+        94.17,
+        85.34,
+        93.93,
+        74.82,
+        78.66,
+        76.21,
+        87.96,
+        106.67,
+        106.43,
+        98.52,
+        63.15,
+        91.25,
+        87.15,
+        77.39,
+        76.96,
+        61.47,
+        65.49,
+        85.48,
+        115.43
+      ],
+      "median_ms": 87.56,
+      "p95_ms": 106.67,
+      "max_ms": 115.43
+    },
+    "launcher": {
+      "samples_ms": [
+        2921.96,
+        681.24,
+        577.39,
+        593.44,
+        955.87
+      ],
+      "median_ms": 681.24,
+      "p95_ms": 2921.96,
+      "max_ms": 2921.96
+    },
+    "workspace": {
+      "samples_ms": [
+        224.22,
+        268.78,
+        232.13,
+        147.82,
+        267.9
+      ],
+      "median_ms": 232.13,
+      "p95_ms": 268.78,
+      "max_ms": 268.78
+    }
+  },
+  "peak_scope_bytes": 9587134464,
+  "memory_events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+  "wait_reason": "Waiting for a VM slot (2 active)",
+  "queue_position": 1,
+  "agent_commands": 67,
+  "before": {
+    "active": 2,
+    "limit": 2,
+    "profile": "automatic",
+    "cpus": 10,
+    "cpu_budget": 9,
+    "total_mib": 24032,
+    "budget_vms": 4,
+    "budget_source": "cgroup",
+    "ceiling_mib": 13312,
+    "env_limit": 2,
+    "cgroup_vms": 4,
+    "headroom_mib": 2048,
+    "guest_resident_mib": 4557,
+    "pending_mib": 1587,
+    "reserved_mib": 6144,
+    "reserved_cpus": 4,
+    "available_mib": 9380,
+    "available": 0,
+    "reason": "Waiting for a VM slot (2 active)",
+    "queued": 1,
+    "pressure": {
+      "memory": {
+        "some": {
+          "avg10": 0.91,
+          "avg60": 0.59
+        },
+        "full": {
+          "avg10": 0.91,
+          "avg60": 0.58
+        }
+      },
+      "io": {
+        "some": {
+          "avg10": 0.3,
+          "avg60": 0.2
+        },
+        "full": {
+          "avg10": 0.15,
+          "avg60": 0.12
+        }
+      },
+      "cpu": {
+        "some": {
+          "avg10": 8.63,
+          "avg60": 9.07
+        },
+        "full": {
+          "avg10": 0.0,
+          "avg60": 0.0
+        }
+      },
+      "cgroup_cpu": [
+        {
+          "some": {
+            "avg10": 5.18,
+            "avg60": 4.57
+          },
+          "full": {
+            "avg10": 1.59,
+            "avg60": 1.45
+          }
+        },
+        {
+          "some": {
+            "avg10": 5.83,
+            "avg60": 5.34
+          },
+          "full": {
+            "avg10": 1.44,
+            "avg60": 1.42
+          }
+        },
+        {
+          "some": {
+            "avg10": 8.63,
+            "avg60": 9.07
+          },
+          "full": {
+            "avg10": 0.0,
+            "avg60": 0.0
+          }
+        }
+      ],
+      "cgroup_memory": [
+        {
+          "some": {
+            "avg10": 1.98,
+            "avg60": 1.12
+          },
+          "full": {
+            "avg10": 1.98,
+            "avg60": 1.12
+          }
+        },
+        {
+          "some": {
+            "avg10": 1.99,
+            "avg60": 1.1
+          },
+          "full": {
+            "avg10": 1.99,
+            "avg60": 1.09
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.91,
+            "avg60": 0.59
+          },
+          "full": {
+            "avg10": 0.91,
+            "avg60": 0.58
+          }
+        }
+      ],
+      "disk_free_mib": 3051,
+      "swap_mib": 0,
+      "reason": "Waiting for 4 GiB free disk space for VM working files"
+    }
+  },
+  "loaded": {
+    "echoed": 24,
+    "target_met": true,
+    "desktop_stall": {
+      "longest_ms": 1113.36,
+      "action": "launcher open",
+      "response_seen": true,
+      "multi_second_freeze": false
+    },
+    "typing": {
+      "samples_ms": [
+        112.56,
+        112.98,
+        70.38,
+        86.85,
+        93.11,
+        78.62,
+        68.42,
+        52.21,
+        72.27,
+        61.92,
+        68.29,
+        59.56,
+        56.65,
+        47.84,
+        53.66,
+        71.36,
+        82.12,
+        74.73,
+        54.37,
+        50.87,
+        86.11,
+        53.17,
+        60.0,
+        108.83
+      ],
+      "median_ms": 69.4,
+      "p95_ms": 112.56,
+      "max_ms": 112.98
+    },
+    "launcher": {
+      "samples_ms": [
+        1113.36,
+        690.71,
+        485.24,
+        605.24,
+        471.16
+      ],
+      "median_ms": 605.24,
+      "p95_ms": 1113.36,
+      "max_ms": 1113.36
+    },
+    "workspace": {
+      "samples_ms": [
+        215.44,
+        163.96,
+        187.33,
+        169.13,
+        243.73
+      ],
+      "median_ms": 187.33,
+      "p95_ms": 243.73,
+      "max_ms": 243.73
+    }
+  },
+  "after": {
+    "active": 2,
+    "limit": 2,
+    "profile": "automatic",
+    "cpus": 10,
+    "cpu_budget": 9,
+    "total_mib": 24032,
+    "budget_vms": 4,
+    "budget_source": "cgroup",
+    "ceiling_mib": 13312,
+    "env_limit": 2,
+    "cgroup_vms": 4,
+    "headroom_mib": 2048,
+    "guest_resident_mib": 4602,
+    "pending_mib": 1542,
+    "reserved_mib": 6144,
+    "reserved_cpus": 4,
+    "available_mib": 9316,
+    "available": 0,
+    "reason": "Waiting for a VM slot (2 active)",
+    "queued": 1,
+    "pressure": {
+      "memory": {
+        "some": {
+          "avg10": 0.1,
+          "avg60": 0.4
+        },
+        "full": {
+          "avg10": 0.1,
+          "avg60": 0.4
+        }
+      },
+      "io": {
+        "some": {
+          "avg10": 0.49,
+          "avg60": 0.29
+        },
+        "full": {
+          "avg10": 0.19,
+          "avg60": 0.12
+        }
+      },
+      "cpu": {
+        "some": {
+          "avg10": 14.32,
+          "avg60": 10.4
+        },
+        "full": {
+          "avg10": 0.0,
+          "avg60": 0.0
+        }
+      },
+      "cgroup_cpu": [
+        {
+          "some": {
+            "avg10": 7.29,
+            "avg60": 5.48
+          },
+          "full": {
+            "avg10": 2.57,
+            "avg60": 1.68
+          }
+        },
+        {
+          "some": {
+            "avg10": 7.78,
+            "avg60": 6.19
+          },
+          "full": {
+            "avg10": 2.45,
+            "avg60": 1.59
+          }
+        },
+        {
+          "some": {
+            "avg10": 14.32,
+            "avg60": 10.4
+          },
+          "full": {
+            "avg10": 0.0,
+            "avg60": 0.0
+          }
+        }
+      ],
+      "cgroup_memory": [
+        {
+          "some": {
+            "avg10": 0.18,
+            "avg60": 0.74
+          },
+          "full": {
+            "avg10": 0.18,
+            "avg60": 0.74
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.26,
+            "avg60": 0.78
+          },
+          "full": {
+            "avg10": 0.26,
+            "avg60": 0.78
+          }
+        },
+        {
+          "some": {
+            "avg10": 0.1,
+            "avg60": 0.4
+          },
+          "full": {
+            "avg10": 0.1,
+            "avg60": 0.4
+          }
+        }
+      ],
+      "disk_free_mib": 3045,
+      "swap_mib": 0,
+      "reason": "Waiting for 4 GiB free disk space for VM working files"
+    }
+  },
+  "observed_queue_s": 154.90341448783875,
+  "cleanup_s": {
+    "cb9f38beaef00c03eea2416e": 3.606428861618042,
+    "9980651f6eea65c2e2c04b54": 0.6716628074645996,
+    "9e96ff9fbaa50d2a07e3ea63": 3.2427210807800293
+  },
+  "queue_to_start_s": 186.59168577194214
+}

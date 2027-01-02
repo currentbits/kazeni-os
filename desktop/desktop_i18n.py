@@ -148,6 +148,8 @@ DUTCH.update({
     "Roll back": "Vorige versie",
     "Signing identity": "Ondertekenaar",
     "Signing key SHA-256": "SHA-256 van de sleutel",
+    "Remove it before installing a new example. You’ll be asked for access again.":
+        "Verwijder de widget voor je een nieuw voorbeeld installeert. Je moet opnieuw toestemming geven.",
     "The installed widget could not be verified.": "De geïnstalleerde widget kon niet worden geverifieerd.",
     "The saved extension state could not be read.": "De instellingen van de uitbreidingen zijn onleesbaar.",
     "The widget stays disabled until you enable it and allow access.": "De widget blijft uit totdat je deze inschakelt en toegang geeft.",

@@ -13,6 +13,7 @@ try:
     from PySide6.QtCore import QBuffer, QIODevice, QPoint, Qt
     from PySide6.QtGui import QPixmap
     from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
     from kazeni.mission_ui import application, Connect, Desktop, Launch, Mission, Window
 except ModuleNotFoundError as exc:
     if exc.name != "PySide6":
@@ -540,6 +541,54 @@ class WindowTests(unittest.TestCase):
                 lookup.assert_called_once_with("openai", None)
             else:
                 lookup.assert_not_called()
+
+    def test_normal_coding_form_opens_pool_review_and_keeps_local_launch_default(self):
+        commit, approval = "a" * 40, "b" * 32
+
+        def inspect(form):
+            form.show()
+            review = next(button for button in form.findChildren(QPushButton)
+                          if button.text() == "Review pool placement…")
+            self.assertTrue(form.submit.isDefault())
+            self.assertFalse(review.autoDefault())
+            self.assertFalse(review.isEnabled())
+            form.title.setText("Check the guest")
+            form.prompt.setPlainText("Inspect only the committed files.")
+            form.key.setText("local-form-key")
+            form.mode.setCurrentIndex(form.mode.findData("coding"))
+            self.assertTrue(review.isHidden())
+            form.mode.setCurrentIndex(form.mode.findData("agent"))
+            self.assertTrue(review.isEnabled())
+            pool.return_value.draft_submitted = False
+            review.click()
+            self.assertTrue(form.isVisible())
+            pool.assert_called_once_with(form, self.mission, task_draft=(
+                "Check the guest", "Inspect only the committed files.", approval))
+            self.assertEqual(form.prompt.toPlainText(), "Inspect only the committed files.")
+            pool.return_value.draft_submitted = True
+            review.click()
+            self.assertFalse(form.isVisible())
+            return form.result()
+
+        with patch("kazeni.ci.revision", return_value=commit), \
+                patch("kazeni.pool_jobs.settings", return_value=dict(enabled=True, commit=commit, review=approval)), \
+                patch("kazeni.pool_panel.ComputePoolDialog") as pool, \
+                patch.object(Launch, "exec", inspect), \
+                patch.object(self.window, "launch") as launch:
+            self.window.create()
+        launch.assert_not_called()
+        self.mission.launch_agent.assert_not_called()
+
+    def test_pool_review_requires_an_approved_current_commit(self):
+        for policy in (dict(enabled=False), dict(enabled=True, commit="b" * 40), OSError("unavailable")):
+            form = Launch(self.window)
+            self.addCleanup(form.deleteLater)
+            settings = (dict(side_effect=policy) if isinstance(policy, Exception) else dict(return_value=policy))
+            with patch("kazeni.pool_jobs.settings", **settings):
+                form.offer_pool_review(self.mission, commit="a" * 40)
+            self.assertFalse(any(button.text() == "Review pool placement…"
+                                 for button in form.findChildren(QPushButton)))
+            self.assertTrue(form.submit.isDefault())
 
     def test_client_switch_and_kitsu_approval(self):
         rendered = {False: "read", True: "write"}

@@ -48,13 +48,63 @@ The trial opens a terminal on an isolated 1280 × 800 live desktop. It sends 24 
 
 It repeats these actions while a coding session runs checks through Mission Control's guest command interface, a CI step repeatedly compresses and decompresses data, and a report waits for a slot. The trial caps admissions at two VMs and uses private task state. It checks queue position and reason through the same scheduler interface as Mission Control, finishes the coding session, waits for automatic admission and checks cleanup. No external model or network service is needed.
 
-`results.json` contains individual measurements, medians and nearest-rank 95th percentiles. Times include QEMU input injection and framebuffer polling until a visible change. They cannot establish physical keyboard or display latency. The desktop and the scheduled VMs share the host and memory scope, but the scheduler runs on the Linux host outside the owner VM. The script records the scope's peak memory and memory events. Queue time runs from submission to observed admission, while time to start includes boot. Cleanup includes the export hold or, for CI, the time from the final step finishing until closure.
+`results.json` contains individual measurements, medians, nearest-rank 95th percentiles and maxima for each pass. Read `loaded.typing.max_ms` for the slowest observed keystroke. With 24 samples, p95 can pass even when one key takes several seconds.
 
-The proposed typing target is a 95th percentile of at most 150 ms under load with no lost input, memory kills or guests left behind. A missed target or an incomplete trial must be investigated. Keep a failed report separate from any rerun.
+`loaded.desktop_stall.longest_ms` records the longest wait for an expected screen response during the probes, including typing, the `cat` echo, opening the launcher, switching workspaces and returning to the terminal. The `action` identifies the probe. If `response_seen` is false, the time is a lower bound for an unresolved response. Partial timings remain available if a probe fails. A wait of at least two seconds sets `multi_second_freeze`. Investigate it even if the typing target passes.
+
+The timings include QEMU input injection and framebuffer polling. They cover periods with a probe awaiting a response, so a freeze between probes may go unseen. Host scheduling and capture delays can contribute to the observed wait. The desktop and the scheduled VMs share the host and memory scope, and the scheduler runs on the Linux host outside the owner VM. The report records the scope's peak memory and memory events. Queue time runs from submission to observed admission, while time to start includes boot. Cleanup includes the export hold or, for CI, the time from the final step finishing until closure.
+
+The typing target requires all 24 characters echoed and a 95th percentile of at most 150 ms under load. A passing trial also requires zero memory kills, automatic admission of the queued job, and cleanup within 60 seconds with no guests left behind. Investigate missed targets and incomplete trials. Keep a failed report separate from any rerun.
 
 ## Scheduler pressure trial · 1 January 2027
 
 We ran the [bounded test](desktop-pressure.md#test-the-scheduler-in-a-dedicated-scope) with 1 GiB of RAM, no swap and a 20% quota on one logical CPU. With 453 MiB left, the scheduler blocked a new reservation. After the test released its allocation there were 1,014 MiB available. The scope's 10-second and 60-second CPU stall readings were 46.35% and 21.37%, and the scheduler still refused the reservation. Both local readings dropped below 10% without a memory kill. The shared host remained busy, so the global hold stayed active. This trial checks admission and local recovery. It does not measure typing latency.
+
+## 0.62 desktop trials
+
+We used the [0.62.0 image](image-history.md#0620-development-image-2-january-2027)
+and controller revision `286324b` on a shared Linux KVM host. Each trial ran in
+a separate 16 GiB systemd service. The first request in the first ten-desktop
+attempt expired while CPU pressure kept it queued. No VM started.
+
+[Ten consecutive coding desktops](qualification-0.62.json) passed on retry.
+Time to ready was 43.98 seconds at the median and 308.32 seconds at most,
+including admission waits. The sixth task waited for CPU pressure to ease
+and started automatically. Cleanup took 5.42 seconds at the median and
+5.57 seconds at most. All patches passed the applicability check. Each
+new session was denied access to the preceding task.
+
+**The [first paired run](desktop-load-0.62-attempt-1.json) missed the target.**
+Typing p95 was 247.53 ms before starting the coding and Linux CI jobs and
+191.64 ms while they ran. Both passes echoed all 24 characters. The first
+launcher opening took 7.33 seconds before the jobs started. The longest
+response under load was 1.34 seconds. Host CPU pressure averaged 60.85%
+over ten seconds at the start of the loaded measurement and 61.37% at
+the end. The queued report timed out waiting for admission after the coding
+job finished. The scope recorded zero memory kills. We retained the failed
+report separately. See also the [installed system overrun](desktop-pressure.md#062-overrun).
+
+**Three paired retries passed.** Revisions `95ef083`, `5fbe5d7` and
+`3da1422` used the same controller, image and test code. Each retry
+echoed all 24 characters before and during the workload. The coding
+agent completed 67, 67 and 68 checks respectively while Linux CI was
+active. In each run a third task waited for a VM slot, then for the CI
+disk reservation to clear. It started automatically. No retry left a VM
+behind or recorded a memory kill. The table counts only trials that
+started a desktop. One disk space check was stopped before the VM started.
+
+| Attempt | Longest response before jobs (ms) | Loaded typing median / p95 / max (ms) | Longest loaded response (ms) | Queue (s) | Slowest cleanup (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [2](desktop-load-0.62-attempt-2.json) | 2921.96 | 69.40 / 112.56 / 112.98 | 1113.36 | 154.90 | 3.61 |
+| [3](desktop-load-0.62-attempt-3.json) | 1731.91 | 51.27 / 71.91 / 81.54 | 704.10 | 151.69 | 3.37 |
+| [4](desktop-load-0.62-attempt-4.json) | 709.01 | 48.27 / 66.70 / 73.34 | 887.00 | 151.84 | 3.38 |
+
+Attempt 2 still flagged a multi-second delay. Its first launcher opening
+took 2.92 seconds and the next four took 0.58 to 0.96 seconds. The delay
+preceded both scheduled jobs. On the quietest run, attempt 4, the first
+opening took 0.71 seconds. No loaded probe on the three retries took two
+seconds. The measurements do not separate the cost of opening the
+launcher for the first time from host scheduling and frame capture.
 
 ## 0.61 desktop trials
 

@@ -88,6 +88,21 @@ class ExtensionPageTests(unittest.TestCase):
         self.settings.extension_actions["revoke"].click()
         self.assertFalse(self.store.state()["granted"])
 
+    def test_retired_signing_key_requires_removal_and_new_consent(self):
+        self.choose_example(0, self.ui.QDialog.DialogCode.Accepted)
+        self.store.enable(expected=self.store.state(), allow_counts=True)
+        with patch.object(self.ui.extension, "KEY_FINGERPRINT", "0" * 64):
+            self.settings.refresh_extensions()
+            self.assertIn("Remove it", self.settings.extension_summary.text())
+            self.assertFalse(self.settings.extension_example_button.isEnabled())
+            self.assertFalse(self.settings.extension_actions["enable"].isEnabled())
+            with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+                self.settings.extension_actions["remove"].click()
+            self.assertIsNone(self.store.state()["current"])
+        self.choose_example(0, self.ui.QDialog.DialogCode.Accepted)
+        self.assertFalse(self.store.state()["granted"])
+        self.assertFalse(self.store.state()["enabled"])
+
     def test_signed_permission_expansion_has_no_install_action(self):
         self.choose_example(0, self.ui.QDialog.DialogCode.Accepted)
         state = self.store.state()

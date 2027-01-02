@@ -27,7 +27,7 @@ kind: home
     <figure class="placement">
       <div class="placement-start">
         <h3>Submit a coding assignment</h3>
-        <p>Review the approved commit in Mission Control.</p>
+        <p>In Mission Control, review the commit, workers and models before you submit.</p>
       </div>
       <dl class="placement-paths">
         <div>
@@ -45,7 +45,8 @@ kind: home
       </dl>
       <figcaption><strong>When the assignment finishes, review its patch.</strong> You decide whether to apply it to your project.</figcaption>
     </figure>
-    <p class="offload-evidence">We tested placement, cancellation and patch return with two peers on one host. A two-machine T3 Code trial is still open.</p>
+    <p>Follow one request in Mission Control to see where it ran, why it waited and when the worker last replied. If this computer has too little memory or disk space to supervise the job, even remote work waits.</p>
+    <p class="offload-evidence">In a <a href="{{file docs/pool-trial.md}}">trial with two peers on one host</a>, a worker accepted a task but its reply never arrived. Kazeni recovered the original task and returned its patch. Only one VM started. A two-machine T3 Code trial is still open.</p>
     <p class="actions"><a class="button" href="/agents/#pool">Explore the compute pool</a> <a class="more" href="/get-started/#compute-pool">Set it up</a></p>
   </div>
 </section>

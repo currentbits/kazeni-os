@@ -203,7 +203,7 @@ def _record(result, expected=None):
     if not request_id or (expected is not None and request_id != expected) or not commit or state not in _STATES:
         raise ValueError("Invalid pool task record")
     title = result.get("title")
-    return {
+    record = {
         "id": request_id, "commit": commit, "state": state,
         "worker": _matching(result.get("worker"), _WORKER_NAME),
         "reason": _reason(result.get("reason"), _STATES[state], _JOB_REASONS),
@@ -212,6 +212,10 @@ def _record(result, expected=None):
         "created_at": _age(result.get("created_at")), "deadline": _age(result.get("deadline")),
         "position": _available(result.get("position")), "task": _matching(result.get("task"), TASK_ID),
     }
+    stamp = _age(result.get("last_worker_reply_at"))
+    if stamp is not None:
+        record["last_worker_reply_at"] = stamp
+    return record
 
 
 def _patch(result, request_id):

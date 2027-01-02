@@ -153,6 +153,12 @@ class PoolMcpTests(unittest.TestCase):
             self.assertEqual(reply["result"]["structuredContent"], expected)
         self.assertEqual(records["result"]["structuredContent"], {"tasks": [expected]})
 
+    def test_only_valid_contact_times_cross_the_connection(self):
+        record = dict(id="1" * 32, commit="a" * 40, state="checking", worker="builder")
+        self.assertEqual(pool_mcp._record(dict(record, last_worker_reply_at=123.5))["last_worker_reply_at"], 123.5)
+        for value in (None, float("inf"), -1, True, "private text"):
+            self.assertNotIn("last_worker_reply_at", pool_mcp._record(dict(record, last_worker_reply_at=value)))
+
     def test_task_arguments_cannot_select_project_worker_or_configuration(self):
         backend = self.task_backend()
         base = dict(request_id="1" * 32, commit="a" * 40, prompt="Review files")

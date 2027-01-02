@@ -189,7 +189,8 @@ def exercise(work, image, report, save):
             report.update(wait_reason=waiting, queue_position=1, agent_commands=0, before=verify_overlap())
             save()
             activity = pool.submit(checks)
-            report["loaded"] = measure(work)
+            report["loaded"] = {}
+            measure(work, report["loaded"])
             report["after"] = verify_overlap()
             save()
             # Stop the agent workload without cancelling the CI coordinator.
@@ -267,7 +268,8 @@ def main():
                 ready(serial, guest, 420)
                 time.sleep(5)
                 terminal(work)
-                report["idle"] = measure(work)
+                report["idle"] = {}
+                measure(work, report["idle"])
                 save()
                 terminal(work, reopen=True)
                 exercise(work, image, report, save)

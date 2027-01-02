@@ -19,6 +19,7 @@ try:
     from kazeni.fleet_dashboard import FleetDashboard
     from kazeni.mission_ui import application
     from kazeni.pool_panel import ComputePoolDialog, PatchReview
+    from kazeni.pool_setup import PoolSetupDialog
 except ModuleNotFoundError as exc:
     if exc.name != "PySide6":
         raise
@@ -79,8 +80,8 @@ class ComputePoolPanelTests(unittest.TestCase):
         self.disable = self.enterContext(patch.object(compute_pool, "disable", return_value=dict(enabled=False)))
         self.enable = self.enterContext(patch.object(compute_pool, "enable"))
 
-    def open(self):
-        self.view = ComputePoolDialog(None, self.mission)
+    def open(self, **options):
+        self.view = ComputePoolDialog(None, self.mission, **options)
         self.addCleanup(self.view.deleteLater)
         self.addCleanup(self.view.close)
         self.view.show()
@@ -216,6 +217,41 @@ class ComputePoolPanelTests(unittest.TestCase):
         draft.back.click()
         self.assertIsNone(view.review)
 
+    def test_coding_form_draft_prefills_once_and_marks_an_attempt(self):
+        view = self.open(task_draft=("Fix notes", "Fix a typo.", SETTINGS["review"]))
+        draft = view.review
+        self.assertEqual(draft.title.text(), "Fix notes")
+        self.assertEqual(draft.prompt.toPlainText(), "Fix a typo.")
+        self.assertFalse(view.draft_submitted)
+        self.api.submit.assert_not_called()
+        self.api.submit.side_effect = OSError("Connection lost")
+        draft.send.click()
+        self.assertTrue(view.draft_submitted)
+        self.settle()
+        self.assertIn("Connection lost", draft.note.text())
+        draft.back.click()
+        view.refresh_button.click()
+        self.settle()
+        self.assertIsNone(view.review)
+        view.new_button.click()
+        self.settle()
+        self.assertEqual(view.review.prompt.toPlainText(), "")
+
+    def test_coding_form_draft_discarded_on_mismatched_reload_or_prepare(self):
+        for changed_on_reload in (True, False):
+            with self.subTest(changed_on_reload=changed_on_reload):
+                changed = dict(SETTINGS, review="e" * 32)
+                self.settings.return_value = changed if changed_on_reload else SETTINGS
+                self.api.settings.side_effect = None
+                self.api.settings.return_value = changed
+                view = self.open(task_draft=("Fix notes", "Fix a typo.", SETTINGS["review"]))
+                self.assertIsNone(view.review)
+                self.assertIn("approval changed", view.note.text())
+                self.assertFalse(view.draft_submitted)
+                self.api.submit.assert_not_called()
+                view.close()
+        self.assertEqual(self.preview.call_count, 1)
+
     def test_submit_with_reviewed_remote_targets(self):
         view = self.open()
         view.new_button.click()
@@ -242,6 +278,10 @@ class ComputePoolPanelTests(unittest.TestCase):
         self.assertEqual(item.text(3), "2")
         self.assertRegex(item.text(4), r"\d{2}:\d{2}:\d{2}")
         self.assertIn("All local VM slots are in use", view.request_detail.text())
+        with patch("kazeni.pool_panel.time.time", return_value=request()["created_at"] + 63):
+            view.show_progress()
+        self.assertIn("Queued for 1m 03s", view.progress.text())
+        self.api.status.assert_not_called()
         started, release = Event(), Event()
         calls = []
 
@@ -249,7 +289,7 @@ class ComputePoolPanelTests(unittest.TestCase):
             calls.append((get_ident(), request_id))
             started.set()
             release.wait(5)
-            return request(state="checking", worker="builder", position=None)
+            return request(state="checking", worker="builder", position=None, last_worker_reply_at=1798800001)
 
         self.api.status.side_effect = status
         view.status_button.click()
@@ -262,6 +302,8 @@ class ComputePoolPanelTests(unittest.TestCase):
             release.set()
         self.settle()
         self.assertEqual(view.requests.currentItem().text(1), "Checking original worker")
+        self.assertIn("Last worker reply", view.progress.text())
+        self.assertIn("Check status", view.progress.text())
         self.api.cancel.return_value = request(state="finished", worker="builder", position=None)
         with patch("kazeni.pool_panel._confirm", return_value=False):
             view.cancel_button.click()
@@ -314,6 +356,38 @@ class ComputePoolPanelTests(unittest.TestCase):
         self.assertTrue(view.status_button.isEnabled())
         self.assertTrue(view.cancel_button.isEnabled())
         self.assertEqual(view.selected()["id"], "a" * 32)
+
+    def test_setup_enables_local_submission_and_disable_keeps_saved_requests(self):
+        self.api.settings.side_effect = None
+        self.api.settings.return_value = dict(enabled=False)
+        self.settings.return_value = dict(enabled=False)
+        self.enterContext(patch("kazeni.worker_health.registrations", return_value={}))
+        local = dict(SETTINGS["local"], max_turns=16, lease=3600)
+        policy = dict(SETTINGS, local=local, workers=[])
+        review = self.enterContext(patch.object(compute_pool, "review", return_value=policy))
+        self.enable.return_value = policy
+        view = self.open()
+        view.setup_button.click()
+        setup = view.findChild(PoolSetupDialog)
+        self.until(lambda: setup.job is None)
+        setup.model.setText(local["model"])
+        setup.review_button.click()
+        self.until(lambda: setup.job is None)
+        self.assertFalse(view.new_button.isEnabled())
+        self.enable.assert_not_called()
+        setup.enable_button.click()
+        self.until(lambda: view.can_submit)
+        review.assert_called_once()
+        self.enable.assert_called_once_with(view.mission, SETTINGS["review"])
+        self.assertIn("Local-only placement approved", view.policy.text())
+        self.assertTrue(view.new_button.isEnabled())
+        self.api.submit.assert_not_called()
+        with patch("kazeni.pool_panel._confirm", return_value=True):
+            view.stop_button.click()
+            self.settle()
+        self.disable.assert_called_once_with(view.mission)
+        self.assertFalse(view.new_button.isEnabled())
+        self.assertTrue(view.status_button.isEnabled())
 
     def test_reload_preserves_selection_and_disabled_pool_remains_readable(self):
         first = request()

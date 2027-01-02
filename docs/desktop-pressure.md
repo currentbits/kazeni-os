@@ -96,6 +96,37 @@ hold cleared after about 36 seconds and the ordinary memory hold after
 about 236 seconds. The temporary directory still had less than 4 GiB free,
 so the disk check remained in force.
 
+### 0.62 overrun
+
+A deliberately oversized worker hit its cgroup limit twice on a fresh encrypted
+[0.62 installation](image-history.md#0620-development-image-2-january-2027).
+Each trial used its own overlay, three virtual CPUs, 3 GiB of RAM and 723 MiB of
+compressed swap. The worker wrote random data into a 1,800 MiB allocation with
+a 1,280 MiB memory limit and 256 MiB swap limit. Both times the kernel killed
+that worker. The controller, Hyprland and Quickshell survived. No system
+service failed.
+
+**The first run missed the responsiveness target.** The [input measurements](desktop-overrun-0.62.json)
+include both attempts. The longest wait in each was the first launcher opening.
+All later openings in both runs took less than 900 ms. The host was quieter on
+the repeat. We did not isolate the cause of the first delay.
+
+| Run | Characters echoed | Typing p95 | Slowest key | Longest visible response |
+| --- | ---: | ---: | ---: | ---: |
+| First | 24/24 | 254.61 ms | 328.59 ms | 3,123.12 ms |
+| Repeat | 24/24 | 77.65 ms | 84.90 ms | 1,252.75 ms |
+
+These figures include virtual input delivery and frame capture. They cover
+actions with input pending. They cannot rule out other stalls between probes.
+
+Separately, a 1 GiB scope with a 20% CPU quota and no swap held new work
+first for memory, then for CPU. A second trial used a 1,536 MiB cgroup and
+a private 536 MiB filesystem. At 496 MiB of free space the pool held new
+remote work. With sustained CPU pressure and 880 MiB available, the
+controller reported the memory hold. Releasing both allocations restored
+the supervision budget. Ordinary local VM admission remained subject to
+the larger disk and CPU requirements.
+
 ### 0.61 overrun
 
 On an encrypted [0.61.0 installation](image-history.md#0610-development-image-1-january-2027)

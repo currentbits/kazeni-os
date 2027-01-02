@@ -3,8 +3,8 @@
     "format": 1,
     "id": "kazeni.queue",
     "kazeni": {
-      "before": "0.62.0",
-      "min": "0.61.0"
+      "before": "0.63.0",
+      "min": "0.62.0"
     },
     "name": "Job queue",
     "permissions": [
@@ -17,5 +17,5 @@
       "kind": "queue-counts"
     }
   },
-  "signature": "YtiRtcgcVaJ6JEUB/C/6aF1yRN683DUsHC5mKzXpbUtz0GHV05NrM6ao9lQSyoaAvmmUPP38+wYk9EwvG1LHAQ=="
+  "signature": "2SV0r+VWOIozzEP0pZdlhG8QCBEGGpfzPTSILRg9dCmno/iw+e0fFycjVSpE94vskLlBuwnhaihAI/qOTGhrCw=="
 }

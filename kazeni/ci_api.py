@@ -444,7 +444,7 @@ class MCPServer(mcp.Server):
 
     def _initialize(self, params):
         result = super()._initialize(params)
-        result["serverInfo"] = {"name": "kazeni-ci", "title": "Kazeni CI", "version": "0.61.0"}
+        result["serverInfo"] = {"name": "kazeni-ci", "title": "Kazeni CI", "version": "0.62.0"}
         return result
 
     def _tools_call(self, params):
