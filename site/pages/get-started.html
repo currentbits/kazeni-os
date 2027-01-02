@@ -12,6 +12,7 @@ description: Build the Kazeni OS image from source, start it in a virtual machin
       <li><a href="#from-source-to-desktop">From source to desktop</a></li>
       <li><a href="#first-steps-on-the-desktop">First steps on the desktop</a></li>
       <li><a href="#your-first-agent">Your first agent</a></li>
+      <li><a href="#compute-pool">Set up the compute pool</a></li>
       <li><a href="#installing-on-a-disk">Installing on a disk</a></li>
       <li><a href="#read-on">Read on</a></li>
     </ul>
@@ -75,6 +76,11 @@ cd kazeni</code></pre></li>
   <pre tabindex="0"><code>make mission-setup
 make install-mission</code></pre>
   <p>Then open <strong>Kazeni Mission Control</strong> from your applications menu, choose a Git project and open <strong>Agents</strong>. Select <strong>Built-in coding agent</strong> to get started. The <a href="{{file docs/first-agent.md}}">first agent guide</a> helps you choose a model and explains what is sent to it.</p>
+
+  <h2 id="compute-pool">Set up the compute pool</h2>
+  <p>After setting up Mission Control, choose a Git project and open <strong>Fleet → Compute pool</strong>. Preview local capacity first. From the Kazeni source tree you can also run this command with the absolute path to your checkout.</p>
+  <pre tabindex="0"><code>python3 -m kazeni --repo /path/to/project pool preview --local-only</code></pre>
+  <p>To submit work in 0.61, use the command line to review the commit and controller model before enabling assignments. If you want to offload, register a worker with the same project commit and set up its project grant. Follow the <a href="{{file docs/compute-pool.md}}">compute pool setup guide</a> to review the worker, enable submissions and check a returned patch. The <a href="/agents/#pool">placement workflow</a> shows what happens after you submit.</p>
 
   <h2 id="installing-on-a-disk">Installing on a disk</h2>
   <p class="warning"><strong>The installer erases the whole disk.</strong> It can also erase a disk with Windows or Linux on it, and what was there cannot be brought back. There is no dual boot. The installer has not been tested on physical computers, so use a virtual machine with a disk of at least 24 GiB.</p>

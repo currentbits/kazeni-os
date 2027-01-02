@@ -1,5 +1,5 @@
 title: Kazeni OS: a desktop for you and your agents
-description: A desktop operating system based on Arch Linux and Hyprland, with its own look, app store, settings and encrypted installer. AI agents can work on it and use temporary virtual machines for risky work.
+description: A desktop operating system based on Arch Linux and Hyprland, with its own look, app store, settings and encrypted installer. Run coding tasks in disposable virtual machines, with optional offloading to an approved worker when your computer is busy.
 kind: home
 ---
 <section class="hero">
@@ -7,8 +7,8 @@ kind: home
   <div class="wrap">
     <h1>A desktop for you. <span>And for the agents you work with.</span></h1>
     <div class="lead">
-      <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. It comes with its own look, the basic apps, an app store, an encrypted installer and a way back after a bad update. Your AI agents can work on it too, and use virtual machines for the risky parts.</p>
-      <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#desktop">See the desktop</a></p>
+      <p>Kazeni OS is a desktop operating system based on Arch Linux and Hyprland. Run coding tasks here first, or offload them to a worker you approve when your computer is busy. The desktop comes with an app store, an encrypted installer and a way back after a bad update.</p>
+      <p class="actions"><a class="button" href="/get-started/">Build it from source</a> <a class="more" href="#offload">See how offloading works</a></p>
       <p class="note">Version {{version}} is a development preview. Build it from source. There is no ISO to download yet. <a href="{{file CHANGELOG.md}}">What’s new</a></p>
     </div>
   </div>
@@ -18,6 +18,36 @@ kind: home
     {{image tiles narrow="tiles-tall" sizes="(max-width: 40rem) 92vw, 88vw" eager="yes" alt="The Kazeni OS desktop with three windows side by side below a slim dark bar: a file manager with folders, a terminal with facts about the system, and Chromium with the Get started page of this site."}}
     <figcaption>An installed Kazeni OS with the browser it comes with.</figcaption>
   </figure>
+</section>
+
+<section class="offload" id="offload">
+  <div class="wrap">
+    <h2>Offload coding work when your computer is busy</h2>
+    <p class="intro">The experimental compute pool places a coding assignment in one disposable Linux VM. It checks your computer first. Remote placement is off by default and optional for each project.</p>
+    <figure class="placement">
+      <div class="placement-start">
+        <h3>Submit a coding assignment</h3>
+        <p>Review the approved commit in Mission Control.</p>
+      </div>
+      <dl class="placement-paths">
+        <div>
+          <dt>Room here</dt>
+          <dd>Run in a VM on this computer.</dd>
+        </div>
+        <div>
+          <dt>Busy here, room on a worker</dt>
+          <dd>Run in a VM on a worker you approved. The worker needs the same commit and must grant access for the project.</dd>
+        </div>
+        <div>
+          <dt>All computers busy</dt>
+          <dd>Wait in the queue. Each time Kazeni checks for space, it tries this computer first.</dd>
+        </div>
+      </dl>
+      <figcaption><strong>When the assignment finishes, review its patch.</strong> You decide whether to apply it to your project.</figcaption>
+    </figure>
+    <p class="offload-evidence">We tested placement, cancellation and patch return with two peers on one host. A two-machine T3 Code trial is still open.</p>
+    <p class="actions"><a class="button" href="/agents/#pool">Explore the compute pool</a> <a class="more" href="/get-started/#compute-pool">Set it up</a></p>
+  </div>
 </section>
 
 <section class="everyday" id="desktop">
@@ -186,7 +216,7 @@ kind: home
           <li>When the computer is overloaded, new jobs wait. On an installed desktop, Kazeni uses compressed swap and can limit each virtual machine’s CPU and memory use. <a href="{{file docs/desktop-pressure.md}}">How the limits work</a></li>
           <li>Coding sessions in a virtual machine, with a live desktop, takeover and patch review.</li>
           <li>A <a href="/agents/#queue">signed queue widget</a> for local job counts.</li>
-          <li>An experimental <a href="/agents/#pool">compute pool</a> for one coding task at a time, with local work first and a patch for review.</li>
+          <li>Experimental <a href="#offload">offloading for coding assignments</a>, tested with two peers on one host.</li>
           <li>Teams of two to six agents, with one that combines their work.</li>
           <li>CI jobs on Linux and on Windows Server 2022.</li>
         </ul>

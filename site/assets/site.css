@@ -126,6 +126,72 @@ h1 span { display: block; font-weight: 300; letter-spacing: -.055em; }
 }
 .stage figcaption { color: var(--on-ground-soft); }
 
+/* Compute pool placement */
+.offload h2 { max-width: 22ch; text-wrap: initial; }
+.placement {
+  --route: var(--link);
+  margin-top: 2rem;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  background: var(--code);
+}
+.placement-start {
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: 1rem;
+  text-align: center;
+  border: 1px solid var(--route);
+  border-radius: .5rem;
+  background: var(--ground);
+  color: var(--on-ground);
+}
+.placement-start p { margin-top: .35rem; }
+.placement-paths { display: grid; gap: .75rem; margin-top: 1rem; }
+.placement-paths > div {
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-inline-start: .2rem solid var(--route);
+  border-radius: .5rem;
+  background: var(--paper);
+}
+.placement-paths dt { font-weight: 800; line-height: 1.3; }
+.placement-paths dd { margin-top: .4rem; color: var(--ink-soft); }
+.placement figcaption { margin-top: 1.15rem; text-align: center; }
+@media (min-width: 52rem) {
+  .placement-paths {
+    position: relative;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-top: 2.5rem;
+  }
+  .placement-paths::before {
+    content: "";
+    position: absolute;
+    inset: -1.25rem calc(100% / 6) auto;
+    border-top: 1px solid var(--route);
+  }
+  .placement-paths > div {
+    position: relative;
+    margin-inline: .5rem;
+    border-inline-start-width: 1px;
+    border-inline-start-color: var(--line);
+    border-top: .2rem solid var(--route);
+  }
+  .placement-paths > div::before {
+    content: "";
+    position: absolute;
+    bottom: calc(100% + .2rem);
+    left: 50%;
+    height: 1.25rem;
+    border-left: 1px solid var(--route);
+  }
+  .placement-paths > div:nth-child(2)::before { height: 2.5rem; }
+}
+.offload-evidence { margin-top: 1.2rem; color: var(--ink-soft); }
+.offload .actions, .pool .actions { margin-top: 1.4rem; }
+.pool .commands ~ p { max-width: 55rem; margin-top: 1rem; }
+
 /* One task */
 section { padding-block: var(--step); }
 .hero { padding-block: 0; }

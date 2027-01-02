@@ -4,7 +4,7 @@ kind: inner
 ---
 <section class="page-head">
   <div class="wrap"><h1>Agents on Kazeni OS</h1>
-  <p>Your agents run on the desktop. They borrow a virtual machine when the work needs one, and it is gone when the work is done.</p></div>
+  <p>Your agents run on the desktop. They borrow a virtual machine when the work needs one, and it is gone when the work is done. You can also <a href="#pool">offload a coding assignment</a> when this computer is busy.</p></div>
 </section>
 
 <section class="task" id="task">
@@ -112,12 +112,19 @@ kind: inner
   </div>
 </section>
 
-<section class="ways" id="pool">
+<section class="ways pool" id="pool">
   <div class="wrap">
-    <h2>When this computer is busy</h2>
-    <p class="intro">Preview where one coding task could run. Kazeni tries this computer first. If it has to wait, a worker you approved can take the task.</p>
-    <p>Both machines need the same Git commit. Check the worker and its model before you enable a project. Follow the task in Mission Control or through a separate T3 Code connection. If a reply goes missing, Kazeni checks the original worker before it tries another one.</p>
-    <p>The <a href="{{file docs/compute-pool.md}}">compute pool</a> is experimental. Testing on two separate Linux machines is still open.</p>
+    <h2>Offload a coding assignment</h2>
+    <p class="intro">Open <strong>Fleet → Compute pool</strong> in Mission Control. The experimental pool is off by default. You can preview capacity before authorizing any work.</p>
+    <dl class="commands">
+      <div><dt>Preview locally</dt><dd><p>Select a Git project and check the commit and available capacity. Commit your changes first or explicitly preview only the committed files. A preview starts no VM and calls no model.</p></dd></div>
+      <div><dt>Approve placement</dt><dd><p>Review and enable a controller model to allow submissions. To include a worker, register it, check out the same commit on both machines and grant the controller access for that project and commit on the worker. Check both model destinations before enabling the selection. A hosted model can receive the prompt and relevant committed material.</p></dd></div>
+      <div><dt>Submit and follow</dt><dd><p>Submit one assignment. Kazeni tries this computer first, then an approved worker with room. If neither has room, eligible work queues and can expire or be cancelled. Placement is decided before the VM starts. If a reply goes missing after handoff, Kazeni checks the original worker before it tries another one.</p></dd></div>
+      <div><dt>Review the patch</dt><dd><p>Open the result in Mission Control. Kazeni verifies the patch against the assignment and its commit. Inspect the changes before deciding whether to apply them yourself.</p></dd></div>
+    </dl>
+    <p>A separate, project-scoped T3 Code connection can preview capacity. With task tools explicitly enabled, it can also submit assignments and retrieve patches. Ordinary conversations stay in your regular client session.</p>
+    <p>We tested with two peers on one host and scripted inference. The two-machine T3 Code trial remains open.</p>
+    <p class="actions"><a href="/get-started/#compute-pool">Set up the compute pool</a> <a href="{{file docs/compute-pool.md}}">Read the full workflow</a></p>
   </div>
 </section>
 
